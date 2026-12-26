@@ -148,6 +148,9 @@ const agesInOrder = (i: { ageMin: number; ageMax: number }) => i.ageMin <= i.age
 export const placeInput = z.strictObject({ ...placeShape, /** Shown in the previews only. */ pageName: text(0, 200) }).refine(agesInOrder);
 export type Place = z.infer<typeof placeInput>;
 
+/** The ticked notes of a summary by their place: at most 10 of the AI, and every passage of another's ad (fewer than 490 even in the longest text and form). */
+export const acknowledgedNotes = z.array(z.number().int().min(0).max(499)).max(500);
+
 /** Everything one publish is made of, put together on the server from what is kept with the ad; the plan is built from it. */
 export const publishInput = z
   .object({
@@ -165,12 +168,12 @@ export const publishInput = z
     imageId: z.uuid(),
     /** The ad's own video; `imageId` is then its cover. */
     videoId: z.uuid().nullable(),
-    acknowledged: z.array(z.number().int().min(0).max(20)).max(20),
+    acknowledged: acknowledgedNotes,
   })
   .refine(agesInOrder);
 export type PublishInput = z.infer<typeof publishInput>;
 
-/** The compliance notes (by index) a member has not ticked yet: publishing waits until there are none. */
+/** The notes of a summary (by index) a member has not ticked yet: publishing waits until there are none. */
 export function missingAcknowledgements(notes: readonly unknown[], acknowledged: readonly number[]): number[] {
   return notes.map((_, i) => i).filter((i) => !acknowledged.includes(i));
 }

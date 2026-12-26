@@ -65,6 +65,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply);
   members' own videos (feature 022): `ad-videos.ts` (upload, checking, files, deletion), `ad-video-library.ts` (into an ad
   account's library) and `media-files.ts` (parts, ffmpeg and byte ranges, shared with call recordings).
+- Ads of other advertisers (feature 031, `/inspirations`): `ad-library.ts` (a member's search, followed Pages with their daily
+  reading and news, saved ads, ideas, pictures, clean-up), `ad-library-rows.ts` (pure and client-safe: Zernio's rows, pasted
+  links, days, orders), `ad-library-news.ts` (the news' texts), `copied-words.ts` (pure: 7 words in a row of another's ad).
 - `src/lib/report` (feature 028): PDF reports with `@react-pdf/renderer`, no browser. `data.ts` says what a report holds;
   `clientReport` is the whole list of what a client may see, `teamReport` adds the team's fields, and `shownIn` drops the
   rest: a new field for the team never goes into `clientReport`, whose list a test repeats. `renderReport` (`render.ts`)
@@ -285,7 +288,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   spend and leads shown beside it, and `Totals.otherSpend` says how much went elsewhere. Home, Statistics, digests and the API take a
   period's figures, changes and notes from one `scopeFigures` (`stats.ts`), which reads the days, the leads and `leadKnowledge` once.
 - The outbox (`notifications.ts`): one row per message and channel, claimed by moving `retry_at` ahead, `sent_at` only once it
-  went, so a killed worker loses none. What fails is tried for 24 hours, only for the members it did not reach (`waiting_for`); a channel
+  went, so a killed worker loses none. What fails is tried for 24 hours (news of followed Pages: a week), only for the members it did not reach (`waiting_for`); a channel
   that is down pauses as a whole (`notification_pause`) until the first message goes. `prepare` and `leadFacts` drop what is no
   longer true at every try. What waited goes out as a summary or a few a minute.
 - "We do not know" is not "none". `leadKnowledge` (`src/lib/lead-access.ts`) alone says, per ad that spent, whether its leads
@@ -389,6 +392,22 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `recordings` queue (one at a time) runs ffprobe/ffmpeg, then OpenRouter only through `src/lib/openrouter.ts`
   (path allow-list, `zdr`). `judgedFile` (`media-files.ts`) alone says whether a failed ffprobe or ffmpeg refused the file
   or was stopped by the server; whatever fails, the original stays until a member deletes it. File names, transcripts and summaries are personal data: never logged, deleted on erasure.
+- Meta's Ad Library (feature 031) is read only through `searchAdLibrary`, one fixed kind of search. Every search is first counted
+  in `library_call` (`ask` in `ad-library.ts`): 40 an hour for the team, 20 of them at most for the worker and 20 for one
+  member; after a `429` everybody waits. The worker (queue `ad-library`, every quarter from 06:15) reads each followed Page once
+  a day. An ad has ended only when a whole list does not name it, and an empty one counts only after another empty one on an
+  earlier day (`empty_since`) and for ads no search saw in the last 24 hours; neither the first reading of a Page nor an ad that began a week before the last reading is news. How long ads stay: `pruneLibrary` (7 days after a search, 30 after a Page was let go, a year after
+  the end on a followed Page, saved ones until somebody takes them out, and none while an `ad_brief` worked on in the last 90 days
+  takes up its idea). What an ad says and shows is a stranger's:
+  `ad_snapshot_url` and whole target addresses are not kept, pictures come only from Meta's hosts (`fetchPicture`, up to 4 MB)
+  and stay as 240 px copies at `/api/library/<id>/picture`, and none of it goes to the API or MCP.
+- Another's ad and ours: `ad_brief.inspiration_id` gives the writing AI only the idea (`library_ad.idea`), never the ad's
+  text, and no code may put `library_ad.picture` into `ad_image`, `ad_media` or a reference. A text that repeats 7 words in a row
+  is written once more, and `insertVersion` marks every passage that still does (`copied_words`) in every version, also in a
+  member's own words; taking another idea adds its marks to the versions there are. A sentence of theirs that stands in our own
+  offer counts as ours and gets no mark, on purpose. They are compared with `ad_brief.foreign_runs`, hashes of every 7 words of the ad, which stay when the ad
+  is gone or its idea let go of (its words do not); a change of `fold` or of what counts as a word makes the kept hashes useless; `copiedPlaces` says which of it people would read (text, picture, new form), and
+  the summary asks for a tick beside each like beside the AI's own notes (`createAd` refuses with `compliance_unconfirmed`).
 - AI campaign manager (feature 019, `src/lib/manager/`): `engine.ts` computes every recommendation in code (pure,
   thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
   OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and
@@ -460,6 +479,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   answers (`ok`, `revoked`, `rate`, `write_forbidden`), `GET /__log` lists requests with the bodies of writes (SR-008
   check, `adWrites` in `e2e/fixtures.ts`), `POST /fake/ai` sets how fast the AI's streamed answers come and how the next one fails, `POST /fake/zernio/emit` sends a signed
   Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
+  `POST /fake/library { fail, ads, stopped }` changes what Zernio's ad library answers.
   `/fake/ocean/*` plays another Ocean app (`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`; refused on a public https address).
   Specs that reset the fake or the ads tables are listed in `PARTS` (`e2e/playwright.config.ts`): a part's files run one
   after another, and on one stack the parts too. A new spec file goes into one part (the shortest) or into `PARALLEL`, and

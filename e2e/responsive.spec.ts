@@ -58,6 +58,9 @@ function pages() {
     // A step an ad has not reached shows the one it has.
     ...["offer", "text", "image", "place", "check"].map((step) => `/generator/${brief}?step=${step}`),
     `/generator/publish/${publish}`,
+    "/inspirations",
+    "/inspirations/competitors",
+    "/inspirations/saved",
     "/integrations",
     "/settings/leads",
     "/team",

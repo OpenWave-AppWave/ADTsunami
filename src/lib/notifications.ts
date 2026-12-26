@@ -7,6 +7,8 @@ import { ad, adAccount, adChange, adWriting, appSetting, campaign, lead, type Le
 import { ACCESS_ENDED, type ChangeT, isTold, isUnknown, TOLD } from "@/lib/ad-change-text";
 import { rowChanges } from "@/lib/ad-edit-words";
 import { INSTEAD_OF } from "@/lib/ad-changes";
+import { newsBetween, pruneLibrary } from "@/lib/ad-library";
+import { libraryNewsMail, libraryNewsSlack } from "@/lib/ad-library-news";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
 import { alertToNotify } from "@/lib/alerts";
@@ -43,7 +45,7 @@ export async function queueNotification(tx: Tx, kind: Kind, subjectId: string, d
 }
 
 type Mail = Omit<SystemMessage, "to">;
-type Member = { id: string; email: string; locale: Locale; leadAlerts: LeadAlertPreference; alerts: boolean };
+type Member = { id: string; email: string; locale: Locale; leadAlerts: LeadAlertPreference; alerts: boolean; libraryNews: boolean };
 type Row = { id: string; kind: Kind; channel: Channel; subject_id: string; detail: string | null; attempts: number; waited: boolean; waiting_for: string[] | null };
 type Team = { includeContact: boolean; slaMinutes: number };
 
@@ -118,6 +120,18 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
     if (!facts) return null;
     const args = (locale: Locale) => [facts, translator(locale), createFormatter({ locale, timeZone: TIME_ZONE }), base ?? ""] as const;
     return { to: members.filter((m) => m.alerts), mail: (locale) => alertMail(...args(locale)), slack: (locale) => alertSlack(...args(locale)) };
+  }
+  if (row.kind === "library_news") {
+    // Pages let go since, and a mail switched off since, are left out.
+    const [from, to] = (row.detail ?? "").split("/").map((time) => new Date(time));
+    const mail = row.channel === "email";
+    const pages = await newsBetween(from, to, mail ? row.subject_id : null);
+    if (!pages.length) return null;
+    return {
+      to: members.filter((m) => m.id === row.subject_id && m.libraryNews),
+      mail: (locale) => libraryNewsMail(pages, translator(locale), base ?? ""),
+      slack: (locale) => libraryNewsSlack(pages, translator(locale), base ?? ""),
+    };
   }
   if (row.kind === "ad_change") {
     const [c] = await db
@@ -372,7 +386,7 @@ async function sendRow(row: Row & { to?: Member[] }, round: Round): Promise<Deli
 /**
  * Sends the outbox, channel by channel: lead summaries first, then up to 20 pending rows. Email rows go to their
  * recipients in their language (team events: every active member; lead alerts: by each member's preference), Slack rows
- * to the team's webhook. What fails is tried again for 24 hours, only for the members it did not reach; a channel that is
+ * to the team's webhook. What fails is tried again for 24 hours (news of followed Pages for a week), only for the members it did not reach; a channel that is
  * down is left alone for a while (`settle`). Failures are logged by code only. Returns the rows claimed.
  */
 export async function sendPendingNotifications(send = sendSystemMails, post = postSlack): Promise<number> {
@@ -380,11 +394,11 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
   const members = async () =>
     (roster ??= (
       await db
-        .select({ id: user.id, email: user.email, locale: user.locale, leadAlerts: memberPreference.leadAlerts, alerts: memberPreference.alerts })
+        .select({ id: user.id, email: user.email, locale: user.locale, leadAlerts: memberPreference.leadAlerts, alerts: memberPreference.alerts, libraryNews: memberPreference.libraryNews })
         .from(user)
         .leftJoin(memberPreference, eq(memberPreference.userId, user.id))
         .where(isNull(user.deactivatedAt))
-    ).map((m) => ({ id: m.id, email: m.email, locale: isLocale(m.locale) ? m.locale : "en", leadAlerts: m.leadAlerts ?? "mine", alerts: m.alerts ?? true })));
+    ).map((m) => ({ id: m.id, email: m.email, locale: isLocale(m.locale) ? m.locale : "en", leadAlerts: m.leadAlerts ?? "mine", alerts: m.alerts ?? true, libraryNews: m.libraryNews ?? true })));
   let settings: Team | undefined;
   const team = async () => (settings ??= await alertSettings());
   // Read once; an unreadable webhook (its key dropped from ENCRYPTION_KEYS) means no Slack, never a stuck outbox.
@@ -395,9 +409,9 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
       return null;
     }));
   const round: Round = { members, team, slackTarget, send, post };
-  // After a day an alert is no news any more, whatever held it back.
-  const { rowCount } = await db.execute(sql`update ${notification} set sent_at = now() where sent_at is null and created_at < now() - interval '24 hours'`);
-  if (rowCount) console.error(`notification: ${rowCount} given up after 24 hours`);
+  // After a day an alert is no news any more, whatever held it back; what competitors did is told only once, so it waits a week.
+  const { rowCount } = await db.execute(sql`update ${notification} set sent_at = now() where sent_at is null and created_at < now() - case when kind = 'library_news' then interval '7 days' else interval '24 hours' end`);
+  if (rowCount) console.error(`notification: ${rowCount} given up`);
   let claimed = 0;
   for (const channel of NOTIFICATION_CHANNELS) {
     // While the mail server waits to be confirmed, so does the mail; Slack goes on.
@@ -426,7 +440,7 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
 /**
  * Drops what nothing reads any more: delivery ids, sent notifications and proposals of the plan that a newer one replaced
  * after 30 days, plan runs after 90, a reach read a day ago, and 7 days after a run of the AI for a new ad what it had
- * written so far. Texts of a run that stopped stay until a member goes on with them: they are nowhere else.
+ * written so far; ads of others as long as `pruneLibrary` says. Texts of a run that stopped stay until a member goes on with them: they are nowhere else.
  */
 export async function pruneOld(now = new Date()) {
   const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
@@ -439,4 +453,5 @@ export async function pruneOld(now = new Date()) {
   await db.delete(notification).where(lt(notification.sentAt, before));
   await db.delete(oceanInbox).where(lt(oceanInbox.receivedAt, daysAgo(90)));
   await db.delete(oceanProposal).where(lt(oceanProposal.expiresAt, daysAgo(90)));
+  await pruneLibrary(now);
 }

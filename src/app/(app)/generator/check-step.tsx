@@ -10,6 +10,7 @@ import { Facts } from "@/components/facts";
 import { FormMessage } from "@/components/form-message";
 import { MetaPreview } from "@/components/meta-preview";
 import { TideProgress } from "@/components/tide-progress";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Summary } from "@/lib/ad-generator/flow";
@@ -21,11 +22,11 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { useAdsetFacts } from "./adset-facts";
 import { FormLook } from "./form-look";
-import { Fold, NoteText, StepBar, useGo } from "./parts";
+import { CopiedFix, Fold, NoteText, StepBar, useGo } from "./parts";
 
 /** Step 5: the ad (and its form) as people see them, what will be created, the notes to tick, and the one button that creates it all paused. */
 export function CheckStep({ id, account, summary }: { id: string; account: string; summary: Summary }) {
-  const { key, plan, startDate, compliance, pageName, instagram, dsaMissing } = summary;
+  const { key, plan, startDate, compliance, copied, pageName, instagram, dsaMissing } = summary;
   const { goal = "leads", form, pixel, chat, video } = plan;
   const t = useTranslations("newAd.check");
   const all = useTranslations("newAd");
@@ -36,7 +37,8 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
   const router = useRouter();
   // By what they say: a summary that comes back with other notes comes back unticked.
   const [ticked, setTicked] = useState<string[]>([]);
-  const acknowledged = tickedNotes(compliance, ticked);
+  const notes = [...compliance, ...copied];
+  const acknowledged = tickedNotes(notes, ticked);
   const [screen, setScreen] = useState<Screen>("intro");
   const [error, setError] = useState<string | null>(null);
   const [creating, startCreating] = useLongTask();
@@ -49,7 +51,7 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
 
   const create = () =>
     startCreating(async () => {
-      const [unread] = missingAcknowledgements(compliance, acknowledged);
+      const [unread] = missingAcknowledgements(notes, acknowledged);
       if (unread !== undefined) {
         document.getElementById(`ad-note-${unread}`)?.focus();
         return setError(t("ticks"));
@@ -61,6 +63,18 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
       // What was shown is over: the page shows it anew, under a new key.
       if (result.error === "preview_expired") router.refresh();
     });
+
+  const tick = (i: number) => (
+    <Checkbox
+      id={`ad-note-${i}`}
+      className="mt-0.5"
+      checked={acknowledged.includes(i)}
+      onChange={(e) => {
+        setTicked(e.target.checked ? [...ticked, noteKey(notes[i])] : ticked.filter((k) => k !== noteKey(notes[i])));
+        setError(null);
+      }}
+    />
+  );
 
   const planned = (
     <section aria-labelledby="ad-plan" className="grid min-w-0 content-start gap-4">
@@ -140,24 +154,37 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
 
         {form && planned}
 
-        {compliance.length > 0 && (
+        {notes.length > 0 && (
           <fieldset className="grid gap-4">
             <legend className="mb-1 text-base font-medium">{t("notes")}</legend>
             <p className="text-sm text-text-secondary">{t("notesIntro")}</p>
             {compliance.map((note, i) => (
               <label key={i} className="flex max-w-prose cursor-pointer items-start gap-3">
-                <Checkbox
-                  id={`ad-note-${i}`}
-                  className="mt-0.5"
-                  checked={acknowledged.includes(i)}
-                  onChange={(e) => {
-                    setTicked(e.target.checked ? [...ticked, noteKey(note)] : ticked.filter((k) => k !== noteKey(note)));
-                    setError(null);
-                  }}
-                />
+                {tick(i)}
                 <NoteText note={note} />
               </label>
             ))}
+            {/* What is the same for all stands once: one text may have many such passages. */}
+            {(["passage", "picture", "form"] as const).map((where) => {
+              const marks = copied.flatMap((note, i) => (note.where === where ? [{ passage: note.passage, i: compliance.length + i }] : []));
+              return (
+                marks.length > 0 && (
+                  <div key={where} role="group" aria-labelledby={`ad-copied-${where}`} className="grid max-w-prose justify-items-start gap-3 text-sm">
+                    <div className="grid justify-items-start gap-1">
+                      <Badge id={`ad-copied-${where}`} variant="warning">{all("copied.title")}</Badge>
+                      <p className="text-xs text-text-secondary">{all("copied.fix")}</p>
+                    </div>
+                    {marks.map(({ passage, i }) => (
+                      <label key={i} className="flex cursor-pointer items-start gap-3">
+                        {tick(i)}
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{all(`copied.${where}`, { passage })}</span>
+                      </label>
+                    ))}
+                    <CopiedFix id={id} where={where} />
+                  </div>
+                )
+              );
+            })}
           </fieldset>
         )}
         {video ? (

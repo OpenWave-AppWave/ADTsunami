@@ -32,7 +32,8 @@ export const PARTS = [
     "dashboard.spec.ts",
   ],
   [
-    // Connections and leads: Zernio's webhooks, the lead pages, recordings, the other Ocean apps, figures, previews.
+    // Connections and leads: Zernio's webhooks, the lead pages, recordings, the other Ocean apps, figures, previews; ads of
+    // others.
     "meta-connection.spec.ts",
     "zernio-webhooks.spec.ts",
     "leads.spec.ts",
@@ -42,6 +43,7 @@ export const PARTS = [
     "stats.spec.ts",
     "ad-previews.spec.ts",
     "speed-to-lead.spec.ts",
+    "inspirations.spec.ts",
   ],
   [
     // Alerts, the AI manager, and new ads: generator, publishing, texts written live, goals, films.

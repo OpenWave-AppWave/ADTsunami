@@ -100,6 +100,17 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - Campaigns for another goal than leads are not judged by the cost per lead: no verdict and no proposal to pause them.
 - The ad is created in Meta paused. It spends nothing until you turn it on.
 
+**Inspirations and competitors**
+- Search Meta's Ad Library by words or by a company's Page: what an ad shows and says, where it leads, how long it has
+  been running and how many people in the EU it reached. Only ads shown in the EU or the UK are there, for a year after
+  they ran. Nobody can see what others spend or how many leads they get; a long run is a hint, not a proof.
+- Follow up to 50 Pages. The worker reads them once a day and shows which ads are new, which ended and which have been
+  running for over 30 days. News comes in one email a day and, if the team wants it, on Slack.
+- Save ads with a note for the whole team. A saved ad stays after it leaves Meta's library.
+- "Break down the idea": the AI names the hook, the promise, the proof and what is worth taking over. Start your own ad from
+  it with one click. Its picture never goes into yours. A text that repeats 7 words in a row is written again; if it still does,
+  the passage is marked, and you tick it before the ad is made.
+
 **Team**
 - Sign-in with email and password, invites, password reset by email, temporary passwords, deactivation and an audit
   log. The interface is in Polish and English.
@@ -257,6 +268,10 @@ On a deployment with a public https address, saving the key also sets up a signe
 status changes and new leads then arrive within seconds. **Integrations → Zernio → Webhooks** shows the webhook's
 state and has Send test, Repair and Remove webhooks. Setting up webhooks needs a key of the Zernio account owner or an
 admin.
+
+The Ad Library (**Inspirations**) also works through this key, without any connected account. Zernio wants a payment card on
+file for it, though the searches are free. ADTsunami makes at most 40 an hour for the whole team, 20 of them for reading the
+followed Pages. All of Zernio's customers share one quota at Meta, so Zernio may ask to wait before that.
 
 ### After connecting
 

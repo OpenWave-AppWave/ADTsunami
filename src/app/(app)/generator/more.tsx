@@ -52,8 +52,9 @@ export async function More({ id, versions, shown }: { id: string; versions: Vers
         </a>
         {flags.length > 0 && (
           <ul className="grid gap-1 text-sm text-text-secondary">
-            {flags.map((f, i) => (
-              <li key={i}>{f.ad === null ? t(`flags.${f.message}`) : t("flagOf", { n: f.ad + 1, what: t(`flags.${f.message}`) })}</li>
+            {/* One text may have the same remark many times over. */}
+            {[...new Set(flags.map((f) => (f.ad === null ? t(`flags.${f.message}`) : t("flagOf", { n: f.ad + 1, what: t(`flags.${f.message}`) }))))].map((line) => (
+              <li key={line}>{line}</li>
             ))}
           </ul>
         )}

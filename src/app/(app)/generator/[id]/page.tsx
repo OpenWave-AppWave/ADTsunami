@@ -11,11 +11,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { accountChoices, adPictures, placeStart, startAccount, startingAds, summaryOf } from "@/lib/ad-generator/flow";
 import { ownAt } from "@/lib/ad-generator/schema";
 import { type BriefDetail, getBrief } from "@/lib/ad-generator/service";
-import { joinOf, openStep, outcomeOf, reachedStep, STEPS } from "@/lib/ad-generator/steps";
+import { joinOf, openStep, outcomeOf, reachedStep, type Step, STEPS } from "@/lib/ad-generator/steps";
 import { targetFor } from "@/lib/ad-generator/target";
 import { writingOf } from "@/lib/ad-generator/writing";
 import { briefVideos } from "@/lib/ad-videos";
 import { briefPublishes } from "@/lib/ad-publish";
+import { copiedPlaces } from "@/lib/copied-words";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -25,7 +26,7 @@ import { Frame } from "../frame";
 import { ImageStep } from "../image-step";
 import { More } from "../more";
 import { OfferStep } from "../offer-step";
-import { Fold, StepBar } from "../parts";
+import { CopiedFix, CopiedNote, Fold, StepBar } from "../parts";
 import { PlaceStep } from "../place-step";
 import { TextStep } from "../text-step";
 
@@ -59,13 +60,18 @@ export default async function AdPage({ params, searchParams }: Props) {
   // The first step says it with a way out, the fourth is where it is chosen, the last one lists it.
   const join = step === "text" || step === "image" ? joinOf(ad.flow) : null;
   return (
-    <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />} target={join && <Target ad={ad} join={join} href={`/generator/${ad.id}?step=${STEPS.indexOf(reached) >= STEPS.indexOf("place") ? "place" : "offer"}`} />}>
+    <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />} target={
+        <>
+          {join && <Target ad={ad} join={join} href={`/generator/${ad.id}?step=${STEPS.indexOf(reached) >= STEPS.indexOf("place") ? "place" : "offer"}`} />}
+          {(step === "image" || step === "place") && <Copied ad={ad} step={step} />}
+        </>
+      }>
       {live ? (
         <Suspense key={step} fallback={<Reading />}>
-          <Content ad={ad} memberId={user.id} version={version} />
+          <Content ad={ad} memberId={user.id} version={version} openForm={query.open === "form"} />
         </Suspense>
       ) : (
-        <Content ad={ad} memberId={user.id} version={version} />
+        <Content ad={ad} memberId={user.id} version={version} openForm={false} />
       )}
     </Frame>
   );
@@ -85,7 +91,24 @@ async function Target({ ad, join, href }: { ad: BriefDetail; join: NonNullable<R
   );
 }
 
-type StepProps = { ad: BriefDetail; memberId: string; version: string | null };
+/** After the texts: what still stands word for word in the ad the idea comes from. The fourth step says it of the form beside the form, and the last one asks for a tick. */
+function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
+  const found = copiedPlaces(ad);
+  const notes = (["passage", "picture"] as const).map((where) => ({ where, passages: found.flatMap((c) => (c.where === where ? [c.passage] : [])) })).filter(({ passages }) => passages.length);
+  if (!notes.length) return null;
+  return (
+    <div className="grid max-w-prose gap-5">
+      {notes.map(({ where, passages }) => (
+        <div key={where} className="grid justify-items-start gap-2">
+          <CopiedNote where={where} passages={passages} />
+          {!(where === "picture" && step === "image") && <CopiedFix id={ad.id} where={where} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type StepProps = { ad: BriefDetail; memberId: string; version: string | null; openForm: boolean };
 
 const CONTENT = { offer: Offer, text: Texts, image: Pictures, place: Place, check: Check };
 
@@ -109,6 +132,7 @@ async function Offer({ ad, memberId }: StepProps) {
       accounts={accounts}
       unavailable={unavailable}
       ads={reference?.kind === "winner" && !ads.some((a) => a.id === reference.adId) ? [{ id: reference.adId, name: reference.adName, account: null, winner: false }, ...ads] : ads}
+      inspiration={ad.inspiration}
       hasUpload={reference?.kind === "upload"}
       hasTexts={ad.versions.length > 0}
       hasOwn={texts !== undefined && ownAt(texts) >= 0}
@@ -139,6 +163,8 @@ async function Texts({ ad, version }: StepProps) {
       start={start}
       pinned={pinned !== undefined}
       hint={hint ?? ""}
+      inspired={ad.inspiration !== null}
+      copied={shown?.flags.filter((flag) => flag.message === "copied_words") ?? []}
       blocked={blocked.texts}
       more={shown && <More id={ad.id} versions={ad.versions} shown={shown} />}
     />
@@ -183,12 +209,12 @@ async function Stopped({ error, back }: { error: string; back: string }) {
 
 const readsLeft = (memberId: string) => allow(`publish-read:${memberId}`, 30, 60_000);
 
-async function Place({ ad, memberId }: StepProps) {
+async function Place({ ad, memberId, openForm }: StepProps) {
   const back = `/generator/${ad.id}?step=image`;
   if (!readsLeft(memberId)) return <Stopped error="rate_limited" back={back} />;
   const start = await withoutQueryValues(placeStart(memberId, ad.id));
   // Fields start from what is kept: another place kept meanwhile is another form.
-  if (start.ok) return <PlaceStep key={JSON.stringify([start.draft, start.words, start.mark])} id={ad.id} start={start} />;
+  if (start.ok) return <PlaceStep key={JSON.stringify([start.draft, start.words, start.mark])} id={ad.id} start={start} copied={copiedPlaces(ad).flatMap(({ where, passage }) => (where === "form" ? [passage] : []))} openForm={openForm} />;
   if (start.error !== "account_unavailable" || ad.flow.accountId) return <Stopped error={start.error} back={back} />;
   const t = await getTranslations("newAd.noAccounts");
   return (

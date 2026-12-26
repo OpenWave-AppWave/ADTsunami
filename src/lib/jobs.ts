@@ -16,6 +16,8 @@ export const OCEAN_QUEUE = "ocean-events";
 export const REFRESH_QUEUE = "ads-refresh";
 /** The worker's queue of PDF reports to make (one job per report id). */
 export const REPORTS_QUEUE = "reports";
+/** The worker's queue that reads followed Pages of Meta's Ad Library (one job per Page just followed, and a round every quarter). */
+export const LIBRARY_QUEUE = "ad-library";
 
 let boss: Promise<PgBoss> | undefined;
 
@@ -50,5 +52,9 @@ export const queueWriting = (id: string) => send(WRITING_QUEUE, { id });
 export const queueRefresh = (id: string) => send(REFRESH_QUEUE, { id });
 /** Events were written to the outbox; the worker looks every minute as well. */
 export const queueOceanEvents = () => send(OCEAN_QUEUE, {});
+/** A Page just followed, to read now; a lost job is made up for by the next round. */
+export const queueLibrary = (pageId: string) => send(LIBRARY_QUEUE, { pageId });
+/** A round of the followed Pages now instead of at the next quarter. */
+export const queueLibraryRound = () => send(LIBRARY_QUEUE, {});
 /** An approved report to make; a lost job is sent again the same way. */
 export const queueReport = (id: string) => send(REPORTS_QUEUE, { id });

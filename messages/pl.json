@@ -164,7 +164,8 @@
     "forms": "Formularze",
     "analysis": "Analiza",
     "analysisDetails": "Analiza: szczegóły",
-    "reports": "Raporty PDF"
+    "reports": "Raporty PDF",
+    "inspirations": "Inspiracje"
   },
   "dashboard": {
     "greeting": "Cześć, {name}",
@@ -863,7 +864,12 @@
         "report_logo_removed": "Usunięto logo raportów PDF",
         "report_color_set": "Zmieniono kolor raportów PDF",
         "report_approved": "Zatwierdzono raport PDF",
-        "report_deleted": "Usunięto raport PDF"
+        "report_deleted": "Usunięto raport PDF",
+        "library_page_followed": "Zaczęto obserwować firmę",
+        "library_page_unfollowed": "Przestano obserwować firmę",
+        "library_ad_saved": "Zapisano reklamę w inspiracjach",
+        "library_ad_forgotten": "Usunięto reklamę z inspiracji",
+        "library_news_set": "Zmieniono codzienną wiadomość o konkurencji"
       },
       "system": "System"
     },
@@ -1071,7 +1077,13 @@
         "traffic": "Osoba przechodzi na Twoją stronę. Meta szuka tych, którzy chętnie klikają w link.",
         "sales": "Osoba kupuje na Twojej stronie. Meta szuka kupujących dzięki pikselowi na tej stronie.",
         "messages": "Osoba pisze do Ciebie w Messengerze, na Instagramie albo w WhatsAppie."
-      }
+      },
+      "idea": {
+        "from": "Pomysł z reklamy firmy {name}",
+        "help": "Teksty wezmą z niej tylko pomysł. Fakty pochodzą wyłącznie z Twojej oferty, więc opisz ją powyżej.",
+        "drop": "Zacznij bez tego pomysłu"
+      },
+      "costMost": "Teksty napisze AI, do {cost}"
     },
     "text": {
       "form": "Tekst reklamy",
@@ -1095,7 +1107,7 @@
       "anew": "Napisz na nowo",
       "changedElsewhere": "Ktoś zmienił w tym czasie ten tekst albo wybrał inny, może Ty w drugim oknie. Czyje zmiany mają zostać?",
       "short": "Uzupełnij tekst główny i nagłówek. Bez nich nie da się zapisać tekstu.",
-      "none": "Teksty nie są jeszcze napisane. AI przygotuje kilka wersji do wyboru, około {cost}.",
+      "none": "Teksty nie są jeszcze napisane. AI przygotuje kilka wersji do wyboru. Koszt: {cost}.",
       "write": "Napisz teksty",
       "alone": "Napiszę tekst samodzielnie",
       "own": "Twój tekst",
@@ -1115,7 +1127,8 @@
       "hint": "Co ma być inaczej? (nieobowiązkowe)",
       "hintHelp": "Np. krócej, mocniej o gwarancji, mniej oficjalnie.",
       "cost": "około {cost}",
-      "next": "Dalej"
+      "next": "Dalej",
+      "costMost": "do {cost}"
     },
     "more": {
       "title": "Więcej",
@@ -1128,7 +1141,8 @@
         "trimmed": "skrócono tekst do limitu Meta.",
         "hook_not_visible": "najmocniejsze zdanie może się schować pod „Zobacz więcej”.",
         "too_many_words": "napis na obrazie skrócono do 7 słów.",
-        "too_many_questions": "W formularzu zostały 3 pierwsze pytania."
+        "too_many_questions": "W formularzu zostały 3 pierwsze pytania.",
+        "copied_words": "co najmniej 7 słów z rzędu jest takich samych jak w reklamie, na której się wzorujesz."
       },
       "analysis": "Dlaczego wybrana reklama działa",
       "callout": "Do kogo mówi",
@@ -1391,6 +1405,17 @@
       "from": "od {date}",
       "until": "do {date}",
       "noEnd": "bez daty końca"
+    },
+    "copied": {
+      "title": "Brzmi jak cudza reklama",
+      "passage": "„{passage}”",
+      "more": "{count, plural, one {i jeszcze # taki fragment} few {i jeszcze # takie fragmenty} many {i jeszcze # takich fragmentów} other {i jeszcze # takiego fragmentu}}",
+      "fix": "Te same słowa są w reklamie, z której jest pomysł. Napisz je po swojemu.",
+      "toText": "Popraw tekst",
+      "picture": "Na obrazie: „{passage}”",
+      "form": "W formularzu: „{passage}”",
+      "toPicture": "Popraw napis na obrazie",
+      "toForm": "Popraw formularz"
     }
   },
   "errors": {
@@ -1627,7 +1652,11 @@
     "report_timeout": "Robienie PDF trwało zbyt długo i zostało przerwane. Spróbuj ponownie albo wybierz krótszy okres.",
     "report_too_long": "Raport miałby ponad 30 stron. Skróć komentarz, wybierz krótszy okres albo zrób wersję dla klienta.",
     "report_failed": "Coś poszło nie tak przy robieniu PDF. Spróbuj ponownie.",
-    "report_invalid": "Z tych liczb nie da się zrobić raportu. Utwórz nowy szkic."
+    "report_invalid": "Z tych liczb nie da się zrobić raportu. Utwórz nowy szkic.",
+    "library_page_link": "Ten link nie prowadzi do strony żadnej firmy. Otwórz ją w bibliotece reklam Meta i skopiuj adres z paska przeglądarki.",
+    "library_too_many": "Obserwujecie już 50 firm, więcej się nie da. Najpierw przestań obserwować którąś z listy.",
+    "library_words": "Wpisz słowo albo wklej link do strony firmy w bibliotece reklam Meta. Inne linki tu nie zadziałają.",
+    "library_no_text": "Ta reklama nie ma tekstu, więc AI nie ma czego rozłożyć. Wybierz inną."
   },
   "accounts": {
     "title": "Konta reklamowe",
@@ -2068,7 +2097,8 @@
       "alerts": "reguły, próg",
       "team": "zaproszenia, członkowie, dostęp",
       "accounts": "śledzenie, synchronizacja, starsze dane",
-      "analysisDetails": "ocena reklam, miejsca wyświetlania, wiek, płeć"
+      "analysisDetails": "ocena reklam, miejsca wyświetlania, wiek, płeć",
+      "inspirations": "konkurencja, biblioteka reklam, ad library, zapisane reklamy, cudze reklamy"
     }
   },
   "shell": {
@@ -2086,6 +2116,17 @@
   "notifications": {
     "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
     "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
+    "libraryNews": {
+      "subject": "Konkurencja: {fresh, plural, =0 {} one {# nowa reklama} few {# nowe reklamy} many {# nowych reklam} other {# nowej reklamy}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} one {# zakończona} few {# zakończone} many {# zakończonych} other {# zakończonej}}",
+      "heading": "Co nowego u konkurencji",
+      "intro": "Zmiany w reklamach obserwowanych firm od ostatniej wiadomości, według Biblioteki reklam Meta. Wyników cudzych reklam nikt nie widzi.",
+      "page": "{name}: {fresh, plural, =0 {} one {# nowa} few {# nowe} many {# nowych} other {# nowej}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} one {# zakończona} few {# zakończone} many {# zakończonych} other {# zakończonej}}",
+      "line": "„{text}”",
+      "moreAds": "{count, plural, one {i jeszcze # nowa} few {i jeszcze # nowe} many {i jeszcze # nowych} other {i jeszcze # nowej}}",
+      "more": "{count, plural, one {Zmiany także u # innej firmy} other {Zmiany także u # innych firm}}",
+      "button": "Zobacz konkurencję",
+      "footer": "Dostajesz tę wiadomość, bo obserwujesz te firmy. Wyłączysz ją w ustawieniach na stronie Konkurencja."
+    },
     "adChange": {
       "subject": "{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} stopped {Zatrzymana zmiana w Meta Ads} other {Zmiana w Meta Ads}}: {name}",
       "preheader": "{change}",
@@ -5749,5 +5790,274 @@
     "body": "To, co tu zmieniono, nie jest zapisane i zniknie.",
     "stay": "Zostań",
     "leave": "Wyjdź bez zapisywania"
+  },
+  "inspirations": {
+    "title": "Inspiracje",
+    "tabs": {
+      "label": "Inspiracje",
+      "search": "Szukaj",
+      "competitors": "Konkurencja",
+      "saved": "Zapisane"
+    },
+    "truth": "Długo działająca reklama to wskazówka, że może się opłacać, a nie dowód. Cudzych wydatków ani leadów nikt nie widzi.",
+    "axis": "Pasek na karcie to ostatnie 12 miesięcy, z dniem dzisiejszym po prawej.",
+    "search": {
+      "intro": "Zobacz reklamy innych firm z publicznej biblioteki Meta i zrób na ich podstawie swoją wersję.",
+      "form": "Szukanie reklam",
+      "label": "Czego szukasz?",
+      "help": "Wpisz słowo z reklam lub nazwę firmy albo wklej link do strony firmy w bibliotece reklam Meta.",
+      "submit": "Szukaj",
+      "examples": "Na przykład:",
+      "example": {
+        "one": "fotowoltaika",
+        "two": "kurs angielskiego",
+        "three": "implanty zębów"
+      },
+      "country": "Kraj, w którym ktoś ją widział",
+      "allCountries": "Wszystkie kraje",
+      "status": "Czy jeszcze działa",
+      "statuses": {
+        "active": "Działa teraz",
+        "ended": "Już zakończona"
+      },
+      "media": "Co pokazuje",
+      "medias": {
+        "all": "Zdjęcie lub film",
+        "image": "Tylko zdjęcia",
+        "video": "Tylko filmy"
+      },
+      "language": "Język reklamy",
+      "anyLanguage": "Każdy język",
+      "changed": "Kliknij „Szukaj”, aby zastosować zmiany.",
+      "searching": "Szukam w bibliotece reklam Meta",
+      "expect": "To trwa zwykle kilka sekund. Możesz w tym czasie przejść na inną stronę.",
+      "found": "Wczytane reklamy: {count}",
+      "done": "Szukanie skończone. Wczytane reklamy: {count}.",
+      "order": "Kolejność",
+      "orders": {
+        "longest": "Najdłużej działające",
+        "reach": "Największy zasięg",
+        "newest": "Najnowsze"
+      },
+      "orderNote": "Układamy tylko reklamy wczytane do tej pory. Następne dołączysz przyciskiem na dole.",
+      "none": {
+        "title": "Nic nie znaleziono",
+        "body": "Wpisz krótsze albo bardziej ogólne słowo, wybierz inny kraj lub poszukaj wśród zakończonych. Są tu tylko reklamy, które w ostatnim roku ktoś zobaczył w Unii Europejskiej lub Wielkiej Brytanii."
+      },
+      "start": {
+        "title": "Zacznij od słowa ze swojej branży",
+        "body": "Przy każdej reklamie zobaczysz, od kiedy działa, co mówi i dokąd prowadzi. Najlepsze zapiszesz dla zespołu.",
+        "competitors": "Obserwuj konkurencję",
+        "competitorsBody": "Raz dziennie sprawdzimy, jakie reklamy włączyła i zakończyła.",
+        "saved": "Zobacz zapisane reklamy",
+        "savedBody": "Pomysły, które odłożył zespół."
+      }
+    },
+    "card": {
+      "runsFor": "Działa {days, plural, =0 {od dzisiaj} one {od # dnia} other {od # dni}}",
+      "ranFor": "{days, plural, =0 {Działała krócej niż dzień} one {Działała # dzień} other {Działała # dni}}",
+      "runs": "Działa",
+      "ended": "Zakończona",
+      "since": "od {date}",
+      "between": "{from} – {to}",
+      "noText": "Ta reklama nie ma tekstu.",
+      "whole": "Pokaż cały tekst",
+      "less": "Zwiń tekst",
+      "leadsTo": "Prowadzi do",
+      "reach": "Zasięg w UE",
+      "reachValue": "około {count, plural, one {# osoby} other {# osób}}",
+      "shown": "Gdzie ją widać",
+      "kinds": {
+        "video": "Film",
+        "carousel": "Karuzela"
+      },
+      "picture": "Obraz z reklamy firmy {name}",
+      "noPicture": "Nie mamy obrazu tej reklamy",
+      "noPictureShort": "Brak obrazu",
+      "gone": "Nie ma jej już w bibliotece Meta. Została nasza kopia.",
+      "open": "Zobacz w Meta",
+      "of": "reklama firmy {name}",
+      "follow": "Obserwuj",
+      "followed": "Obserwowana",
+      "followedToast": "Obserwujemy firmę {name}. Pierwsze reklamy pojawią się w Konkurencji za kilka minut.",
+      "new": "Nowa",
+      "save": "Zapisz",
+      "removed": "Usunięto z zapisanych.",
+      "savedBy": "Zapisano {date}, {name}",
+      "savedAt": "Zapisano {date}",
+      "addNote": "Dodaj notatkę",
+      "changeNote": "Zmień notatkę",
+      "takeApart": "Rozłóż pomysł",
+      "seeIdea": "Zobacz pomysł",
+      "remove": "Usuń z zapisanych",
+      "newTab": "nowa karta",
+      "alreadySaved": "Ktoś z zespołu już zapisał tę reklamę. Jego notatka została."
+    },
+    "note": {
+      "title": "Notatka do reklamy",
+      "body": "Widzi ją cały zespół. Pusta notatka zostanie usunięta.",
+      "label": "Co Ci się w niej podoba?",
+      "placeholder": "Np. mocne pierwsze zdanie, prosty przykład z ceną",
+      "changed": "Ktoś z zespołu zmienił tę notatkę w międzyczasie. Twoja nie została zapisana. Teraz jest tam: „{note}”. Możesz dopisać do niej swoją.",
+      "changedEmpty": "Ktoś z zespołu usunął tę notatkę w międzyczasie. Zapisz jeszcze raz, jeśli ma zostać Twoja."
+    },
+    "idea": {
+      "title": "Pomysł tej reklamy",
+      "of": "Reklama firmy {name}, rozłożona na części przez AI.",
+      "working": "AI czyta reklamę",
+      "expect": "To trwa zwykle kilka sekund. Koszt idzie z miesięcznego budżetu AI, a wynik zostaje dla całego zespołu.",
+      "takeOver": "Co warto przejąć",
+      "parts": {
+        "hook": "Zaczep",
+        "promise": "Obietnica",
+        "proof": "Dowód",
+        "call": "Do czego zachęca",
+        "form": "Forma"
+      },
+      "missing": "Tego w tej reklamie nie ma.",
+      "own": "Zrób swoją wersję",
+      "ownHelp": "Bierzemy sam pomysł. Fakty będą z Twojej oferty. Cudzy obraz nie trafi do Twojej reklamy, a zbyt podobne zdania oznaczymy.",
+      "retry": "Spróbuj ponownie",
+      "toSettings": "Przejdź do Integracji"
+    },
+    "competitors": {
+      "intro": "Raz dziennie sprawdzamy reklamy obserwowanych firm. Lista jest wspólna dla zespołu.",
+      "label": "Dodaj firmę",
+      "help": "Wklej link do strony firmy w bibliotece reklam Meta. Łatwiej: znajdź jej reklamę w zakładce Szukaj i kliknij „Obserwuj”.",
+      "placeholder": "https://www.facebook.com/ads/library/?view_all_page_id=…",
+      "add": "Obserwuj",
+      "where": "Skąd wziąć link?",
+      "whereSteps": {
+        "one": "Otwórz bibliotekę reklam Meta i wybierz kraj oraz „Wszystkie reklamy”.",
+        "two": "Wpisz nazwę firmy i wybierz ją z listy, która się pokaże.",
+        "three": "Skopiuj adres z paska przeglądarki i wklej go tutaj."
+      },
+      "openLibrary": "Otwórz bibliotekę reklam Meta",
+      "list": "Obserwowane firmy: {count} z {max}",
+      "running": "Działa teraz",
+      "new7": "Nowe w 7 dni",
+      "ended7": "Zakończone w 7 dni",
+      "long": "Ponad 30 dni",
+      "new1": "{count, plural, one {# nowa od wczoraj} few {# nowe od wczoraj} many {# nowych od wczoraj} other {# nowej od wczoraj}}",
+      "readAt": "Sprawdzono {date}",
+      "notRead": "Jeszcze nie sprawdzona",
+      "notReadBody": "Pierwsze reklamy pojawią się za kilka minut. O nowościach napiszemy od następnego dnia.",
+      "failed": "Ostatnie sprawdzenie się nie udało",
+      "failedNow": "Pokazujemy stan z {date}.",
+      "tooMany": "Ta firma ma więcej działających reklam, niż wczytujemy (200). Nie podajemy więc, które się zakończyły.",
+      "empty": {
+        "title": "Nikogo jeszcze nie obserwujecie",
+        "body": "Znajdź firmę po nazwie i kliknij „Obserwuj” przy jej reklamie. Od następnego dnia napiszemy, co nowego włączyła.",
+        "action": "Znajdź firmę"
+      },
+      "full": "Obserwujecie już {max} firm, więcej się nie da. Aby dodać nową, przestań obserwować którąś z listy.",
+      "link": "Link do firmy w bibliotece reklam"
+    },
+    "page": {
+      "back": "Wszystkie firmy",
+      "unnamed": "Firma {id}",
+      "followedBy": "Obserwuje: {name}, od {date}.",
+      "followedSince": "Obserwowana od {date}.",
+      "inLibrary": "Zobacz firmę w Meta",
+      "views": {
+        "label": "Które reklamy",
+        "running": "Działają teraz",
+        "new": "Nowe w 7 dni",
+        "long": "Ponad 30 dni",
+        "ended": "Zakończone"
+      },
+      "none": {
+        "running": {
+          "title": "Teraz nic nie działa",
+          "body": "Gdy firma włączy reklamę, pojawi się tutaj następnego dnia."
+        },
+        "new": {
+          "title": "Nic nowego w ostatnich 7 dniach",
+          "body": "Nowe reklamy pojawiają się tu dzień po tym, jak firma je włączy."
+        },
+        "long": {
+          "title": "Żadna reklama nie działa dłużej niż 30 dni",
+          "body": "Firma często zmienia reklamy albo dopiero zaczęła."
+        },
+        "ended": {
+          "title": "Nie widzieliśmy zakończonych reklam",
+          "body": "Gdy któraś zniknie, zostanie tutaj przez rok."
+        }
+      },
+      "stop": "Przestań obserwować",
+      "stopTitle": "Przestać obserwować firmę {name}?",
+      "stopBody": "Przestanie ją obserwować cały zespół, a jej reklamy znikną stąd po 30 dniach. Zapisane zostaną.",
+      "stopped": "Nie obserwujemy już firmy {name}."
+    },
+    "news": {
+      "title": "Codzienna wiadomość",
+      "intro": "Raz dziennie, około 7:00: jakie nowe reklamy włączyły obserwowane firmy i ile zakończyły. Gdy nic się nie zmieni, nie piszemy.",
+      "mail": "E-mail do mnie",
+      "mailHelp": "O firmach, które Ty dodasz do obserwowanych. To ustawienie dotyczy tylko Ciebie.",
+      "slack": "Wiadomość na Slacku",
+      "slackHelp": "O wszystkich obserwowanych firmach. To ustawienie dotyczy całego zespołu.",
+      "noSlack": "Slack nie jest jeszcze ustawiony.",
+      "setSlack": "Ustaw Slacka",
+      "account": "E-maile o nowych reklamach obserwowanych firm włączysz w <link>Konkurencji</link>."
+    },
+    "saved": {
+      "intro": "Reklamy, które zespół odłożył na później. Zostają tu także wtedy, gdy znikną z biblioteki Meta.",
+      "filters": "Filtry zapisanych reklam",
+      "page": "Firma",
+      "allPages": "Wszystkie firmy",
+      "member": "Kto zapisał",
+      "allMembers": "Wszyscy",
+      "count": "Zapisane reklamy: {count}",
+      "empty": {
+        "title": "Nie ma jeszcze zapisanych reklam",
+        "body": "Znajdź reklamę, która Ci się podoba, i kliknij „Zapisz”. Zobaczy ją cały zespół.",
+        "action": "Szukaj reklam"
+      },
+      "noMatch": {
+        "title": "Nic nie pasuje do filtrów",
+        "body": "Wybierz inną firmę lub osobę.",
+        "clear": "Pokaż wszystkie"
+      }
+    },
+    "problems": {
+      "retry": "Spróbuj ponownie",
+      "again": "Znowu można szukać od {when}.",
+      "library_no_key": {
+        "title": "Najpierw połącz Zernio",
+        "body": "Reklamy innych firm czytamy z biblioteki Meta przez Zernio. Zapisz klucz API Zernio w Integracjach i wróć tutaj.",
+        "action": "Przejdź do Integracji"
+      },
+      "library_key_refused": {
+        "title": "Zernio nie przyjęło klucza",
+        "body": "Klucz mógł zostać usunięty albo nie daje dostępu do reklam. Zapisz nowy w Integracjach.",
+        "action": "Przejdź do Integracji"
+      },
+      "library_no_card": {
+        "title": "Zernio czeka na kartę płatniczą",
+        "body": "Biblioteka reklam działa w Zernio dopiero wtedy, gdy na koncie jest zapisana karta. Dodaj ją w rozliczeniach Zernio, a potem spróbuj ponownie."
+      },
+      "library_closed": {
+        "title": "Meta zamknęła na razie dostęp do biblioteki",
+        "body": "Nic tu nie trzeba zmieniać, spróbuj jutro. Zapisane reklamy i obserwowane firmy zostają."
+      },
+      "library_member_limit": {
+        "title": "Twoje wyszukiwania w tej godzinie się skończyły",
+        "body": "Jedna osoba może szukać 20 razy na godzinę, żeby starczyło dla całego zespołu."
+      },
+      "library_limit": {
+        "title": "Zespół wykorzystał wyszukiwania w tej godzinie",
+        "body": "Cały zespół może szukać 40 razy na godzinę."
+      },
+      "library_wait": {
+        "title": "Zernio prosi o przerwę",
+        "body": "Z biblioteki korzystają przez Zernio także inne firmy, więc czasem trzeba chwilę poczekać."
+      },
+      "library_unavailable": {
+        "title": "Biblioteka reklam teraz nie odpowiada",
+        "body": "Spróbuj ponownie za kilka minut."
+      },
+      "retrying": "Sprawdzamy firmy jeszcze raz. To potrwa kilka minut."
+    },
+    "more": "Pokaż więcej"
   }
 }

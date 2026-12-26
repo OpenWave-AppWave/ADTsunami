@@ -17,6 +17,7 @@ import { adChange, adImage, adPublish, changePreview, metaConnection } from "@/d
 import { CREATIVE_PARTS, KEPT_SPECS, KEPT_VALUES, LINK_KEYS, MAX_CONTENT, rebuiltCreative, VIDEO_KEYS } from "@/lib/ad-content";
 import { BID_STRATEGIES, canonical, GEO_KEYS, PLACEMENTS, type Recorded, type Targeting } from "@/lib/ad-edit-text";
 import { MAX_TARGETING } from "@/lib/ad-object";
+import { LIBRARY_COUNTRIES } from "@/lib/ad-library-rows";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { GOALS, OBJECTIVES } from "@/lib/ad-goals";
 import { MAX_VIDEO_BYTES } from "@/lib/ad-generator/constants";
@@ -190,6 +191,15 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/targeting\/search$/, query: ["connectionId", "dimension", "geoType", "q", "limit", "locale"], fixed: { dimension: ["geo"], geoType: ["all"], locale: SEARCH_LOCALES } },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/live-status$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/creatives\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CREATIVE_EDIT_FIELDS] } },
+  // Ads of other advertisers in Meta's Ad Library, with Zernio's own access (feature 031): one kind of search, nothing else of it.
+  {
+    service: "zernio",
+    method: "GET",
+    path: /^\/ad-library$/,
+    query: ["platform", "includeMedia", "limit", "status", "countries", "mediaType", "languages", "q", "pageIds", "cursor"],
+    fixed: { platform: ["meta"], includeMedia: ["true"], limit: ["25"], status: ["ACTIVE", "INACTIVE"], countries: [...LIBRARY_COUNTRIES, "ALL"] },
+    limited: { mediaType: ["IMAGE", "VIDEO"] },
+  },
   // This deployment's own webhook (feature 003).
   { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },
   { service: "zernio", method: "POST", path: /^\/webhooks$/, query: [] },
@@ -1038,15 +1048,20 @@ export function isThumbnailUrl(value: string, env: Record<string, string | undef
   return Boolean(env.ADS_TEST_HOST) && url.hostname === env.ADS_TEST_HOST && (url.protocol === "http:" || url.protocol === "https:");
 }
 
-/** A creative image from Meta's CDN as bytes (no credentials, no redirects, ≤ `max` (1 MB), image types only), or null. */
-export async function fetchThumbnail(value: string, max = MAX_THUMBNAIL, timeoutMs = WORKER_TIMEOUT_MS): Promise<{ bytes: Buffer; type: ThumbnailType } | null> {
-  if (!isThumbnailUrl(value)) return null;
+export type Picture = { bytes: Buffer; type: ThumbnailType };
+
+/**
+ * A creative image from Meta's CDN as bytes (no credentials, no redirects, ≤ `max` (1 MB), image types only). `gone`: that
+ * address brings none; `later`: it may still, only the network or Meta failed just now.
+ */
+export async function fetchPicture(value: string, max = MAX_THUMBNAIL, timeoutMs = WORKER_TIMEOUT_MS): Promise<Picture | "gone" | "later"> {
+  if (!isThumbnailUrl(value)) return "gone";
   try {
-    const response = await fetch(value, { redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: THUMBNAIL_TYPES.join(", ") } });
+    const response = await fetch(value, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: THUMBNAIL_TYPES.join(", ") } });
     const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? null;
     if (response.status !== 200 || !isThumbnailType(type) || Number(response.headers.get("content-length") ?? 0) > max || !response.body) {
       await response.body?.cancel();
-      return null;
+      return response.status >= 500 || response.status === 429 ? "later" : "gone";
     }
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -1055,14 +1070,20 @@ export async function fetchThumbnail(value: string, max = MAX_THUMBNAIL, timeout
       size += chunk.value.byteLength;
       if (size > max) {
         await reader.cancel();
-        return null;
+        return "gone";
       }
       chunks.push(chunk.value);
     }
-    return size ? { bytes: Buffer.concat(chunks), type } : null;
+    return size ? { bytes: Buffer.concat(chunks), type } : "gone";
   } catch {
-    return null;
+    return "later";
   }
+}
+
+/** `fetchPicture` for whoever asks again anyway: the image, or null. */
+export async function fetchThumbnail(...args: Parameters<typeof fetchPicture>): Promise<Picture | null> {
+  const picture = await fetchPicture(...args);
+  return typeof picture === "string" ? null : picture;
 }
 
 const VIDEO_HOSTS = /(^|\.)(fbcdn\.net|facebook\.com|cdninstagram\.com)$/;

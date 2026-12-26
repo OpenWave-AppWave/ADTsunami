@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import type { RunView } from "@/lib/ad-generator/writing";
+import type { CopiedPlace } from "@/lib/copied-words";
 import type { SaveState } from "./live";
 
 export type Note = CopyPackage["ads"][number]["compliance"][number];
@@ -196,6 +197,36 @@ export function NoteText({ note }: { note: Note }) {
       <span className="[overflow-wrap:anywhere]">{note.issue}</span>
       {note.fix && <span className="text-xs [overflow-wrap:anywhere] text-text-secondary">{t("fix", { fix: note.fix })}</span>}
     </span>
+  );
+}
+
+/** Words that stand the same way in the ad whose idea this one takes up. */
+export function CopiedNote({ passages, where = "passage" }: { passages: string[]; where?: CopiedPlace["where"] }) {
+  const t = useTranslations("newAd.copied");
+  const rest = passages.length - 3;
+  return (
+    <div className="grid min-w-0 justify-items-start gap-1 text-sm">
+      <Badge variant="warning">{t("title")}</Badge>
+      {passages.slice(0, 3).map((passage) => (
+        <p key={passage} className="line-clamp-3 [overflow-wrap:anywhere]">
+          {t(where, { passage })}
+        </p>
+      ))}
+      {rest > 0 && <p>{t("more", { count: rest })}</p>}
+      <p className="text-xs text-text-secondary">{t("fix")}</p>
+    </div>
+  );
+}
+
+const COPIED_AT = { passage: { step: "text", label: "toText" }, picture: { step: "image", label: "toPicture" }, form: { step: "place&open=form", label: "toForm" } } as const;
+
+/** The way to where such words are corrected. */
+export function CopiedFix({ id, where }: { id: string; where: CopiedPlace["where"] }) {
+  const t = useTranslations("newAd.copied");
+  return (
+    <Link href={`/generator/${id}?step=${COPIED_AT[where].step}`} className="w-fit text-sm underline underline-offset-4">
+      {t(COPIED_AT[where].label)}
+    </Link>
   );
 }
 

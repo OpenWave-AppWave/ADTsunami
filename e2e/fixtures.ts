@@ -50,12 +50,12 @@ export async function openFields(service: Locator) {
   }
 }
 
-/** Saves the fake's key for pictures and texts or for the AI on Integrations, whatever stood there before. */
-export async function saveKey(page: Page, name: "runware" | "openrouter", { password }: Pick<Member, "password">) {
+/** Saves the fake's key for pictures and texts, for the AI or of Zernio on Integrations, whatever stood there before. */
+export async function saveKey(page: Page, name: "runware" | "openrouter" | "zernio", { password }: Pick<Member, "password">) {
   const t = en.integrations[name];
   const service = page.getByRole("region", { name: t.title });
   await openFields(service);
-  await service.getByLabel(t.fields.key, { exact: true }).fill({ runware: "runware-good-key-0001", openrouter: "sk-or-v1-fake-good-key-0001" }[name]);
+  await service.getByLabel(t.fields.key, { exact: true }).fill({ runware: "runware-good-key-0001", openrouter: "sk-or-v1-fake-good-key-0001", zernio: "zernio-good-key-0001" }[name]);
   await service.getByLabel("Your ADTsunami password").fill(password);
   await service.getByRole("button", { name: t.save, exact: true }).click();
   await expect(toasts(page).getByText(t.saved)).toBeVisible();

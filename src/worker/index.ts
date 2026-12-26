@@ -2,6 +2,7 @@ import { type JobWithMetadata, PgBoss } from "pg-boss";
 import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/service";
 import { runWriting, waitingRuns } from "@/lib/ad-generator/writing";
 import { closeInterrupted } from "@/lib/ad-changes";
+import { fetchPictures, queueNews, readPages } from "@/lib/ad-library";
 import { runBackfills } from "@/lib/ad-backfill";
 import { eachAlone } from "@/lib/each-alone";
 import { fillQuestions } from "@/lib/form-words";
@@ -14,7 +15,7 @@ import { withoutQueryValues } from "@/lib/db";
 import { beatWorker } from "@/lib/health";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { runOutbox } from "@/lib/connect/outbox";
-import { OCEAN_QUEUE, RECORDINGS_QUEUE, REFRESH_QUEUE, REPORTS_QUEUE, VIDEOS_QUEUE, WRITING_QUEUE } from "@/lib/jobs";
+import { LIBRARY_QUEUE, OCEAN_QUEUE, RECORDINGS_QUEUE, REFRESH_QUEUE, REPORTS_QUEUE, VIDEOS_QUEUE, WRITING_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
@@ -183,6 +184,21 @@ await boss.schedule("ad-previews", "* * * * *", null, { tz: "UTC" });
 await boss.work("ad-previews", beating(async (signal) => {
   const s = await withoutQueryValues(refreshCreatives(undefined, undefined, signal));
   if (s.due) console.log(`ad-previews: read ${s.read} of ${s.due} creatives`);
+}));
+// Followed Pages of Meta's Ad Library (feature 031): every quarter from 06:15 Europe/Warsaw the ones not read today, as far
+// as the worker's half of the hour's searches goes, and a Page at once when somebody follows it; from 07:00 the day's
+// news. One job at a time, so the news never miss a reading that is still going on.
+await boss.createQueue(LIBRARY_QUEUE, { expireInSeconds: 3600, retryLimit: 0 });
+await boss.schedule(LIBRARY_QUEUE, "*/15 6-22 * * *", null, { tz: "Europe/Warsaw" });
+await boss.work<{ pageId?: string } | null>(LIBRARY_QUEUE, { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: 2 }, safely(async ([job]) => {
+  void beat();
+  const pageId = job.data?.pageId;
+  const read = await withoutQueryValues(readPages({ signal: job.signal }, pageId));
+  if (read) console.log(`ad-library: read ${read} followed Pages`);
+  // Before the pictures, which take a while.
+  const news = pageId ? 0 : await withoutQueryValues(queueNews());
+  if (news) console.log(`ad-library: ${news} messages with news queued`);
+  await withoutQueryValues(fetchPictures(job.signal));
 }));
 // Events for the other Ocean apps (feature 021): sent right after a member's click, and looked for every minute. One run
 // at a time, with at most one more waiting. Types and outcomes only: events carry personal data. A run that was killed
