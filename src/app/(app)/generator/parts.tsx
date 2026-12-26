@@ -199,6 +199,18 @@ export function NoteText({ note }: { note: Note }) {
   );
 }
 
+/** Words that stand the same way in the ad whose idea this one takes up. */
+export function CopiedNote({ passage }: { passage: string }) {
+  const t = useTranslations("newAd.copied");
+  return (
+    <div className="grid gap-1 text-sm">
+      <Badge variant="warning">{t("title")}</Badge>
+      <p className="[overflow-wrap:anywhere]">{t("passage", { passage })}</p>
+      <p className="text-xs text-text-secondary">{t("fix")}</p>
+    </div>
+  );
+}
+
 /** Why the AI cannot help now and where to change that. */
 export function AiNotice({ blocked, id }: { blocked: NonNullable<AiBlock>; id?: string }) {
   const t = useTranslations("newAd");

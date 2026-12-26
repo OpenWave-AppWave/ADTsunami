@@ -25,7 +25,7 @@ import { Frame } from "../frame";
 import { ImageStep } from "../image-step";
 import { More } from "../more";
 import { OfferStep } from "../offer-step";
-import { Fold, StepBar } from "../parts";
+import { CopiedNote, Fold, StepBar } from "../parts";
 import { PlaceStep } from "../place-step";
 import { TextStep } from "../text-step";
 
@@ -59,7 +59,12 @@ export default async function AdPage({ params, searchParams }: Props) {
   // The first step says it with a way out, the fourth is where it is chosen, the last one lists it.
   const join = step === "text" || step === "image" ? joinOf(ad.flow) : null;
   return (
-    <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />} target={join && <Target ad={ad} join={join} href={`/generator/${ad.id}?step=${STEPS.indexOf(reached) >= STEPS.indexOf("place") ? "place" : "offer"}`} />}>
+    <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />} target={
+        <>
+          {join && <Target ad={ad} join={join} href={`/generator/${ad.id}?step=${STEPS.indexOf(reached) >= STEPS.indexOf("place") ? "place" : "offer"}`} />}
+          {step !== "offer" && step !== "text" && <Copied ad={ad} />}
+        </>
+      }>
       {live ? (
         <Suspense key={step} fallback={<Reading />}>
           <Content ad={ad} memberId={user.id} version={version} />
@@ -82,6 +87,23 @@ async function Target({ ad, join, href }: { ad: BriefDetail; join: NonNullable<R
         {t("change")}
       </Link>
     </p>
+  );
+}
+
+/** After the texts: the picked one still sounds like the ad it took its idea from. */
+async function Copied({ ad }: { ad: BriefDetail }) {
+  const { pick } = ad.flow;
+  const flags = ad.versions.find((v) => v.id === pick?.versionId)?.flags ?? [];
+  const passage = flags.find((flag) => flag.message === "copied_words" && flag.ad === pick?.adIndex && ["primaryText", "headline", "description"].includes(flag.field))?.text;
+  if (!passage) return null;
+  const t = await getTranslations("newAd");
+  return (
+    <div className="grid max-w-prose justify-items-start gap-2">
+      <CopiedNote passage={passage} />
+      <Link href={`/generator/${ad.id}?step=text`} className="text-sm underline underline-offset-4">
+        {t("copied.toText")}
+      </Link>
+    </div>
   );
 }
 
@@ -109,6 +131,7 @@ async function Offer({ ad, memberId }: StepProps) {
       accounts={accounts}
       unavailable={unavailable}
       ads={reference?.kind === "winner" && !ads.some((a) => a.id === reference.adId) ? [{ id: reference.adId, name: reference.adName, account: null, winner: false }, ...ads] : ads}
+      inspiration={ad.inspiration}
       hasUpload={reference?.kind === "upload"}
       hasTexts={ad.versions.length > 0}
       hasOwn={texts !== undefined && ownAt(texts) >= 0}
@@ -139,6 +162,7 @@ async function Texts({ ad, version }: StepProps) {
       start={start}
       pinned={pinned !== undefined}
       hint={hint ?? ""}
+      copied={shown?.flags.filter((flag) => flag.message === "copied_words") ?? []}
       blocked={blocked.texts}
       more={shown && <More id={ad.id} versions={ad.versions} shown={shown} />}
     />
