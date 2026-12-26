@@ -143,7 +143,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
             <div className="grid items-end gap-3 @xl/main:grid-cols-2 @4xl/main:flex @4xl/main:flex-wrap @4xl/main:gap-x-4">
               <div className="grid min-w-0 gap-1.5 @4xl/main:w-56">
                 <Label htmlFor="compare-period">{t(view.split ? "filters.periodDefault" : "filters.period")}</Label>
-                <Select id="compare-period" name="period" defaultValue={view.preset} options={COMPARE_PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
+                <Select id="compare-period" name="period" defaultValue={view.preset} allValue={view.preset} options={COMPARE_PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
               </div>
               {view.preset === "custom" && (
                 <>

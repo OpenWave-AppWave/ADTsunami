@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { hitClass } from "@/components/ui/control";
 import { money as budgetMoney } from "@/lib/ad-change-text";
 // Types only: the server modules stay out of the browser bundle.
+import { unchanged } from "@/lib/ad-verdict";
 import type { Delivery, TreeLevel, TreeRow } from "@/lib/ads-tree";
 import { newAdLink } from "@/lib/new-ad-link";
 import { type FigureKey, STATS } from "@/lib/tree-stats";
@@ -167,13 +168,13 @@ export function MainChange({ of, figure, quiet = false }: { of: Pick<TreeRow, "c
   const d = of.change?.[figure] ?? null;
   if (d === null) return null;
   if (!quiet) return <DeltaChange d={d} better={BETTER[figure]} words={words} format={format} />;
+  if (d === "new") return <span className="sr-only">{words("new")}</span>;
+  if (unchanged(d, 0)) return <span className="text-xs text-muted-foreground">{words("same")}</span>;
   const share = (value: number, signDisplay?: "exceptZero") => format.number(value, { style: "percent", maximumFractionDigits: 0, signDisplay });
   return (
     <span className="text-xs text-muted-foreground">
-      <span aria-hidden={d !== "new"} className={d === "new" ? "sr-only" : undefined}>
-        {d === "new" ? words("new") : share(d, "exceptZero")}
-      </span>
-      {d !== "new" && <span className="sr-only">{d === 0 ? words("same") : words(d > 0 ? "up" : "down", { value: share(Math.abs(d)) })}</span>}
+      <span aria-hidden>{share(d, "exceptZero")}</span>
+      <span className="sr-only">{words(d > 0 ? "up" : "down", { value: share(Math.abs(d)) })}</span>
     </span>
   );
 }

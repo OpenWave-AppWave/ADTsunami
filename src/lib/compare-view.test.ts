@@ -51,6 +51,12 @@ describe("Poisson rate test (leads per amount spent)", () => {
   });
 });
 
+it("a difference that is shown as none has no better side", () => {
+  const cpm = METRICS.find((m) => m.key === "cpm")!;
+  expect(compareMetric(cpm, 100, 100.04, true).winner).toBe("tie");
+  expect(compareMetric(cpm, 100, 100.06, true).winner).toBe("a");
+});
+
 it("a side whose leads are not known wins and loses nothing by leads or their cost", () => {
   const [a, b] = [totals({ clicks: 100, impressions: 5000, spend: 1000, leads: 20 }), totals({ clicks: 300, impressions: 5000, spend: 1000, leads: 50, leadsUnknown: true })];
   expect(significance(a, b, true)).toMatchObject({ ctr: { verdict: "95" }, leadRate: null, qualifiedRate: null, cpl: null });

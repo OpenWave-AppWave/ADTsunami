@@ -208,6 +208,7 @@ describe("the sentences", () => {
     expect(plain(summaryText(say, summary({ spend: 1000, leads: 50 }, { spend: 2000, leads: 100 })))).toBe("Koszt leada bez wyraźnej zmiany: 20,00 zł. Wydatki niższe o 50%, więc leadów z formularzy jest 50, o 50 mniej.");
     expect(plain(summaryText(say, { ...base, estimated: true }))).toContain("lead kosztuje 30,00 zł, o ok. 50% więcej");
     expect(plain(attentionText(say, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 20.1, base: 20, basis: "target", stake: 1 }))).toBe("Lead za 20,10 zł, o 0,5% powyżej celu (20,00 zł)");
+    expect(plain(attentionText(say, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 20.004, base: 20, basis: "target", stake: 1 }))).toBe("Lead za 20,00 zł, tyle co cel (20,00 zł)");
   });
 
   it.each(LOCALES)("say every state and cause (%s)", (...locale) => {

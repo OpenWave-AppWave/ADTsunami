@@ -3368,7 +3368,7 @@
         "network": "Nie udało się wczytać podziału. Sprawdź połączenie i spróbuj ponownie."
       },
       "loadingExpect": "Zwykle kilka sekund. Tabela pojawi się tutaj.",
-      "versus": "{direction, select, over {o {change} drożej} other {o {change} taniej}}",
+      "versus": "{direction, select, over {o {change} drożej} same {bez różnicy} other {o {change} taniej}}",
       "notEnough": "Za mało danych",
       "noResults": "bez wyników"
     }
@@ -5378,7 +5378,7 @@
       "totalKnown": "Razem, bez reklam o nieznanych leadach",
       "tooEarly": "Dzisiejszy dzień jeszcze trwa, a okres jest krótki, więc nie dzielimy zmiany na kampanie."
     },
-    "versus": "Lead za {cpl}, o {change} {direction, select, over {powyżej} other {poniżej}} {basis, select, campaign {maks. kosztu leada kampanii} target {celu} other {średniej konta}} ({base})",
+    "versus": "Lead za {cpl}, {direction, select, same {tyle co {basis, select, campaign {maks. koszt leada kampanii} target {cel} other {średnia konta}}} over {o {change} powyżej {basis, select, campaign {maks. kosztu leada kampanii} target {celu} other {średniej konta}}} other {o {change} poniżej {basis, select, campaign {maks. kosztu leada kampanii} target {celu} other {średniej konta}}}} ({base})",
     "attention": {
       "title": "Wymaga uwagi",
       "intro": "Co sprawdzić najpierw. Stąd niczego nie zmieniasz.",

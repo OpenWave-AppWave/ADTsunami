@@ -175,11 +175,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <LiveFilterForm aria-label={t("filters.label")} className="flex flex-wrap items-end gap-3">
           <div className="grid w-full max-w-xs min-w-0 gap-1.5 sm:w-72">
             <Label htmlFor="home-scope">{t("filters.scope")}</Label>
-            <Select id="home-scope" name="scope" defaultValue={scopeParam(scope)} groups={scopeGroups} />
+            <Select id="home-scope" name="scope" defaultValue={scopeParam(scope)} allValue={scopeParam(scope)} groups={scopeGroups} />
           </div>
           <div className="grid w-44 min-w-0 gap-1.5">
             <Label htmlFor="home-period">{t("filters.periodsLabel")}</Label>
-            <Select id="home-period" name="period" defaultValue={period} options={DASHBOARD_PERIODS.map((p) => ({ value: p, label: t(`filters.periods.${p}`) }))} />
+            <Select id="home-period" name="period" defaultValue={period} allValue={period} options={DASHBOARD_PERIODS.map((p) => ({ value: p, label: t(`filters.periods.${p}`) }))} />
           </div>
           {period === "custom" && (
             <>

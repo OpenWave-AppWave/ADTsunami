@@ -9,6 +9,8 @@ export type Lane = (typeof LANES)[number];
 
 /** A smaller change is not worth calling better or worse. */
 export const NOTABLE = 0.05;
+/** Whether a change is shown as 0% with so many digits after the point: then it is none, neither up nor down, better nor worse. */
+export const unchanged = (change: number, digits = 1) => Math.abs(change) * 100 * 10 ** digits < 0.5;
 
 /** What a verdict compares with: the campaign's own maximum CPL, the target CPL, or the account average (null when the account has no leads). */
 export type Basis = { kind: "campaign" | "target" | "average"; cpl: number | null };

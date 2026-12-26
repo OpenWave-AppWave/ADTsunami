@@ -34,6 +34,7 @@ export async function OfferTab({ accounts, scope }: { accounts: ManagerAccount[]
           id="offer-scope"
           name="scope"
           defaultValue={account?.id ?? "default"}
+          allValue={account?.id ?? "default"}
           options={[{ value: "default", label: t("default") }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
           className={cn(account && "font-medium shadow-[inset_0_0_0_1px_var(--foreground)]")}
         />

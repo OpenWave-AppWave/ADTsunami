@@ -138,7 +138,7 @@ export async function CompareTrend({ today, a, b, metric, sameDays }: { today: s
           <Label htmlFor="compare-metric" className="font-normal text-text-secondary">
             {t("metric")}
           </Label>
-          <Select id="compare-metric" name="metric" defaultValue={metric} options={TREND_METRICS.map((m) => ({ value: m, label: t(`metrics.${m}`) }))} className="w-36" />
+          <Select id="compare-metric" name="metric" defaultValue={metric} allValue={metric} options={TREND_METRICS.map((m) => ({ value: m, label: t(`metrics.${m}`) }))} className="w-36" />
         </LiveFilterForm>
       }
       bodyClassName="grid grid-cols-[minmax(0,1fr)] gap-4"

@@ -1,4 +1,5 @@
 import type { ChangeFormat, ChangeT } from "@/lib/ad-change-text";
+import { unchanged } from "@/lib/ad-verdict";
 // Types only: the server module stays out of whoever writes these sentences.
 import type { AnalysisPanel, Attention, PanelAd } from "@/lib/analysis-panel";
 
@@ -42,7 +43,7 @@ export function causeText(say: Say, { cause }: AnalysisPanel["summary"]): string
 
 const against = (say: Say, cpl: number, base: number, basis: string) => {
   const { money, share } = words(say);
-  return say.t("versus", { cpl: money(cpl), base: money(base), change: share(cpl / base - 1), direction: cpl > base ? "over" : "under", basis });
+  return say.t("versus", { cpl: money(cpl), base: money(base), change: share(cpl / base - 1), direction: unchanged(cpl / base - 1) ? "same" : cpl > base ? "over" : "under", basis });
 };
 
 /** Why an object needs attention, with its number; `reason` words a tired ad's reasons (`useReasonText`). */

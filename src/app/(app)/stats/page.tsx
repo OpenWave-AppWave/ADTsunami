@@ -207,7 +207,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
             <Select
               id="stats-scope"
               name="scope"
-              defaultValue={query.get("scope") ?? ""}
+              defaultValue={scopeParam(scope)}
+              allValue={scopeParam(scope)}
               groups={[
                 { label: t("filters.currencies"), options: scopes.currencies.map((c) => ({ value: `currency:${c.currency}`, label: t("filters.allIn", { currency: c.currency }) })) },
                 { label: t("filters.accounts"), options: scopes.accounts.map((a) => ({ value: `account:${a.id}`, label: t("filters.account", { name: a.name, currency: a.currency }) })) },
@@ -216,7 +217,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
           </div>
           <div className="grid min-w-0 gap-1.5 @4xl/main:w-48">
             <Label htmlFor="stats-period">{t("filters.period")}</Label>
-            <Select id="stats-period" name="period" defaultValue={preset} options={PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
+            <Select id="stats-period" name="period" defaultValue={preset} allValue={preset} options={PRESETS.map((p) => ({ value: p, label: t(`filters.presets.${p}`) }))} />
           </div>
           {preset === "custom" && (
             <>

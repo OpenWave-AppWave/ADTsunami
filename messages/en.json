@@ -3368,7 +3368,7 @@
         "network": "The breakdown could not be loaded. Check the connection and try again."
       },
       "loadingExpect": "Usually a few seconds. The table appears here.",
-      "versus": "{change} {direction, select, over {dearer} other {cheaper}}",
+      "versus": "{direction, select, over {{change} dearer} same {no difference} other {{change} cheaper}}",
       "notEnough": "Not enough data",
       "noResults": "no results"
     }
@@ -5378,7 +5378,7 @@
       "totalKnown": "Total, without ads of unknown leads",
       "tooEarly": "Today is still running and the period is short, so the change is not split into campaigns."
     },
-    "versus": "A lead for {cpl}, {change} {direction, select, over {over} other {under}} the {basis, select, campaign {campaign's max CPL} target {target} other {account's average}} ({base})",
+    "versus": "A lead for {cpl}, {direction, select, same {the same as} over {{change} over} other {{change} under}} the {basis, select, campaign {campaign's max CPL} target {target} other {account's average}} ({base})",
     "attention": {
       "title": "Needs attention",
       "intro": "What to look at first. Nothing is changed from here.",

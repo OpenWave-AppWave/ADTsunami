@@ -108,6 +108,7 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
               id="winners-window"
               name="window"
               defaultValue={String(windowDays)}
+              allValue={String(windowDays)}
               className={cn(windowDays !== rules.windowDays && "font-medium shadow-[inset_0_0_0_1px_var(--foreground)]")}
               options={SCORE_WINDOWS.map((n) => ({ value: String(n), label: t("filters.days", { count: n }) }))}
             />
