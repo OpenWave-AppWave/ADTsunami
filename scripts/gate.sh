@@ -165,8 +165,8 @@ while ((${#name[@]} > 1)); do
   job=${name[$pid]} took=$((SECONDS - began[$pid]))
   unset "name[$pid]"
   if ((code)); then
-    # Playwright lists what failed at the end, everything before it is progress.
-    if [[ $job = part-* ]]; then sed -n '/^  1) /,$p' "$LOGS/$job.log"; else tail -n 60 "$LOGS/$job.log"; fi
+    # What failed stands between the progress and the count.
+    if [[ $job = part-* ]]; then sed -n '/^  1) /,/ passed (/p' "$LOGS/$job.log"; else tail -n 60 "$LOGS/$job.log"; fi
     echo "RED: $job after $took s (exit code $code)"
     red+=("$job")
   else
