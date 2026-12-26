@@ -73,6 +73,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   jako kopię albo zarchiwizujesz.
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
+- Reklamę, którą wstrzymuje też zestaw reklam albo kampania, włączysz jednym przyciskiem. Okno pokazuje budżety i inne
+  reklamy, które przez to ruszą, a kampania włącza się na końcu.
 
 **Menedżer AI**
 - Jeden codzienny plan dla wszystkich kont, od największych pieniędzy: które reklamy i całe zestawy wstrzymać, gdzie

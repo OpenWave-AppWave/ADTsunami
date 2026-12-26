@@ -3573,6 +3573,7 @@
       "title": "{count, plural, =0 {Brak zmian} one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
       "caption": "100 najnowszych zmian pasujących do filtrów.",
       "readBack": "Odczyt z Meta zaraz po: {value}",
+      "startsWithCampaign": "Reklama czeka tylko na kampanię: kto ją włączy, uruchomi też tę reklamę.",
       "createdIdLabel": "ID w Meta:",
       "changed": "{label}: {before} → {after}",
       "copied": "Kopia o nazwie „{name}”",
@@ -3869,6 +3870,7 @@
       "details": "Szczegóły",
       "edit": "Edytuj",
       "copy": "Duplikuj",
+      "switchOn": "Włącz razem z zestawem i kampanią…",
       "remove": "Usuń…",
       "addCampaign": "Dodaj kampanię",
       "addAdset": "Dodaj zestaw",
@@ -4187,6 +4189,79 @@
       "rules": "{count, plural, one {<b>{on}</b> z <b>#</b> reguły włączona} other {<b>{on}</b> z <b>#</b> reguł włączonych}}"
     }
   },
+  "switchOn": {
+    "button": "Włącz reklamę",
+    "title": "Włączyć reklamę „{name}”?",
+    "intro": "Jedno potwierdzenie włączy reklamę i to, co ją wstrzymuje: najpierw reklamę, potem zestaw reklam, a kampanię na końcu.",
+    "reading": "Odczytuję z Meta reklamę, zestaw i kampanię…",
+    "readingExpect": "Zwykle kilka sekund.",
+    "switching": "Włączam i sprawdzam w Meta, czy się włączyło…",
+    "switchingExpect": "Zwykle kilkanaście sekund.",
+    "toSwitchOn": "Zostaną włączone",
+    "already": "już włączone",
+    "levels": {
+      "ad": "Reklama",
+      "adset": "Zestaw reklam",
+      "campaign": "Kampania"
+    },
+    "money": "Budżet",
+    "adsets": "{count, plural, one {Zacznie być wydawany budżet zestawu reklam: {budget}.} few {Zaczną być wydawane budżety # zestawów reklam, razem {budget}.} many {Zaczną być wydawane budżety # zestawów reklam, razem {budget}.} other {Zaczną być wydawane budżety # zestawu reklam, razem {budget}.}}",
+    "noBudget": "Teraz nic nie zacznie wydawać budżetu.",
+    "when": "Kiedy ruszy",
+    "starts": "Reklama ruszy {date}.",
+    "startsNow": "Reklama ruszy od razu.",
+    "ends": "Zakończy się {date}.",
+    "held": {
+      "ended": "Czas tej reklamy już minął, więc nie ruszy. Zmień datę końca zestawu reklam albo kampanii.",
+      "rejected": "Meta odrzuciła tę reklamę, więc nie ruszy, nawet gdy wszystko będzie włączone.",
+      "in_review": "Meta jeszcze sprawdza tę reklamę. Ruszy sama, gdy Meta ją przyjmie.",
+      "account": "Meta nie wyświetla teraz reklam z tego konta reklamowego, więc ta też nie ruszy."
+    },
+    "others": "{count, plural, one {Ruszy też # inna reklama} few {Ruszą też # inne reklamy} many {Ruszy też # innych reklam} other {Ruszy też # innej reklamy}}",
+    "noOthers": "Żadna inna reklama przez to nie ruszy.",
+    "blocked": "Nie można tego włączyć, bo nie wiemy, co jeszcze by ruszyło albo ile by wydawało. {reason}",
+    "nothing": "Reklama, zestaw reklam i kampania są już włączone.",
+    "confirm": "Włącz reklamę",
+    "again": "Odczytaj ponownie",
+    "done": "Włączone: {names}.",
+    "resultTitle": "Reklama „{name}”: co jest włączone",
+    "resultIntro": "Włączanie zatrzymało się w trakcie. Sami niczego nie wyłączamy z powrotem.",
+    "steps": "Wynik dla każdej pozycji",
+    "runs": {
+      "yes": "Wszystko jest teraz włączone, więc reklama może już wydawać budżet.",
+      "no": "Ta reklama jeszcze nic nie wydaje.",
+      "unknown": "Nie wiemy, czy reklama już działa i wydaje budżet. Sprawdź to w Meta."
+    },
+    "campaignLeft": "Reklama i zestaw reklam są włączone. Kto później włączy kampanię, uruchomi też tę reklamę.",
+    "syncing": "Pobieramy już świeże dane z Meta.",
+    "states": {
+      "on": "Włączone",
+      "unsure": "Nie wiadomo",
+      "failed": "Nie włączono",
+      "left": "Czeka, nic nie wysłano"
+    },
+    "goOn": "Sprawdź i włącz resztę",
+    "reasons": {
+      "errors": {
+        "currency_unknown": "Zernio nie potwierdziło waluty tego konta.",
+        "budget_missing": "Meta nie pokazuje żadnego budżetu: ani w kampanii, ani w zestawie reklam.",
+        "too_many_adsets": "Kampania ma za dużo zestawów reklam, żeby odczytać tu wszystkie. Włącz ją w Menedżerze reklam.",
+        "too_many_ads": "Reklam jest tu za dużo, żeby odczytać wszystkie. Włącz tę reklamę w Menedżerze reklam.",
+        "change_read_failed": "Nie udało się odczytać wszystkiego z Meta."
+      }
+    },
+    "errors": {
+      "changed_meanwhile": "Od podglądu coś się tu zmieniło w Meta: włącznik, budżet albo inne reklamy. Sprawdź aktualny stan i potwierdź jeszcze raz.",
+      "resume_budget_changed": "Budżet zmienił się od podglądu. Sprawdź nową kwotę i potwierdź jeszcze raz.",
+      "resume_budget_unknown": "Nie udało się odczytać budżetu.",
+      "change_read_failed": "Nie udało się odczytać aktualnego stanu z Meta. Spróbuj ponownie za chwilę.",
+      "change_limit": "W ciągu 10 minut można wprowadzić najwyżej 20 zmian, a na to włączenie już nie starcza miejsca. Spróbuj za kilka minut.",
+      "preview_expired": "Podgląd wygasł. Odczytaj aktualny stan i potwierdź jeszcze raz.",
+      "change_in_progress": "To jest właśnie włączane. Poczekaj chwilę i spróbuj ponownie, a zobaczysz wynik.",
+      "not_changeable": "Reklama, jej zestaw albo kampania są w Meta zarchiwizowane lub usunięte, więc nie da się ich włączyć.",
+      "not_shown_yet": "Meta przyjęła zmianę, ale jeszcze jej nie pokazuje."
+    }
+  },
   "publish": {
     "title": "Reklama w Meta",
     "result": {
@@ -4235,6 +4310,7 @@
       "missing": "Nie znajdujemy już tych obiektów w Meta.",
       "activateTitle": "Włącz reklamę",
       "stillPaused": "Reklama jeszcze nie działa. Nadal wstrzymane: {levels}. Włącz tutaj to, czego brakuje.",
+      "unsure": "Nie wiadomo, czy wszystko się włączyło, więc reklama może już działać i wydawać budżet. Sprawdź to w Meta.",
       "rejected": "Meta odrzuciła tę reklamę, więc nie działa, nawet gdy wszystko jest włączone. Powód jest w Menedżerze reklam.",
       "in_review": "Meta jeszcze sprawdza tę reklamę. Zacznie działać dopiero potem.",
       "allOn": "Kampania, zestaw reklam i reklama są włączone.",

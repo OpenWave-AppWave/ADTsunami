@@ -205,6 +205,7 @@ export default async function CampaignPage({ params }: Props) {
                           accountId={found.adAccountId}
                           currency={found.currency}
                           editable={a.status !== "other"}
+                          switchOn={found.status === "paused" || a.adsetStatus === "paused"}
                           details={`/ads/${a.id}`}
                           edit={`/campaigns/edit/ad/${a.id}?${new URLSearchParams({ from: `/campaigns/${found.id}` })}`}
                         />

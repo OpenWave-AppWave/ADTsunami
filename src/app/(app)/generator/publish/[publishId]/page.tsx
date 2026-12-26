@@ -4,12 +4,16 @@ import { errorText } from "@/lib/error-text";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChangeControls, ChangeNotice } from "@/app/(app)/campaigns/change-controls";
+import { SwitchOnButton } from "@/app/(app)/campaigns/switch-on-dialog";
+import { RecentChanges } from "@/app/(app)/changes/change-parts";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { isUnknown } from "@/lib/ad-change-text";
+import { changeHistory } from "@/lib/ad-changes";
 import { publishForPage } from "@/lib/ad-publish";
 import { adsManagerUrl } from "@/lib/ads-manager-url";
 import { withoutQueryValues } from "@/lib/db";
@@ -39,6 +43,12 @@ export default async function PublishResultPage({ params }: Props) {
   // What was there before and is off comes first: the ad runs only when all three are on.
   const switches = [...detail.above, ...objects];
   const paused = switches.filter((o) => o.status === "paused");
+  const history = detail.state === "created" ? await withoutQueryValues(changeHistory({ objectIds: switches.map((o) => o.id) }, 10)) : [];
+  // Nobody knows whether what looks paused still is, until a sync after it reads it: then the ad may run.
+  const unsure = paused.length > 0 && paused.every((o) => {
+    const last = history.find((c) => c.objectId === o.id && c.field === "status");
+    return last?.after === "active" && isUnknown(last.errorCode) && !(detail.syncedAt && detail.syncedAt > last.requestedAt);
+  });
   // Closed because Meta does not know the objects any more: nobody saw that they were deleted.
   const missing = detail.state === "deleted" && detail.errorCode === "objects_missing";
   // A run holds a lease while it works; a running publish whose lease ran out is not moving, so it gets no water.
@@ -159,12 +169,17 @@ export default async function PublishResultPage({ params }: Props) {
             <p>{t("result.activateIntro")}</p>
             {objects.some((o) => o.status === "active") && (
               <p className={paused.length ? "text-warning" : undefined}>
-                {paused.length ? t("result.stillPaused", { levels: paused.map((o) => t(`result.steps.${o.type}`).toLocaleLowerCase()).join(", ") }) : t("result.allOn")}
+                {unsure ? t("result.unsure") : paused.length ? t("result.stillPaused", { levels: paused.map((o) => t(`result.steps.${o.type}`).toLocaleLowerCase()).join(", ") }) : t("result.allOn")}
               </p>
             )}
             {detail.review && <p className="text-warning">{t(`result.${detail.review}`)}</p>}
             {plan.adset ? <p>{t("result.existingAdset", { name: plan.adset.name, campaign: plan.campaign.name })}</p> : plan.campaign.kind === "existing" && <p>{t("result.existingCampaign", { name: plan.campaign.name })}</p>}
           </div>
+          {detail.access === "ok" && adId && paused.some((o) => o.type !== "ad") && (
+            <div>
+              <SwitchOnButton id={adId} name={objects.find((o) => o.id === adId)?.name ?? plan.headline} accountId={detail.adAccountId} currency={plan.currency} />
+            </div>
+          )}
           {detail.access === "ok" ? (
             <ul className="grid gap-4 text-sm">
               {switches.map((o) => (
@@ -185,6 +200,8 @@ export default async function PublishResultPage({ params }: Props) {
           )}
         </Panel>
       )}
+
+      {history.length > 0 && <RecentChanges rows={history} id="publish-changes" />}
 
       {detail.state === "created" ? (
         // Done: what matters now is above; the ids are for whoever looks for them.

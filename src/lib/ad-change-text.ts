@@ -54,7 +54,7 @@ export type Hold = "campaign" | "adset" | "ended" | "adsets" | "rejected" | "in_
 
 const total = (amounts: (string | null)[]) => amounts.reduce((sum, units) => sum + BigInt(units ?? 0), BigInt(0));
 /** Budgets together: "PLN 50.00 a day", "PLN 1,000.00 in total (PLN 20.00 left)", or both. */
-function budgetsInWords(t: ChangeT, format: ChangeFormat, budgets: HeldBudget[], currency: string) {
+export function budgetsInWords(t: ChangeT, format: ChangeFormat, budgets: HeldBudget[], currency: string) {
   const daily = budgets.some((b) => b.daily !== null) && t("spends.daily", { amount: money(format, total(budgets.map((b) => b.daily)), currency) });
   const lifetime =
     budgets.some((b) => b.lifetime !== null) &&

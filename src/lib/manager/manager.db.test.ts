@@ -100,7 +100,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
     const id = url.pathname.split("/").at(-1) as string;
-    const tree = url.searchParams.get("fields")?.includes("ads.limit(200){id,adset_id");
+    const tree = url.searchParams.get("fields")?.includes("ads.limit(200){id,name,adset_id");
     await onRequest?.(tree ? "TREE" : (init.method ?? "GET"), id);
     if (tree) {
       if (live[id]?.status === "LIMITED") return json({ error: { code: 17, message: "x" } }, 400);

@@ -3,15 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
-import { applyBulkStatus, applyChange, BULK_MAX, bulkStatusRequest, changeRequest, previewBulkStatus, previewChange } from "@/lib/ad-changes";
+import { applyBulkStatus, applyChange, BULK_MAX, bulkStatusRequest, changeRequest, previewBulkStatus, previewChange, syncSoon } from "@/lib/ad-changes";
 import type { AdValues } from "@/lib/ad-content";
 import { adEditRequest, adValues, applyAdEdit, previewAdEdit } from "@/lib/ad-content-edit";
 import { applyCopy, copyRequest, previewCopy } from "@/lib/ad-copy";
 import { applyEdit, editRequest, editValues, previewEdit, searchPlaces } from "@/lib/ad-edit";
 import type { EditValues } from "@/lib/ad-edit-text";
 import { applyRemove, previewRemove, removeRequest } from "@/lib/ad-remove";
+import { applySwitchOn, previewSwitchOn, switchOnRequest } from "@/lib/ad-switch-on";
 import { campaignGoalForm, type CampaignGoalInput, saveCampaignGoal } from "@/lib/campaign-goal";
 import { withoutQueryValues } from "@/lib/db";
+import { queueRefresh } from "@/lib/jobs";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
@@ -66,6 +68,31 @@ export async function applyBulkStatusAction(input: unknown) {
   const results = await withoutQueryValues(applyBulkStatus(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (results.some((r) => r.outcome.ok)) revalidatePath("/", "layout");
   return { ok: true, results } as const;
+}
+
+/** An ad together with what holds it back (feature 032): three objects read live, like three changes' dialogs. */
+export async function previewSwitchOnAction(_type: string, id: string) {
+  const { user } = await requireMember();
+  if (!metaId.safeParse(id).success) return { ok: false, error: "not_found" } as const;
+  if (![1, 2, 3].every(() => readsLeft(user.id))) return { ok: false, error: "rate_limited" } as const;
+  return withoutQueryValues(previewSwitchOn(user.id, id));
+}
+
+/** Confirms it; the same key again answers with the same result and changes nothing more. */
+export async function applySwitchOnAction(input: unknown) {
+  const { user, session } = await requireMember();
+  const parsed = switchOnRequest.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid" } as const;
+  if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" } as const;
+  const result = await withoutQueryValues(applySwitchOn(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
+  if (!result.ok) return result;
+  if (result.steps.some((s) => s.state === "unsure")) {
+    // The next sync says what became of it: it starts now, not with the worker's next round.
+    await syncSoon(result.adAccountId);
+    await queueRefresh(result.adAccountId);
+  }
+  revalidatePath("/", "layout");
+  return result;
 }
 
 // ---- Edit, copy, archive and delete (feature 022): each a live preview, then one confirmation under its key, with the

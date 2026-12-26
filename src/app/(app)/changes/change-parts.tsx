@@ -61,6 +61,7 @@ export function ChangeSummary({ row }: { row: HistoryRow }) {
       {switched && row.readBack && row.readBack !== row.after && (
         <span className="text-xs text-text-secondary">{t("list.readBack", { value: changeValue(t, format, row.field, row.readBack, row.currency) })}</span>
       )}
+      {row.startsWithCampaign && <span className="text-xs text-warning">{t("list.startsWithCampaign")}</span>}
     </span>
   );
 }

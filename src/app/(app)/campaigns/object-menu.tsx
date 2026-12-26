@@ -13,6 +13,7 @@ import type { ChangeMode, ShowChange } from "./change-controls";
 import { CopyDialog } from "./copy-dialog";
 import { MaxCplDialog } from "./max-cpl-dialog";
 import { RemoveDialog } from "./remove-dialog";
+import { SwitchOnDialog } from "./switch-on-dialog";
 
 type ObjectRef = { type: AdObject; id: string; name: string; accountId: string; currency: string };
 export type ObjectDialogProps = ObjectRef & { open: boolean; onClose: () => void; opener: HTMLElement | null };
@@ -27,20 +28,22 @@ type Props = ObjectRef & {
   add?: string;
   /** Opens the 014 dialog: the budget only where the object holds one. */
   change?: { show: ShowChange; budget: boolean; active: boolean };
+  /** An ad whose ad set or campaign is off: it can be switched on with them (feature 032). */
+  switchOn?: boolean;
   /** In the header of the object's own page, not in a table row. */
   ownPage?: boolean;
 };
 
 /** Everything to do with one campaign, ad set or ad, behind one button: in its row and on its own page. */
-export function ObjectMenu({ editable, details, edit, add, compare, change, ownPage = false, ...object }: Props) {
+export function ObjectMenu({ editable, details, edit, add, compare, change, switchOn, ownPage = false, ...object }: Props) {
   const t = useTranslations("campaigns.actions");
   const page = useTranslations("campaignPage");
   const controls = useTranslations("changes.controls");
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   // A dialog opens once the menu is gone, so the two never fight over the focus, which later returns to this button.
-  const next = useRef<ChangeMode | "copy" | "remove" | "maxCpl" | null>(null);
+  const next = useRef<ChangeMode | "copy" | "remove" | "maxCpl" | "switchOn" | null>(null);
   // `run` makes each opening a new dialog; the last one stays mounted while it fades out.
-  const [dialog, setDialog] = useState<{ kind: "copy" | "remove" | "maxCpl"; run: number; open: boolean } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "copy" | "remove" | "maxCpl" | "switchOn"; run: number; open: boolean } | null>(null);
   const label = t("menu", { name: object.name });
   const dialogProps = dialog && { ...object, open: dialog.open, onClose: () => setDialog({ ...dialog, open: false }), opener: trigger };
   const link = (href: string | undefined, text: string) =>
@@ -70,7 +73,7 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, ownP
             if (!chosen) return;
             next.current = null;
             e.preventDefault();
-            if (chosen === "copy" || chosen === "remove" || chosen === "maxCpl") setDialog({ kind: chosen, run: (dialog?.run ?? 0) + 1, open: true });
+            if (chosen === "copy" || chosen === "remove" || chosen === "maxCpl" || chosen === "switchOn") setDialog({ kind: chosen, run: (dialog?.run ?? 0) + 1, open: true });
             else change?.show(chosen, trigger);
           }}
         >
@@ -82,6 +85,7 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, ownP
           {object.type === "campaign" && <DropdownMenuItem onSelect={() => void (next.current = "maxCpl")}>{t("maxCpl")}</DropdownMenuItem>}
           {change?.budget && <DropdownMenuItem onSelect={() => void (next.current = "budget")}>{controls("budget")}</DropdownMenuItem>}
           {change && <DropdownMenuItem onSelect={() => void (next.current = "status")}>{controls(change.active ? "pause" : "resume")}</DropdownMenuItem>}
+          {editable && switchOn && <DropdownMenuItem onSelect={() => void (next.current = "switchOn")}>{t("switchOn")}</DropdownMenuItem>}
           {editable && (
             <DropdownMenuItem variant="destructive" onSelect={() => void (next.current = "remove")}>
               {t("remove")}
@@ -91,6 +95,7 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, ownP
       </DropdownMenu>
       {dialog?.kind === "copy" && dialogProps && <CopyDialog key={dialog.run} {...dialogProps} />}
       {dialog?.kind === "maxCpl" && dialogProps && <MaxCplDialog key={dialog.run} {...dialogProps} />}
+      {dialog?.kind === "switchOn" && dialogProps && <SwitchOnDialog key={dialog.run} {...dialogProps} />}
       {dialog?.kind === "remove" && dialogProps && <RemoveDialog key={dialog.run} {...dialogProps} ownPage={ownPage} />}
     </>
   );

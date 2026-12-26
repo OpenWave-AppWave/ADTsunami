@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { LongActions } from "@/app/api/run/registry";
 import { runLong } from "@/lib/run-long";
 
-type Preview = "previewCopy" | "previewRemove" | "previewArchiveForm";
+type Preview = "previewCopy" | "previewRemove" | "previewSwitchOn" | "previewArchiveForm";
 
 /**
  * What a dialog shows before its confirmation, read live when it opens (null until then); `again` reads it anew, with a
