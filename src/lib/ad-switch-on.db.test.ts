@@ -63,7 +63,7 @@ beforeAll(async () => {
   await clean();
   const [native, zernio] = [randomUUID(), randomUUID()];
   await db.insert(metaConnection).values([
-    { id: native, kind: "native", label: "Meta app", appId: "1234567890", secret: encryptSecret(JSON.stringify({ appSecret: "0123456789abcdef0123456789abcdef", token: "EAABtoken" }), `meta_connection:${native}:secret`), canWrite: true },
+    { id: native, kind: "native", label: "Meta app", appId: "1234567890", secret: encryptSecret(JSON.stringify({ appSecret: "a".repeat(32), token: "EAABtoken" }), `meta_connection:${native}:secret`), canWrite: true },
     { id: zernio, kind: "zernio", label: "Zernio", zernioAccountId: "zacc_1" },
   ]);
   await db.insert(appSetting).values({ name: "zernio", value: JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" }) });

@@ -21,3 +21,4 @@ e3b92cde24ba6d6bda9d72ff51fbb658a4e818b5:e2e/compare.spec.ts:generic-api-key:25
 0d09fd368f37d569d54218537a741a36c9dc2e55:src/lib/manager/manager.db.test.ts:generic-api-key:28
 86ab9654363f211d585fca1a41f42b458cb623d0:src/lib/ad-analysis.db.test.ts:generic-api-key:20
 0b2ae4ded4590cd829206adb439e82cd7c45efdf:src/lib/leads.db.test.ts:generic-api-key:304
+fd750d57474d0f92bb57186f450941b563eb204a:src/lib/ad-switch-on.db.test.ts:generic-api-key:66
