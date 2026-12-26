@@ -155,7 +155,8 @@ test("an uploaded recording is transcribed with two speakers and summarised, pla
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
   await item.getByRole("button", { name: pl.play.replace("{name}", "rozmowa-z-klientem.ogg") }).click();
   await expect.poll(() => player.evaluate((a: HTMLAudioElement) => !a.paused || a.ended)).toBe(true);
-  expect(recordingFiles()).toEqual(expect.arrayContaining([id, `${id}.ogg`]));
+  // The copy made for the transcription goes once it is saved; the original stays.
+  await expect.poll(() => recordingFiles().filter((f) => f.startsWith(id))).toEqual([id]);
 
   await audit();
   await page.emulateMedia({ colorScheme: "light" });
