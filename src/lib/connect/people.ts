@@ -21,7 +21,7 @@ function anything(id: string, answer: string): Subject[] {
   if (isPlain(answer)) return [];
   const names = answer.match(/(?<!\p{L})\p{Lu}[\p{L}'’-]+/gu) ?? [];
   // Of a sentence only names: its other words, "nie" among them, stand in every note.
-  const name = /^\p{L}{3,}$/u.test(answer) ? answer : names.length > 1 ? names.join(" ") : null;
+  const name = /^\p{L}{3,}$/u.test(answer) ? answer : names.length > 1 ? names.join(" ").slice(0, 300) : null;
   // A shorter one would be found inside other words.
   return [{ id, name, address: answer.length > 4 ? answer : null, ids: idsIn(answer) }];
 }
@@ -35,8 +35,7 @@ export const answerFor = (a: LeadAnswer, id: string, subjects: Subject[]) =>
  * tools and the proposals must use exactly this list (`text`, `unmaskFor`).
  */
 export function leadSubjects(l: { id: string; name: string | null; email: string | null; phone: string | null; answers: LeadAnswer[] }): Subject[] {
-  const known = l.answers.filter((a) => !unsure(a));
-  return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answerSubjects(l.id, known, l.name !== null), ...l.answers.filter(unsure).flatMap((a) => anything(l.id, a.answer))];
+  return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answerSubjects(l.id, l.answers, l.name !== null), ...l.answers.filter(unsure).flatMap((a) => anything(l.id, a.answer))];
 }
 
 // "How many work in your company?" is about a company too, but its answer is no name.

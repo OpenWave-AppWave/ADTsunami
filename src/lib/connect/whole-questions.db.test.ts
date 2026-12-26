@@ -159,6 +159,20 @@ describe("a question known only by its key", () => {
     expect((await told(row.id)).answers).toEqual(["[ID]", "[ID]", "[ID]", "[ID]", "35 lat"]);
   });
 
+  it("hides what a note repeats of such an answer, however it is written there", async () => {
+    const long = (start: string) => start.padEnd(60, "_abc").slice(0, 60);
+    for (const [key, answer, note, kept] of [
+      [long("nazwisko"), "J. Kowalska", "od Kowalskiej", /Kowalsk/],
+      [long("osoba_do_kontaktu"), "Kowalska 501 502 503", "od Kowalskiej, 501502503", /Kowalsk|501/],
+      [long("phone_number"), "+44 20 7946 0958", "call 020 7946 0958", /7946/],
+      ["q1", "J. Kowalska", "od Kowalskiej", /Kowalsk/],
+    ] as const) {
+      const { notes } = await told((await addLead([byKey(key, answer)], {}, note)).id);
+      expect(notes).toHaveLength(1);
+      expect([key, notes[0]]).toEqual([key, expect.not.stringMatching(kept)]);
+    }
+  });
+
   it("deletes the tokens of such an answer with the lead", async () => {
     const row = await addLead([byKey(cut[0], "ABC 123456")]);
     await told(row.id);
