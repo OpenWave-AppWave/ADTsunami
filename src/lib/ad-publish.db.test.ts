@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification } from "@/db/schema";
+import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification, session } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { applyChange, previewChange } from "@/lib/ad-changes";
 import { continuePublish, deleteCreated, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
@@ -12,8 +12,9 @@ import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { appsecretProof } from "@/lib/meta-graph";
 import { encryptSecret } from "@/lib/secrets";
-import { createMember } from "@/lib/team";
+import { createMember, deactivateMember, reactivateMember, stillSignedIn, type Tx } from "@/lib/team";
 import { sentText, storeVideo } from "@/test/own-video";
+import { signedIn } from "@/test/signed-in";
 
 // Feature 015. Meta and Zernio are a stubbed fetch that makes the objects a publish asks for (each a new id) and can
 // refuse or time out at one edge; these tests own the ad accounts 4101 (native) and 4102 (Zernio).
@@ -891,6 +892,105 @@ describe("an ad with the member's own video (feature 022)", () => {
     expect(await continuePublish(memberId, request.key, later)).toEqual({ ok: false, error: "publish_busy" });
     await work[0]();
     expect((await publish(request.key)).state).toBe("created");
+  });
+
+  /** A member of their own with a session, and a publish of theirs that goes after the answer. */
+  async function leftRunning() {
+    const made = await createMember(`leaves.${randomBytes(4).toString("hex")}@db-test.example`, "Leaves", "db-test-password-1234");
+    if (!made.ok) throw new Error("member");
+    const by = await signedIn(made.userId);
+    const allowed = (tx: Tx) => stillSignedIn(tx, by.id, by.sessionId);
+    const { video, request } = await withVideo();
+    expect((await previewPublish(by.id, request)).ok).toBe(true);
+    let work = async (): Promise<unknown> => null;
+    expect(await startPublish(by.id, request, { ...now, later: (run) => void (work = run) }, allowed)).toEqual({ ok: true, id: request.key });
+    return { by, allowed, video, key: request.key, work: () => work() };
+  }
+  const signOut = (id: string) => db.delete(session).where(eq(session.userId, id));
+
+  it("goes on when the member signs out after they confirmed it", async () => {
+    const { by, key, work } = await leftRunning();
+    await signOut(by.id);
+    await work();
+    expect(await publish(key)).toMatchObject({ state: "created", errorCode: null });
+  });
+
+  it.each(["the film", "the campaign"])("sends nothing more once the member's access ended after a part of %s went", async (what) => {
+    const { by, video, key, work } = await leftRunning();
+    const ends = async () => void expect(await deactivateMember(memberId, by.id)).toEqual({ ok: true });
+    if (what === "the film") {
+      let parts = 0;
+      meanwhile = async () => (parts++ ? null : ends());
+    } else {
+      const answered = globalThis.fetch;
+      vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+        const response = await answered(url, init);
+        if (init.method === "POST" && String(url).includes("/campaigns")) await ends();
+        return response;
+      });
+    }
+    await work();
+    expect(edges()).toEqual(["adimages", "advideos", "advideos", ...(what === "the film" ? [] : ["advideos", "advideos", "advideos", "leadgen_forms", "campaigns"])]);
+    const row = await publish(key);
+    expect(row).toMatchObject({ state: "failed", errorCode: "access_ended", runningUntil: null });
+    const objectId = what === "the film" ? `${NATIVE}:${video.id}` : `${key}:adset`;
+    const [change] = await db.select().from(adChange).where(eq(adChange.objectId, objectId));
+    expect(change).toMatchObject({ state: "failed", errorCode: "access_ended", requestedBy: by.id });
+    expect((await toldOf(change.id, NATIVE))[0]).toBeGreaterThan(0);
+    // The history of the publish says it too, and a colleague can delete what was made.
+    expect((await publishForPage(key, memberId))?.steps.find((s) => s.step === (what === "the film" ? "video" : "adset"))).toMatchObject({ state: "failed", errorCode: "access_ended", id: null });
+    expect(await deleteCreated(memberId, key)).toEqual({ ok: true });
+  });
+
+  it("is not deleted once the access of the member who asked ended meanwhile, and a sign-out stops nothing", async () => {
+    const { by, allowed, key, work } = await leftRunning();
+    await work();
+    const before = await publish(key);
+    const answered = globalThis.fetch;
+    /** `then` happens with the first live read after the deletion was recorded. */
+    const deletingWhile = async (then: () => Promise<unknown>) => {
+      let done = false;
+      vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+        if (!done && (await db.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.requestedBy, by.id), eq(adChange.field, "delete"), eq(adChange.state, "pending")))).length) {
+          done = true;
+          await then();
+        }
+        return answered(url, init);
+      });
+      writes = [];
+      return deleteCreated(by.id, key, allowed);
+    };
+    expect(await deletingWhile(() => deactivateMember(memberId, by.id))).toEqual({ ok: false, error: "access_ended" });
+    expect([writes, await publish(key)]).toEqual([[], { ...before, updatedAt: expect.any(Date) }]);
+    const [change] = await db.select().from(adChange).where(and(eq(adChange.requestedBy, by.id), eq(adChange.field, "delete")));
+    expect(change).toMatchObject({ state: "failed", errorCode: "access_ended" });
+    expect((await toldOf(change.id, NATIVE))[0]).toBeGreaterThan(0);
+
+    expect(await reactivateMember(memberId, by.id)).toEqual({ ok: true });
+    by.sessionId = (await signedIn(by.id)).sessionId;
+    expect(await deletingWhile(() => signOut(by.id))).toEqual({ ok: true });
+    expect((await publish(key)).state).toBe("deleted");
+  });
+
+  it("is neither started, continued nor deleted for a member who is not signed in any more", async () => {
+    const ended = { ok: false, error: "unauthorized" };
+    const { by, allowed, key, work } = await leftRunning();
+    videoAnswer = "processing";
+    await work();
+    await signOut(by.id);
+    const before = await publish(key);
+    writes = [];
+    expect(await continuePublish(by.id, key, now, allowed)).toEqual(ended);
+    videoAnswer = "ready";
+    expect(await continuePublish(by.id, key, now)).toEqual({ ok: true, running: false });
+    const done = await publish(key);
+    writes = [];
+    expect(await deleteCreated(by.id, key, allowed)).toEqual(ended);
+    expect(await publish(key)).toMatchObject({ state: done.state, errorCode: done.errorCode, runningUntil: null });
+    const { request } = await withVideo();
+    expect((await previewPublish(by.id, request)).ok).toBe(true);
+    expect(await startPublish(by.id, request, now, allowed)).toEqual(ended);
+    expect([writes, await publish(request.key), before.errorCode]).toEqual([[], undefined, "video_processing"]);
   });
 
   it("takes only a finished film of this very ad with its own cover", async () => {

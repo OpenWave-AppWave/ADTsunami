@@ -15,7 +15,7 @@ import { planDay } from "@/lib/manager/settings";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { addDays } from "@/lib/report-period";
 import { statsScopes } from "@/lib/stats";
-import type { Result } from "@/lib/team";
+import { actorIsActive, type Allowed, type Result } from "@/lib/team";
 
 // Feature 019: what the Manager page shows, and a member's decision on a recommendation.
 
@@ -112,7 +112,7 @@ export async function planRows(accountIds: string[]): Promise<{ rows: PlanRow[];
  * another amount): on success the row is `applied` and points at the `ad_change`. A budget that is no longer the one the
  * plan saw is refused, because the proposal's amount may then raise what it meant to cut; a raise keeps the account's caps.
  */
-export async function applyRecommendation(memberId: string, id: string, request: ChangeRequest): Promise<ChangeOutcome> {
+export async function applyRecommendation(memberId: string, id: string, request: ChangeRequest, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<ChangeOutcome> {
   const [row] = await db.select().from(managerRecommendation).where(eq(managerRecommendation.id, id));
   if (!row) return { ok: false, error: "not_found" };
   // Pressed again after a lost answer: what became of the first press, as in every change dialog.
@@ -129,7 +129,7 @@ export async function applyRecommendation(memberId: string, id: string, request:
   }
   // What still fits the caps, beside the code that refuses.
   const fits: { most?: number | null } = {};
-  const result = await applyChange(memberId, request, async (tx) => {
+  const result = await applyChange(memberId, request, allowed, async (tx) => {
     // The lock under which a member saves a campaign's maximum: it cannot change between this look and the recorded row.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${row.adAccountId}`}))`);
     // Judged by another maximum of the campaign than it has now: what it proposes may no longer hold.

@@ -159,6 +159,28 @@ describe("a question known only by its key", () => {
     expect((await told(row.id)).answers).toEqual(["[ID]", "[ID]", "[ID]", "[ID]", "35 lat"]);
   });
 
+  it.each(["text_1", "odpowiedz_1", "answer_2", "input_1", "open_question_1", "short_answer_1", "dodatkowe_pytanie", "pole_tekstowe", "Odpowiedź_2", "Odpowiedź_2".normalize("NFD"), "Krótkie pytanie".normalize("NFD"), "textfield1", "pytanie_nr_3", "question_a"])("hides the answer to %s", async (key) => {
+    expect((await told((await addLead([byKey(key, "ABC 123456")])).id)).answers).toEqual(["[ID]"]);
+  });
+
+  it("leaves the answers to short names that say what they ask readable", async () => {
+    const said = ["miasto", "budget", "wiek", "termin", "open_house", "nowa_strona", "długość_płotu", "pole_działki", "number_of_rooms", "text_or_call", "area", "नाम", "ชื่อ", "שֵׁם"].map((key) => byKey(key, "35 lat"));
+    expect((await told((await addLead(said)).id)).answers).toEqual(said.map((a) => a.answer));
+  });
+
+  it("hides the answer to a question of our own form that says nothing, before and after the questions are filled in", async () => {
+    const form = await makeForm(["Pytanie 1", "Dodatkowe pytanie", "Jaki ogród?"].map(open));
+    const [first, extra, garden] = form.keys;
+    const { id } = await addLead([byKey(first, "ABC 123456"), byKey(extra, "J. Kowalska"), byKey(garden, "z oczkiem")], { formId: form.id }, "od Kowalskiej, ABC 123456");
+    for (const filled of [1, 0]) {
+      const { answers, notes } = await told(id);
+      expect(answers).toEqual(["[ID]", "[ID]", "z oczkiem"]);
+      expect(notes).toEqual([expect.not.stringMatching(/Kowalsk|123456/)]);
+      expect(await fillQuestions()).toBe(filled);
+    }
+    expect((await read(id)).answers.map((a) => a.question)).toEqual(["Pytanie 1", "Dodatkowe pytanie", "Jaki ogród?"]);
+  });
+
   it("hides what a note repeats of such an answer, however it is written there", async () => {
     const long = (start: string) => start.padEnd(60, "_abc").slice(0, 60);
     for (const [key, answer, note, kept] of [

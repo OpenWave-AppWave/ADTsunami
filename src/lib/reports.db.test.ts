@@ -391,6 +391,31 @@ it("puts the ads' own pictures in, made small, and an empty tile for what cannot
   expect(files()).toEqual([`${id}.pdf`]);
 }, 60_000);
 
+it("takes a whole PNG where no small copy can be made, and no other picture", async () => {
+  const noise = execFileSync("ffmpeg", ["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "300x300", "-i", "-", "-f", "image2pipe", "-c:v", "png", "-"], { input: randomBytes(300 * 300 * 3), maxBuffer: 1e7 });
+  expect(noise.length).toBeGreaterThan(150_000);
+  const jpeg = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=90x60:duration=1:rate=1", "-frames:v", "1", "-f", "mjpeg", "-"]);
+  await db.update(ad).set({ thumbnail: noise, thumbnailType: "image/png" }).where(eq(ad.id, "9281"));
+  await db.update(ad).set({ thumbnail: jpeg, thumbnailType: "image/jpeg" }).where(eq(ad.id, "9282"));
+  const id = await draft({ template: "team" });
+  const { panel } = (await row(id)).frozen;
+  const shown = { ...panel.bestAds[0], id: "9281", name: "Reklama 1", campaign: "Zimowa", spend: 1, leads: 1, cpl: 1, verdict: "scale" as const };
+  await db.update(report).set({ frozen: { ...(await row(id)).frozen, panel: { ...panel, bestAds: [shown, { ...shown, id: "9282" }], weakestAds: [] } } }).where(eq(report.id, id));
+  await approveReport(member, id, 1, "", queue);
+  // No tool is found on this path.
+  vi.stubEnv("PATH", "/nowhere");
+  let pictures: (number | undefined)[] = [];
+  try {
+    expect(await makeReport(id, { render: async (data) => {
+      pictures = data.bestAds.map((a) => a.picture?.length);
+      return renderReport(data, { thread });
+    } })).toBe("ready");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(pictures).toEqual([noise.length, undefined]);
+}, 60_000);
+
 it("lists every member's reports, keeps the name of one who is gone, and deletes the file with the report", async () => {
   const made = await createReport(other, request, meta);
   const id = made.ok ? made.id : "";

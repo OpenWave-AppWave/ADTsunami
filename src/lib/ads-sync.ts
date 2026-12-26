@@ -60,16 +60,24 @@ async function periodOf(provider: Provider | null, connection: Connection, level
 }
 
 /**
- * Whether a range is read in parts from the start: what is stored of it is near what one read may bring, or the last read
- * of the account (its sync, or "Fetch older data") ran out of time, as the first one of a very large account does.
+ * Whether a range is read in parts from the start: what is stored of it is near what one read may bring, or a read of the
+ * account (its sync, or "Fetch older data") ran out of time, as the first one of a very large account does.
  */
 async function manyDays(accountId: string, since: string, until: string): Promise<boolean> {
   const { rows } = await db.execute<{ many: boolean }>(sql`
-    select exists (select 1 from ad_account where id = ${accountId} and last_sync_error = 'deadline')
-      or exists (select 1 from ad_backfill where ad_account_id = ${accountId} and error = 'deadline')
+    select exists (select 1 from ad_account where id = ${accountId} and parts_from is not null)
       or exists (select 1 from ad_day where ad_account_id = ${accountId} and day between ${since} and ${until} offset ${graph.MANY_DAYS}) many`);
   return rows[0].many;
 }
+
+/** After a read of an account's days ran out of time: from now on they are read in parts. */
+export const outOfTime = (accountId: string) => db.update(adAccount).set({ partsFrom: 0 }).where(eq(adAccount.id, accountId));
+
+/**
+ * After a sync that worked: an account read in parts stays so until its window has less than half the rows it had after a
+ * read ran out of time. That the parts fit says nothing of a whole read, which would only fail again.
+ */
+const partsFrom = (rows: number) => sql`case when ${adAccount.partsFrom} = 0 then ${Math.max(1, Math.ceil(rows / 2))}::int when ${adAccount.partsFrom} > ${rows}::int then null else ${adAccount.partsFrom} end`;
 
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
 export async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS): Promise<Provider | null> {
@@ -168,6 +176,7 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
   const deadline = claim.claimedAt.getTime() + DEADLINE_MS;
   const result = await provider.days(account.id, since, until, deadline);
   if (!result.ok) {
+    if (result.error.kind === "transient" && result.error.code === "deadline") await outOfTime(account.id);
     await failed(claim, connection, result.error, account.failures);
     return "failed";
   }
@@ -190,6 +199,7 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
         lastSyncedAt: now,
         storedSince: unbroken ? sql`least(${adAccount.storedSince}, ${since}::date)` : since,
         lastSyncError: null,
+        partsFrom: partsFrom(rows.length),
         failures: 0,
         waitUntil: pressure === "account" ? pause : null,
         syncLockedUntil: null,

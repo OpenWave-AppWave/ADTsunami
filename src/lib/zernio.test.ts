@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, adIdentities, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, insightsReach, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, pageLeadForms, storedAds } from "./zernio";
+import { adAccountCurrency, adIdentities, adJob, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, insightsReach, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, pageLeadForms, storedAds } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,6 +22,12 @@ describe("classifyZernioError", () => {
     expect(classifyZernioError(fail(403, "ads_allowance_exceeded"))).toEqual({ kind: "invalid", code: "zernio_payment_required" });
     expect(classifyZernioError(fail(403, "usage_limit_reached"))).toEqual({ kind: "invalid", code: "zernio_usage_limit_reached" });
     expect(classifyZernioError(fail(503, "temporarily_unavailable")).kind).toBe("transient");
+    for (const code of ["bad\0code", "two\nlines"]) expect([classifyZernioError(fail(400, code)), classifyZernioError(fail(500, code))]).toEqual([{ kind: "invalid", code: "zernio_http_400" }, { kind: "transient", code: "zernio_http_500" }]);
+  });
+
+  it("names a failed ad job by a plain code only", async () => {
+    vi.stubGlobal("fetch", async () => json({ id: "job_1", status: "failed", result: null, errors: [{ code: "bad\0code", details: { left: 1 } }] }));
+    expect(await adJob("k", "job_1")).toMatchObject({ ok: true, value: { status: "failed", error: "zernio_job_failed", details: { left: 1 } } });
   });
 
   it("waits as long as a 429 says (seconds, HTTP date or Zernio's hint), clamped", () => {

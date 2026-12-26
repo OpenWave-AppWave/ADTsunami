@@ -18,7 +18,8 @@ import { pageDefaults } from "@/lib/lead-forms";
 import { suggestedBudget, type Suggestion } from "@/lib/manager/builder";
 import { latestAudit, type SavedOffer } from "@/lib/manager/offer";
 import { briefFromOffer } from "@/lib/manager/offer-rules";
-import type { Result, Tx } from "@/lib/team";
+import { toStorable } from "@/lib/storable";
+import type { Allowed, Result, Tx } from "@/lib/team";
 import { FORMATS, type Format, IMAGE_MODELS, LAST_TEXT, MAX_PHOTO, MIN_PHOTO_SIDE } from "./constants";
 import { cut, enforceLimits } from "./enforce";
 import { type Brief, briefSchema, type CopyPackage, type FormProposal, ownAt } from "./schema";
@@ -523,7 +524,7 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
     const { websiteUrl, privacyUrl } = page ? addressesOf(page, newest?.ok ? newest : null) : { websiteUrl: "", privacyUrl: "" };
     if (goal === "traffic") return { websiteUrl: siteOf(websiteUrl) };
     if (goal === "sales") return { websiteUrl: siteOf(websiteUrl), pixel: pixels[0] && { id: pixels[0].id, event: SALE_EVENTS[0] } };
-    const name = freeName(`${found.name} · ${account.today}`.slice(0, 190), page?.forms.map((f) => f.name) ?? []);
+    const name = freeName(toStorable(`${found.name} · ${account.today}`, 190), page?.forms.map((f) => f.name) ?? []);
     return { websiteUrl, form: { kind: "new", name, privacyUrl, questions: proposal.questions.map((_, i) => i).slice(0, 3) } };
   };
   if (place) {
@@ -561,7 +562,7 @@ export async function placeStart(memberId: string, id: string): Promise<Result<P
     },
   };
 }
-const newCampaign = (name: string, { today }: PublishAccount) => ({ kind: "new" as const, name: `ADTsunami · ${name} · ${today}`.slice(0, 255) });
+const newCampaign = (name: string, { today }: PublishAccount) => ({ kind: "new" as const, name: toStorable(`ADTsunami · ${name} · ${today}`, 255) });
 
 const formWords = z
   .strictObject({
@@ -702,7 +703,7 @@ export async function metaPreview(id: string, format: PreviewFormat): Promise<Re
 }
 
 /** Creates the ad a member confirmed, paused (015), if it is still what the summary under `key` showed. */
-export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions): Promise<Result<{ id: string }>> {
+export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions, allowed?: Allowed): Promise<Result<{ id: string }>> {
   const ready = await publishable(id, key, acknowledged);
-  return ready ? startPublish(memberId, ready.input, options) : invalid;
+  return ready ? startPublish(memberId, ready.input, options, allowed) : invalid;
 }

@@ -1,4 +1,5 @@
 import { fittingCta, type Goal } from "@/lib/ad-goals";
+import { toStorable } from "@/lib/storable";
 import type { CopyPackage } from "./schema";
 
 // Meta's lead ad limits (research: headline 40, description 30, the first 125 characters of primary text show before "more").
@@ -7,7 +8,7 @@ export const LIMITS = { headline: 40, description: 30, primaryVisible: 125, onIm
 /** `value` cut to `max` characters at a word boundary (with an ellipsis when cut). */
 export function cut(value: string, max: number): string {
   if (value.length <= max) return value;
-  const head = value.slice(0, max - 1);
+  const head = toStorable(value, max - 1);
   const space = head.lastIndexOf(" ");
   return `${(space > max * 0.6 ? head.slice(0, space) : head).trimEnd()}…`;
 }

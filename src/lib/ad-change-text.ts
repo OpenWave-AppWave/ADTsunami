@@ -24,8 +24,15 @@ export function heldBudget(daily: string | null, lifetime: string | null, curren
 /** Codes of an `ad_change` row that say nobody knows whether the change was made: for the history, the team's message and the sync. */
 export const UNKNOWN_OUTCOMES = ["change_unknown", "interrupted", "copy_unknown", "copy_lost", "copy_running", "form_unknown", "outcome_unknown"] as const;
 export const isUnknown = (code: string | null | undefined): code is (typeof UNKNOWN_OUTCOMES)[number] => (UNKNOWN_OUTCOMES as readonly (string | null | undefined)[]).includes(code);
+/** The code of a write that was not sent: the access of the member who had confirmed it ended while it waited. */
+export const ACCESS_ENDED = "access_ended";
+/** Codes of a failed change the team is told about: something may be different, or not be done that somebody confirmed. */
+export const TOLD = ["edit_not_kept", "copy_incomplete", ACCESS_ENDED, ...UNKNOWN_OUTCOMES] as const;
+export const isTold = (code: string | null | undefined): code is (typeof TOLD)[number] => (TOLD as readonly (string | null | undefined)[]).includes(code);
 /** Limits that last longer than a minute: the member's own (20 changes in 10 minutes), and Meta's or Zernio's. Whatever is asked next is refused too. */
 export const LIMITS: string[] = ["change_limit", "provider_limit"];
+/** What ends a bulk change: after one of these nothing more is asked for, and the rest stays as it was. */
+export const ENDS_BULK: string[] = [...LIMITS, "unauthorized"];
 /** How the history names a change's state: one whose outcome nobody knows is stored as `failed`, but it may have been made. */
 export const shownState = ({ state, errorCode }: { state: "pending" | "applied" | "failed"; errorCode: string | null }) =>
   state === "failed" && isUnknown(errorCode) ? ("unknown" as const) : state;

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Goal } from "@/lib/ad-goals";
 
 // As Postgres can store it: one text with a NUL in it would keep the whole of it from being saved.
-const text = (max: number) => z.string().trim().max(max).overwrite((value) => value.replace(/\0/g, "").toWellFormed());
+export const text = (max: number) => z.string().trim().max(max).overwrite((value) => value.replace(/\0/g, "").toWellFormed());
 
 /** The offer side of a brief (Value Equation and Grand Slam Offer fields); every field optional but `offer`. */
 export const briefSchema = z.object({

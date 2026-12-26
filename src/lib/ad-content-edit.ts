@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { ACCESS_ENDED } from "@/lib/ad-change-text";
 import { byKey, type ChangeOutcome, reachable, readError, recordChange, recordPreview, type Refused, refusalDetail, send, shownPreview, type Source, writeAuth, writeError } from "@/lib/ad-changes";
 import { type AdShape, adShape, type AdValues, type ContentValues, hasRetiredEnhancements, planContent, tidyText } from "@/lib/ad-content";
 import { remember } from "@/lib/ad-copy";
@@ -14,8 +15,10 @@ import { videoInLibrary } from "@/lib/ad-video-library";
 import { readyVideo, recentVideos } from "@/lib/ad-videos";
 import { type AdEditStep, adsWrite, type ChangeRow, ForbiddenCall, validateEdit } from "@/lib/ads-http";
 import type { Outcome } from "@/lib/ads-types";
+import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
 import { allow } from "@/lib/rate-limit";
+import { actorIsActive, type Allowed, confirmed } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 022, slice D: a member edits what an ad shows. Meta's creatives never change, so one `ad_change` row covers the
@@ -168,7 +171,7 @@ export async function previewAdEdit(memberId: string, id: string, values: AdValu
     throw error;
   }
   const name = live.name ?? found.name;
-  await recordPreview([{ key, field: "edit", memberId, objectType: "ad", objectId: id, value: JSON.stringify([draft.before, draft.after]), name }]);
+  await recordPreview([{ key, field: "edit", memberId, objectType: "ad", objectId: id, value: JSON.stringify([draft.before, draft.after, source.kind]), name }]);
   // Through Zernio only the changed parts are sent, so nothing else of the ad is made again here.
   const enhancements = source.kind === "native" && before.creative !== undefined && hasRetiredEnhancements(before.creative);
   return { ok: true, key, name, changes: changesBetween(before, after), content: before.creative !== undefined, enhancements };
@@ -186,7 +189,9 @@ async function makePart(changeId: string, source: Source, step: AdEditStep): Pro
 }
 
 /** The picture and, natively, the creative of a confirmed edit, each kept in its row as soon as it exists; null when the ad can be changed. */
-async function makeParts(changeId: string, source: Source, { creative: edited }: Recorded, { picture }: Recorded, video: string | null): Promise<Refused | null> {
+async function makeParts(changeId: string, source: Source, { creative: edited }: Recorded, { picture }: Recorded, video: string | null, ended: () => Promise<string | null>): Promise<Refused | null> {
+  const stopped = await ended();
+  if (stopped) return { ok: false, error: stopped };
   if (video) await remember(changeId, "video", video);
   if (picture) {
     if (!(await pictureBytes(picture))) return { ok: false, error: "picture_gone" };
@@ -196,6 +201,8 @@ async function makeParts(changeId: string, source: Source, { creative: edited }:
     await remember(changeId, "imageUrl", image.url as string);
   }
   if (source.kind === "native" && edited) {
+    const late = await ended();
+    if (late) return { ok: false, error: late };
     const creative = await makePart(changeId, source, "creative");
     if ("error" in creative) return creative;
     await remember(changeId, "creative", creative.id as string);
@@ -212,26 +219,33 @@ function shows(now: Shown, before: Recorded, after: Recorded): boolean {
 }
 
 /** Confirms a previewed edit of an ad: only while Meta still has the creative and the name the member saw. */
-export async function applyAdEdit(memberId: string, { key, id }: z.infer<typeof adEditRequest>): Promise<ChangeOutcome> {
+export async function applyAdEdit(memberId: string, { key, id }: z.infer<typeof adEditRequest>, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<ChangeOutcome> {
   const known = await byKey(key, { id, field: "edit" }, memberId);
   if (known) return known;
   const shown = await shownPreview(key, "edit", memberId, "ad", id);
   if (!shown?.value) return { ok: false, error: "preview_expired" };
-  const [before, after] = JSON.parse(shown.value) as [string, string];
+  const [before, after, way] = JSON.parse(shown.value) as [string, string, Source["kind"]];
   const reached = await reachable({ type: "ad", id });
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  // It was planned and checked for one of the two services: another way in needs another look.
+  if (source.kind !== way) return { ok: false, error: "preview_expired" };
   const request = { type: "ad" as const, id, field: "edit" as const, after };
   const name = shown.name ?? id;
   const [was, asked] = [JSON.parse(before) as Recorded, JSON.parse(after) as Recorded];
+  // What the member confirms here goes in several writes, and a video takes minutes before the ad is touched.
+  const stands = await db.transaction((tx) => confirmed(tx, memberId, allowed));
+  if (!stands) return { ok: false, error: "unauthorized" };
+  const ended = async () => ((await db.transaction(stands)) ? null : ACCESS_ENDED);
   let video: string | null = null;
   if (asked.video) {
     if (!allow(`ad-video-edit:${memberId}`, 20, 3_600_000)) return { ok: false, error: "rate_limited" };
-    const sent = await videoInLibrary({ source, connectionId: (found.connection as NonNullable<typeof found.connection>).id, adAccountId: found.adAccountId, campaignId: found.campaignId, memberId }, asked.video, { waitMs: VIDEO_WAIT_MS });
-    if ("error" in sent) return sent;
-    video = sent.id;
+    const sent = await videoInLibrary({ source, connectionId: (found.connection as NonNullable<typeof found.connection>).id, adAccountId: found.adAccountId, campaignId: found.campaignId, memberId }, asked.video, { waitMs: VIDEO_WAIT_MS, stands });
+    // One that was stopped is recorded all the same, and closed below: the team is told what was not done.
+    if ("error" in sent && sent.error !== ACCESS_ENDED) return sent;
+    video = "id" in sent ? sent.id : null;
   }
-  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: found.currency });
+  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: found.currency }, asked.video ? async () => true : allowed);
   if ("ok" in recorded) return recorded;
 
   let detail: string | undefined;
@@ -256,11 +270,12 @@ export async function applyAdEdit(memberId: string, { key, id }: z.infer<typeof 
       },
       reached: (value) => value !== before && shows(JSON.parse(value) as Shown, was, asked),
       again: was.creative !== undefined,
+      stands,
       // Natively the creative is there by now; it stays in the account's library and spends nothing.
       ...(source.kind === "native" && was.creative && { failed: "creative_not_set" }),
     },
     async () => {
-      const stopped = await makeParts(recorded.id, source, was, asked, video);
+      const stopped = await makeParts(recorded.id, source, was, asked, video, ended);
       detail = stopped?.detail;
       return stopped && stopped.error;
     },

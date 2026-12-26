@@ -9,7 +9,7 @@ import { isNotFound, ownStatus } from "@/lib/ads-types";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
-import type { Tx } from "@/lib/team";
+import { actorIsActive, type Allowed, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 022: a member archives or deletes a campaign, an ad set or an ad with everything in it, after its name was
@@ -115,7 +115,7 @@ export async function lookAtSwitch(source: Source, target: ChangeTarget, adAccou
 }
 
 /** Archives or deletes what a member was shown, once its name was typed in. */
-export async function applyRemove(memberId: string, { key, type, id, how, confirmName }: z.infer<typeof removeRequest>): Promise<ChangeOutcome> {
+export async function applyRemove(memberId: string, { key, type, id, how, confirmName }: z.infer<typeof removeRequest>, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<ChangeOutcome> {
   const request = { type, id, field: "delete" as const, after: how };
   const known = await byKey(key, request, memberId);
   if (known) return known;
@@ -129,7 +129,7 @@ export async function applyRemove(memberId: string, { key, type, id, how, confir
   if (how === "archived" && source.kind === "zernio") return { ok: false, error: "archive_unavailable" };
   const digest = shown.value;
   const before = "paused";
-  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: null }, removalsLeft(memberId, key));
+  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: null }, allowed, removalsLeft(memberId, key));
   if ("ok" in recorded) return recorded;
   // Read again right before the write: nothing goes that was put in, or switched on, since the member saw the list.
   const unchanged = async () => {
@@ -148,6 +148,7 @@ export async function applyRemove(memberId: string, { key, type, id, how, confir
       // It was read right before our write, so one that is missing after it went with it.
       return seen.ok && seen.value.value === "missing" ? { ok: true, value: { object: null, value: "deleted" } } : seen;
     },
+    stands: recorded.stands,
     movedTo: (value) => (value === "active" ? "remove_active" : null),
     // Deleting an archived object is not asked for here, so both mean it is gone from the account's work.
     reached: (value) => value === "archived" || value === "deleted",

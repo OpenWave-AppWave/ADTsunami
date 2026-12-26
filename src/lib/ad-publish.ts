@@ -7,7 +7,7 @@ import { canonical } from "@/lib/ad-edit-text";
 import { MAX_PHOTO } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { keepMade, pictureBytes } from "@/lib/ad-generator/service";
-import { shownState, UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
+import { ACCESS_ENDED, shownState, UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
 import { type Connection, changeAccess, closeChange, closeStale, connectionColumns, currencyProblem, PREVIEW_FOR, read, readError, readTree, recordPreview, shownPreview, type Source, sourceFor, syncSoon, writeAuth } from "@/lib/ad-changes";
 import { lookAtSwitch } from "@/lib/ad-remove";
 import type { LiveObject } from "@/lib/ad-object";
@@ -40,7 +40,7 @@ import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import * as graph from "@/lib/meta-graph";
 import type { ListedForm } from "@/lib/meta-graph";
-import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
+import { actorIsActive, type Allowed, confirmed, isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Features 015 and 022 (constitution IV): a generated ad for its goal created in Meta, everything paused, after a member confirmed it with a
@@ -248,7 +248,7 @@ export type RunOptions = { later?: (work: () => Promise<unknown>) => void; video
  * the Page's addresses, then runs it; refused when another publish of the same ad started since. The key is the publish id, so sending it twice starts it once. Answers the
  * publish id whenever one exists, even when a step failed.
  */
-export async function startPublish(memberId: string, input: PublishInput, options: RunOptions = {}): Promise<Result<{ id: string }>> {
+export async function startPublish(memberId: string, input: PublishInput, options: RunOptions = {}, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result<{ id: string }>> {
   const [known] = await db.select({ createdById: adPublish.createdById }).from(adPublish).where(eq(adPublish.id, input.key));
   if (known) return known.createdById === memberId ? { ok: true, id: input.key } : { ok: false, error: "invalid" };
   const shown = await shownPreview(input.key, "publish", memberId, "ad_account", input.adAccountId);
@@ -258,8 +258,12 @@ export async function startPublish(memberId: string, input: PublishInput, option
   const { account, source, connectionId, version, plan } = prepared;
   if (shown.value !== summaryDigest(input, plan)) return { ok: false, error: "preview_expired" };
   let overtaken = false;
+  // What goes on after the answer asks this before each write.
+  let stands: Allowed | null = null;
   try {
     await db.transaction(async (tx) => {
+      stands = await confirmed(tx, memberId, allowed);
+      if (!stands) return;
       // One publish of an ad at a time: whoever saw the summary before another one started looks again.
       await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, version.briefId)).for("update");
       const { rows } = await tx.execute(sql`
@@ -287,8 +291,9 @@ export async function startPublish(memberId: string, input: PublishInput, option
     if (!isUniqueViolation(error)) throw error;
     return { ok: true, id: input.key };
   }
+  if (!stands) return { ok: false, error: "unauthorized" };
   if (overtaken) return { ok: false, error: "preview_expired" };
-  await runPublish(memberId, input.key, options);
+  await runPublish(memberId, input.key, options, stands);
   return { ok: true, id: input.key };
 }
 
@@ -387,9 +392,11 @@ const continueProblem = (row: { createdById: string; old: boolean }, memberId: s
 const jobRunning = ({ ad }: Progress, changes: { id: string; state: string }[]) => Boolean(ad?.job && !ad.id && changes.some((c) => c.id === ad.change && c.state === "pending"));
 
 /** Continues a publish after its last finished step ("Spróbuj dalej"); `running`: its video is on the way, and the page shows how it goes. */
-export async function continuePublish(memberId: string, id: string, options: RunOptions = {}): Promise<Result<{ running: boolean }>> {
+export async function continuePublish(memberId: string, id: string, options: RunOptions = {}, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result<{ running: boolean }>> {
+  const stands = await db.transaction((tx) => confirmed(tx, memberId, allowed));
+  if (!stands) return { ok: false, error: "unauthorized" };
   const [row] = await db.select({ createdById: adPublish.createdById, old: tooOld }).from(adPublish).where(eq(adPublish.id, id));
-  return row ? runPublish(memberId, id, options, continueProblem(row, memberId)) : { ok: false, error: "not_found" };
+  return row ? runPublish(memberId, id, options, stands, continueProblem(row, memberId)) : { ok: false, error: "not_found" };
 }
 
 /**
@@ -402,8 +409,8 @@ async function sameConnection(row: Row) {
   return found.connectionId === row.connectionId && found.source.kind === row.source ? found : { error: "reconnect_required" };
 }
 
-/** Runs the steps not finished yet; with a video still to be sent `later`, when there is such a thing. `refused`: why this member may send nothing, only follow what Zernio is still making. */
-async function runPublish(memberId: string, id: string, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, refused: string | null = null): Promise<Result<{ running: boolean }>> {
+/** Runs the steps not finished yet; with a video still to be sent `later`, when there is such a thing. `stands`: asked before each write whether what the member confirmed may still go. `refused`: why this member may send nothing, only follow what Zernio is still making. */
+async function runPublish(memberId: string, id: string, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, stands: Allowed, refused: string | null = null): Promise<Result<{ running: boolean }>> {
   const row = await claim(id, ["running", "failed"]);
   if (!row) return { ok: false, error: refused ?? "publish_busy" };
   if (refused) {
@@ -417,15 +424,15 @@ async function runPublish(memberId: string, id: string, { later, videoWaitMs = V
   if (later && row.plan.video && !row.progress.video?.id) {
     // The last failure is over: the page shows the steps again.
     await db.update(adPublish).set({ state: "running", errorCode: null }).where(eq(adPublish.id, id));
-    later(() => runSteps(memberId, row, videoWaitMs));
+    later(() => runSteps(memberId, row, videoWaitMs, stands));
     return { ok: true, running: true };
   }
-  const result = await runSteps(memberId, row, videoWaitMs);
+  const result = await runSteps(memberId, row, videoWaitMs, stands);
   return result.ok ? { ok: true, running: false } : result;
 }
 
 /** The steps of a claimed publish, in order; stops at the first that fails, recording why. */
-async function runSteps(memberId: string, row: Row, videoWaitMs: number): Promise<Result> {
+async function runSteps(memberId: string, row: Row, videoWaitMs: number, stands: Allowed): Promise<Result> {
   const { id } = row;
   const found = await sameConnection(row);
   if ("error" in found) {
@@ -435,7 +442,7 @@ async function runSteps(memberId: string, row: Row, videoWaitMs: number): Promis
   const progress: Progress = { ...row.progress };
   for (const step of publishSteps(row.plan)) {
     if (progress[step]?.id) continue;
-    const run = { row, step, progress, source: found.source, memberId };
+    const run = { row, step, progress, source: found.source, memberId, stands };
     const problem = step === "video" ? await sendVideo(run, videoWaitMs) : await runStep(run);
     if (problem) {
       await release(id, "failed", problem, progress);
@@ -502,13 +509,14 @@ export function created(source: Source["kind"], step: PublishStep, body: unknown
 }
 type StepProgressDone = NonNullable<Progress[PublishStep]>;
 
-type StepRun = { row: Row; step: PublishStep; progress: Progress; source: Source; memberId: string };
+type StepRun = { row: Row; step: PublishStep; progress: Progress; source: Source; memberId: string; stands: Allowed };
 
 /** The video's step: in the account's library and processed by Meta, or why not; what is on its way is waited for on the next try. */
-async function sendVideo({ row, progress, source, memberId }: StepRun, waitMs: number): Promise<string | null> {
+async function sendVideo({ row, progress, source, memberId, stands }: StepRun, waitMs: number): Promise<string | null> {
   const { plan, connectionId, adAccountId } = row;
   const sent = await videoInLibrary({ source, connectionId, adAccountId, campaignId: campaignOf(plan, progress), memberId }, plan.video?.id ?? "", {
     waitMs,
+    stands,
     onChange: (change) => {
       progress.video = { change };
       return saveProgress(row.id, progress);
@@ -521,12 +529,12 @@ async function sendVideo({ row, progress, source, memberId }: StepRun, waitMs: n
 }
 
 /** One step: resumes what an earlier attempt left (Zernio's job), records the change, sends it, records what Meta made. */
-async function runStep({ row, step, progress, source, memberId }: StepRun): Promise<string | null> {
+async function runStep({ row, step, progress, source, memberId, stands }: StepRun): Promise<string | null> {
   const { plan } = row;
   const earlier = progress[step];
   if (earlier?.change) {
     const [last] = await db.select({ state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(eq(adChange.id, earlier.change));
-    if (last?.state === "pending" && earlier.job && source.kind === "zernio") return followJob({ row, step, progress, source, memberId }, earlier.change, earlier.job);
+    if (last?.state === "pending" && earlier.job && source.kind === "zernio") return followJob({ row, progress, source }, earlier.change, earlier.job);
     if (last?.state === "pending") await closeChange(earlier.change, { errorCode: "interrupted" });
     // Zernio answers a step's key with what it made, but for a job whose own outcome it does not know.
     const unknown = last?.errorCode === "outcome_unknown" || (source.kind === "native" && (last?.state === "pending" || last?.errorCode === "interrupted"));
@@ -574,8 +582,12 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
       .returning({ id: adChange.id });
     progress[step] = { change: made.id, ...(emptied && { emptied }) };
     await saveProgress(row.id, progress, tx);
-    return made;
+    if (await stands(tx)) return made;
+    // Recorded and closed at once: the history and the team see what was not made any more.
+    await closeChange(made.id, { errorCode: ACCESS_ENDED }, tx);
+    return null;
   });
+  if (!change) return ACCESS_ENDED;
 
   const result = await adsWrite(change.id, auth);
   if (!result.ok || result.status < 200 || result.status >= 300) {
@@ -592,7 +604,7 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
   if (!made.id) {
     progress[step] = { ...progress[step], job: made.job };
     await saveProgress(row.id, progress);
-    return followJob({ row, step, progress, source, memberId }, change.id, made.job ?? "");
+    return followJob({ row, progress, source }, change.id, made.job ?? "");
   }
   progress[step] = { change: change.id, ...made };
   await settleStep(row.id, progress, change.id, { readBack: made.id });
@@ -600,7 +612,7 @@ async function runStep({ row, step, progress, source, memberId }: StepRun): Prom
 }
 
 /** Waits for Zernio's ad job (about 15 s at most): its ids on success; still running is kept for the next attempt. */
-async function followJob({ row, progress, source }: StepRun, changeId: string, jobId: string): Promise<string | null> {
+async function followJob({ row, progress, source }: Pick<StepRun, "row" | "progress" | "source">, changeId: string, jobId: string): Promise<string | null> {
   if (source.kind !== "zernio") return "invalid";
   for (let n = 0; n < JOB_POLLS; n++) {
     if (n > 0) await sleep(JOB_POLL_MS);
@@ -788,7 +800,7 @@ async function deletable(source: Source, { adAccountId, plan, progress }: Pick<R
  * Through Zernio the ad, while it is there (Zernio deletes the ad set and campaign it made only once they hold nothing else). Images, videos
  * and forms stay (they spend nothing).
  */
-export async function deleteCreated(memberId: string, id: string): Promise<Result<{ missing?: true }>> {
+export async function deleteCreated(memberId: string, id: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result<{ missing?: true }>> {
   // `running` with its lease over: a run the server did not live to finish.
   const row = await claim(id, ["created", "failed", "running"]);
   if (!row) return { ok: false, error: "publish_busy" };
@@ -822,30 +834,41 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   });
   const [busy] = await db.select({ id: adChange.id }).from(adChange).where(and(inArray(adChange.objectId, objects.map((o) => o.id)), eq(adChange.state, "pending")));
   if (busy) return done(row.state, "change_in_progress");
-  const [change] = await db
-    .insert(adChange)
-    .values({
-      connectionId: row.connectionId,
-      source: source.kind,
-      adAccountId: row.adAccountId,
-      campaignId: campaignOf(row.plan, row.progress),
-      objectType: top.type,
-      objectId: top.id,
-      objectName: top.name,
-      field: "delete",
-      before: "paused",
-      after: "deleted",
-      requestedBy: memberId,
-      idempotencyKey: randomUUID(),
-    })
-    .onConflictDoNothing()
-    .returning({ id: adChange.id });
+  const values: typeof adChange.$inferInsert = {
+    connectionId: row.connectionId,
+    source: source.kind,
+    adAccountId: row.adAccountId,
+    campaignId: campaignOf(row.plan, row.progress),
+    objectType: top.type,
+    objectId: top.id,
+    objectName: top.name,
+    field: "delete",
+    before: "paused",
+    after: "deleted",
+    requestedBy: memberId,
+    idempotencyKey: randomUUID(),
+  };
+  // The publish keeps its own reason: nothing was done to it.
+  const ended = async (error: string): Promise<Result> => {
+    await release(id, row.state, row.errorCode);
+    return { ok: false, error };
+  };
+  const { stands, change } = await db.transaction(async (tx) => {
+    const stands = await confirmed(tx, memberId, allowed);
+    const [change] = stands ? await tx.insert(adChange).values(values).onConflictDoNothing().returning({ id: adChange.id }) : [];
+    return { stands, change };
+  });
+  if (!stands) return ended("unauthorized");
   if (!change) return done(row.state, "change_in_progress");
   const still = await deletable(source, row, objects);
   const moved = "error" in still ? still.error : "id" in still && still.id === top.id ? null : "changed_meanwhile";
   if (moved) {
     await closeChange(change.id, { errorCode: moved });
     return done(row.state, moved);
+  }
+  if (!(await db.transaction(stands))) {
+    await closeChange(change.id, { errorCode: ACCESS_ENDED });
+    return ended(ACCESS_ENDED);
   }
   const result = await adsWrite(change.id, writeAuth(source));
   if (!result.ok || result.status < 200 || result.status >= 300) {

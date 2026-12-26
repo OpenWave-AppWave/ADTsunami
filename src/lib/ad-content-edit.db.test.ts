@@ -1,18 +1,20 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adChange, adImage, adMedia, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification } from "@/db/schema";
+import { ad, adAccount, adChange, adImage, adMedia, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification, session } from "@/db/schema";
 import type { AdValues } from "@/lib/ad-content";
 import { applyAdEdit, loadAdEdit, previewAdEdit } from "@/lib/ad-content-edit";
 import type { RawCreative } from "@/lib/ad-edit-text";
 import { deleteUnusedPhotos, imageFile, storePhoto } from "@/lib/ad-generator/service";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
+import { sendPendingNotifications } from "@/lib/notifications";
 import { allow } from "@/lib/rate-limit";
 import { encryptSecret } from "@/lib/secrets";
-import { createMember } from "@/lib/team";
+import { createMember, setTemporaryPassword, stillSignedIn, type Tx } from "@/lib/team";
 import { samplePng } from "@/test/media-samples";
 import { sentText, storeVideo } from "@/test/own-video";
+import { signedIn } from "@/test/signed-in";
 
 // Feature 022, slice D. These tests own the Meta tables; Meta and Zernio are one stubbed world of two ads (111 native,
 // 211 through Zernio) and their creatives. Every request that is not a read is kept in `sent`.
@@ -179,6 +181,18 @@ async function photo() {
 }
 
 describe("editing an ad natively", () => {
+  it("is confirmed only through the service it was shown for", async () => {
+    const edit = await editOf("111", { text: "Nowy tekst" });
+    sent = [];
+    const [before] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, NATIVE));
+    const [other] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, ZERNIO));
+    await db.update(adAccount).set(other).where(eq(adAccount.id, NATIVE));
+    expect(await applyAdEdit(memberId, edit.request)).toEqual({ ok: false, error: "preview_expired" });
+    expect([sent, await rowOf(edit.key)]).toEqual([[], undefined]);
+    await db.update(adAccount).set(before).where(eq(adAccount.id, NATIVE));
+    expect(await applyAdEdit(memberId, edit.request)).toMatchObject({ ok: true });
+  });
+
   it("uploads the picture, makes a new creative like the ad's own and sets it, all of one row, and shows the ad anew", async () => {
     const picture = await photo();
     const edit = await editOf("111", { name: "Reklama 2", text: "Nowy tekst", picture });
@@ -367,6 +381,61 @@ describe("a member's own video in an ad that runs", () => {
     expect(edit.changes).toContainEqual({ field: "video", before: null, after: id });
     expect(await applyAdEdit(memberId, edit.request)).toMatchObject({ ok: true });
     expect(storyOf("111")).toEqual({ page_id: "5001", video_data: { message: "Nowy tekst", title: "Nagłówek", link_description: "Opis", video_id: "9901", image_hash: "e".repeat(32), call_to_action: { type: "SHOP_NOW", value: { link: LINK } } } });
+  });
+
+  it("goes on after the member signed out, and stops with their access: closed as not done, and the team is told", async () => {
+    const colleague = await createMember(`colleague.${randomBytes(4).toString("hex")}@db-test.example`, "Colleague", "db-test-password-1234");
+    if (!colleague.ok) throw new Error("member");
+    const by = await signedIn(memberId);
+    const allowed = (tx: Tx) => stillSignedIn(tx, by.id, by.sessionId);
+    const after = (path: string, does: () => Promise<unknown>) => {
+      let done = false;
+      return async (call: Sent) => {
+        if (done || call.method === "GET" || call.path !== path || call.body.execution_options) return;
+        done = true;
+        await does();
+      };
+    };
+    const signOut = () => db.delete(session).where(eq(session.id, by.sessionId));
+    const newPassword = async () => void expect(await setTemporaryPassword(colleague.userId, by.id)).toMatchObject({ ok: true });
+    const answered = globalThis.fetch;
+    const during = (then: (call: Sent) => Promise<void>) =>
+      vi.stubGlobal("fetch", async (input: URL | string, init: RequestInit = {}) => {
+        const response = await answered(input, init);
+        const last = sent.at(-1);
+        if (last) await then(last);
+        return response;
+      });
+
+    const video = await storeVideo(memberId, null);
+    const first = await editOf("111", { video: video.id, text: "Pierwszy" });
+    during(after(`/act_${NATIVE}/advideos`, signOut));
+    expect(await applyAdEdit(memberId, first.request, allowed)).toMatchObject({ ok: true });
+    expect(storyOf("111").video_data).toMatchObject({ message: "Pierwszy", video_id: "9901" });
+
+    // The film's first part is gone, and with the next the picture: nothing more goes, and the ad stays as it was.
+    for (const [path, rest] of [[`/act_${NATIVE}/advideos`, []], [`/act_${NATIVE}/adimages`, [...upload.slice(1), `/act_${NATIVE}/adimages`]]] as const) {
+      const { id } = await storeVideo(memberId, null);
+      vi.stubGlobal("fetch", answered);
+      const edit = await editOf("111", { video: id, text: "Drugi" });
+      const creative = ads.get("111")?.creative;
+      sent = [];
+      during(after(path, newPassword));
+      expect(await applyAdEdit(memberId, edit.request)).toEqual({ ok: false, error: "access_ended" });
+      expect([paths(), ads.get("111")?.creative]).toEqual([[`/act_${NATIVE}/advideos`, ...rest], creative]);
+      const row = await rowOf(edit.key);
+      expect(row).toMatchObject({ state: "failed", errorCode: "access_ended", requestedBy: memberId });
+      expect(await db.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.requestedBy, memberId), eq(adChange.state, "pending")))).toEqual([]);
+      expect((await db.select().from(notification).where(eq(notification.subjectId, row.id))).length).toBeGreaterThan(0);
+    }
+    const mails: { subject: string; text: string }[] = [];
+    await sendPendingNotifications(async (all) => {
+      mails.push(...all);
+      return all.map(() => null);
+    });
+    const stopped = mails.filter((m) => /^(Zatrzymana zmiana w Meta Ads|Change stopped in Meta Ads): /.test(m.subject));
+    expect(stopped.length).toBeGreaterThan(0);
+    for (const m of stopped) expect(m.text).toMatch(/Zatrzymane i niewykonane|Stopped and not done/);
   });
 
   it("changes nothing while Meta processes the film, and the same confirmation goes on without sending it again", async () => {

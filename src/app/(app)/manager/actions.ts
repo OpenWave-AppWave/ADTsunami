@@ -34,10 +34,10 @@ export async function recomputePlanAction(id: string, ai = true) {
 
 /** Confirms a recommendation's previewed change (feature 014 dialog); the row then points at its change. */
 export async function applyRecommendationAction(id: string, input: unknown) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = changeRequest.safeParse(input);
   if (!z.uuid().safeParse(id).success || !parsed.success) return { ok: false, error: "invalid" } as const;
-  const result = await withoutQueryValues(applyRecommendation(user.id, id, parsed.data));
+  const result = await withoutQueryValues(applyRecommendation(user.id, id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }

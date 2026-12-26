@@ -274,6 +274,21 @@ describe("runPlan", () => {
     }
   });
 
+  it("keeps the plan, and says so, when the AI's part fails after it was stored", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const ask of [async () => Promise.reject(new Error("private words")), async () => ({ ok: true, data: { focus: "a\0b", items: [] }, provider: "runware", model: "m:x", costUsd: 0.01 })]) {
+      await db.update(managerRun).set({ createdAt: new Date(Date.now() - 2 * 3_600_000) }).where(eq(managerRun.adAccountId, ACCOUNT));
+      expect(await runPlan(ACCOUNT, { ai: true, memberId, ask: ask as never })).toMatchObject({ ok: true, ai: "ai_failed" });
+      expect(await byKind("pause_ad")).toMatchObject({ status: "open" });
+      const [run] = await db.select().from(managerRun).where(eq(managerRun.adAccountId, ACCOUNT)).orderBy(sql`created_at desc`).limit(1);
+      expect(run).toMatchObject({ withAi: true, aiError: "ai_failed", focus: null });
+    }
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(errors.mock.calls)).not.toContain("private words");
+    errors.mockRestore();
+    await db.delete(managerRun).where(and(eq(managerRun.adAccountId, ACCOUNT), eq(managerRun.aiError, "ai_failed")));
+  });
+
   it("the AI writes the focus and the texts from numbers only, at most once an hour", async () => {
     let seen = "";
     const ask = (async (input: { user: string }) => {
@@ -319,6 +334,15 @@ describe("applyRecommendation", () => {
     const [change] = await db.select().from(adChange).where(eq(adChange.idempotencyKey, preview.preview.key));
     expect(after).toMatchObject({ status: "applied", adChangeId: change.id, decidedById: memberId });
     expect(change).toMatchObject({ actor: "member", requestedBy: memberId });
+  });
+
+  it("leaves the recommendation open for a member who is not signed in any more", async () => {
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    const row = await byKind("pause_ad");
+    const preview = await previewChange(memberId, { type: "ad", id: LOSER });
+    if (!preview.ok) throw new Error(preview.error);
+    expect(await applyRecommendation(memberId, row?.id as string, { key: preview.preview.key, type: "ad", id: LOSER, field: "status", before: "active", after: "paused" }, async () => false)).toEqual({ ok: false, error: "unauthorized" });
+    expect([writes, (await byKind("pause_ad"))?.id]).toEqual([[], row?.id]);
   });
 
   it("pressed again after a lost answer it says what became of the first press, and who came late reads that it is decided", async () => {

@@ -5,6 +5,7 @@ import { accessFor, livePlanCampaign, MAY_HAVE_LANDED } from "@/lib/ad-changes";
 import { renewals, scoreRules } from "@/lib/ad-scores";
 import { syncWindow } from "@/lib/ads-sync";
 import { aiJson, type AiJsonInput, type AiJsonResult } from "@/lib/ai-text";
+import { cleanError } from "@/lib/clean-error";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
@@ -323,7 +324,20 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
     return { runId: run.id, rows: inserted.filter((r) => !r.snapshot.covered) };
   });
 
-  if (!options.ai || !rows.length) return { ok: true, runId, count: rows.length, ai: "skipped" };
+  const done = { ok: true as const, runId, count: rows.length };
+  if (!options.ai || !rows.length) return { ...done, ai: "skipped" };
+  try {
+    return { ...done, ai: await explain(account, runId, rows, accountPhase(facts), options) };
+  } catch (error) {
+    // The plan is stored, and autopilot goes on with its numbers whatever became of the words.
+    console.error(`manager: the texts of a plan failed: ${cleanError(error).stack}`);
+    await db.update(managerRun).set({ aiError: "ai_failed" }).where(eq(managerRun.id, runId));
+    return { ...done, ai: "ai_failed" };
+  }
+}
+
+/** Has the AI write the focus of the day and one explanation per row of a stored plan; how that went, as in `RunResult`. */
+async function explain(account: { id: string; currency: string }, runId: string, rows: Row[], phase: string, options: RunOptions): Promise<string> {
   // At most one AI run per account per hour, the scheduled one included (it reserves the budget even when it fails).
   const claimed = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_ai:${account.id}`}))`);
@@ -336,20 +350,20 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
     await tx.update(managerRun).set({ withAi: true }).where(eq(managerRun.id, runId));
     return true;
   });
-  if (!claimed) return { ok: true, runId, count: rows.length, ai: "limited" };
+  if (!claimed) return "limited";
 
   const ask = options.ask ?? aiJson;
   const answer = await ask<Explanation>({
     purpose: "manager",
     system: explanationPrompt(options.locale ?? "pl"),
-    user: explanationInput({ currency: account.currency, phase: accountPhase(facts) }, rows),
+    user: explanationInput({ currency: account.currency, phase }, rows),
     schema: explanationSchema,
     memberId: options.memberId,
     maxTokens: 3000,
   });
   if (!answer.ok) {
     await db.update(managerRun).set({ aiError: answer.error }).where(eq(managerRun.id, runId));
-    return { ok: true, runId, count: rows.length, ai: answer.error };
+    return answer.error;
   }
   const model = `${answer.provider}:${answer.model}`.slice(0, 120);
   await db.transaction(async (tx) => {
@@ -359,7 +373,7 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
       if (row && item.text) await tx.update(managerRecommendation).set({ explanation: item.text, explanationModel: model }).where(and(eq(managerRecommendation.id, row.id), eq(managerRecommendation.status, "open")));
     }
   });
-  return { ok: true, runId, count: rows.length, ai: "done" };
+  return "done";
 }
 
 /** The accounts a worker run covers: every tracked one; after syncs only those synced without a run for 6 hours, once Meta or Zernio no longer asks to wait. */

@@ -175,6 +175,18 @@ describe("a form Meta has, back in the builder", () => {
     expect(other?.form.thankYou.button).toBe("none");
   });
 
+  it("is read in a moment however long its texts and however many its equal answers are", () => {
+    const started = performance.now();
+    const base = live(form());
+    const marks = readLiveForm({ ...base, questions: Array.from({ length: 200 }, () => ({ type: "CUSTOM", label: `a${"\u0301".repeat(2400)}${"\u0323".repeat(2400)}`, key: "a" })) });
+    expect(marks?.lost.find((l) => l.code === "keys")?.detail).toContain("a, a");
+    const equal = (n: number) => readLiveForm({ ...base, questions: Array.from({ length: 5 }, () => ({ type: "CUSTOM", label: "Miasto", key: "miasto", options: Array.from({ length: n }, () => ({ value: "Tak", key: "tak" })) })) });
+    expect(equal(10_000)?.form.questions[4].options).toHaveLength(10_000);
+    // More answers than any form has: it cannot be read, as with more questions than that.
+    expect(equal(10_001)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
   it("says when leads of a copy would name an answer or a consent differently", () => {
     const base = live(form({ contact: ["email"] }));
     const renamed = (from: string, to: string) => readLiveForm(JSON.parse(JSON.stringify(base).replace(`"key":"${from}"`, `"key":"${to}"`)))?.lost;

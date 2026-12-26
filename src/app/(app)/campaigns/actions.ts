@@ -15,6 +15,7 @@ import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
+import { stillSignedIn } from "@/lib/team";
 
 const target = z.object({ type: z.enum(["campaign", "adset", "ad"]), id: z.string().regex(/^\d{1,32}$/) });
 
@@ -29,12 +30,12 @@ export async function previewAdChangeAction(type: string, id: string) {
 
 /** Confirms a previewed change (feature 014); its key makes a retry or a second click change nothing more. */
 export async function applyAdChangeAction(input: unknown) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = changeRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" } as const;
   // Before the reads a change starts with; `applyChange` limits the changes themselves.
   if (!allow(`ad-change:${user.id}`, 30, 60_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(applyChange(user.id, parsed.data));
+  const result = await withoutQueryValues(applyChange(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }
@@ -59,10 +60,10 @@ export async function previewBulkStatusAction(accountId: string, type: string, i
 
 /** Confirms it: one 014 change per previewed object, each with its own history row and outcome. */
 export async function applyBulkStatusAction(input: unknown) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = bulkStatusRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" } as const;
-  const results = await withoutQueryValues(applyBulkStatus(user.id, parsed.data));
+  const results = await withoutQueryValues(applyBulkStatus(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (results.some((r) => r.outcome.ok)) revalidatePath("/", "layout");
   return { ok: true, results } as const;
 }
@@ -83,11 +84,11 @@ export async function previewEditAction(type: string, id: string, values: EditVa
 }
 
 export async function applyEditAction(input: z.input<typeof editRequest>): ReturnType<typeof applyEdit> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = editRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(applyEdit(user.id, parsed.data));
+  const result = await withoutQueryValues(applyEdit(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }
@@ -102,11 +103,11 @@ export async function previewAdEditAction(id: string, values: AdValues): ReturnT
 }
 
 export async function applyAdEditAction(input: z.input<typeof adEditRequest>): ReturnType<typeof applyAdEdit> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = adEditRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(applyAdEdit(user.id, parsed.data));
+  const result = await withoutQueryValues(applyAdEdit(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }
@@ -129,11 +130,11 @@ export async function previewCopyAction(type: string, id: string): ReturnType<ty
 }
 
 export async function applyCopyAction(input: z.input<typeof copyRequest>): ReturnType<typeof applyCopy> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = copyRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues.some((i) => i.path[0] === "name") ? "name_invalid" : "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(applyCopy(user.id, parsed.data));
+  const result = await withoutQueryValues(applyCopy(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok || result.made) revalidatePath("/", "layout");
   return result;
 }
@@ -147,11 +148,11 @@ export async function previewRemoveAction(type: string, id: string): ReturnType<
 }
 
 export async function applyRemoveAction(input: z.input<typeof removeRequest>): ReturnType<typeof applyRemove> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = removeRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(applyRemove(user.id, parsed.data));
+  const result = await withoutQueryValues(applyRemove(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }

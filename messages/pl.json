@@ -1498,6 +1498,7 @@
     "budget_refused": "Meta nie przyjęła tego budżetu. Powodem może być kwota poniżej minimum.",
     "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
     "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani włączyć.",
+    "access_ended": "Zatrzymane i niewykonane: osoba, która to potwierdziła, straciła w międzyczasie dostęp albo zmieniono jej hasło.",
     "interrupted": "Przerwane przed poznaniem wyniku. Sprawdź aktualny stan na stronie obiektu albo w Meta.",
     "change_unknown": "Meta nie odpowiedziała, więc nie wiadomo, czy zmiana została wprowadzona. Sprawdź aktualny stan.",
     "change_settling": "Meta nie odpowiedziała na poprzednią zmianę tego budżetu, więc może ona jeszcze dojść do skutku. Teraz nic nie wysłano. Sprawdź kwotę ponownie za kilka minut.",
@@ -2086,13 +2087,13 @@
     "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
     "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
     "adChange": {
-      "subject": "{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} other {Zmiana w Meta Ads}}: {name}",
+      "subject": "{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} stopped {Zatrzymana zmiana w Meta Ads} other {Zmiana w Meta Ads}}: {name}",
       "preheader": "{change}",
-      "heading": "{outcome, select, unknown {Możliwa zmiana w kampaniach} other {Zmiana w kampaniach}}",
+      "heading": "{outcome, select, unknown {Możliwa zmiana w kampaniach} stopped {Zatrzymana zmiana w kampaniach} other {Zmiana w kampaniach}}",
       "intro": "{object} „{name}” ({account}). {change}. Zatwierdza: {member}.",
       "button": "Otwórz historię zmian",
       "body": "{object} „{name}” ({account}). {change}. Zatwierdza: {member}.\n\nHistoria zmian: {url}",
-      "slack": "*{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} other {Zmiana w Meta Ads}}*\n{object} „{name}” ({account}). {change}. Zatwierdza: {member}. <{url}|Historia zmian>"
+      "slack": "*{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} stopped {Zatrzymana zmiana w Meta Ads} other {Zmiana w Meta Ads}}*\n{object} „{name}” ({account}). {change}. Zatwierdza: {member}. <{url}|Historia zmian>"
     },
     "connectionBroken": {
       "subject": "Połączenie z Meta wymaga ponownego połączenia: {label}",

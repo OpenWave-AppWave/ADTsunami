@@ -3,6 +3,7 @@ import { z } from "zod";
 import { refused } from "@/lib/openrouter";
 import { readCapped } from "@/lib/read-capped";
 import { readEvents } from "@/lib/sse";
+import { providerCode } from "@/lib/storable";
 
 /**
  * The only way ADTsunami talks to Runware (feature 006): fixed host, an allow-list of task types, the key in the
@@ -26,7 +27,7 @@ export function runwareUrl(env: Record<string, string | undefined> = process.env
 export type RunwareError = { code: string; retryable: boolean; retryAfterMs?: number; free?: true; /** What it reported to have charged all the same. */ cost?: number };
 export type RunwareOutcome<T> = { ok: true; value: T } | { ok: false; error: RunwareError };
 
-const errorItem = z.object({ code: z.string().max(100).optional(), retryable: z.boolean().optional(), retryAfter: z.number().optional(), taskUUID: z.string().optional() });
+const errorItem = z.object({ code: providerCode, retryable: z.boolean().optional(), retryAfter: z.number().optional(), taskUUID: z.string().optional() });
 const envelope = z.object({ data: z.array(z.record(z.string(), z.unknown())).optional(), errors: z.array(errorItem).optional() });
 
 type Task = { taskType: TaskType; [k: string]: unknown };

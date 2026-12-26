@@ -1,14 +1,15 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, adAccount, adChange, campaign, changePreview, metaConnection, notification } from "@/db/schema";
+import { accountEvent, adAccount, adChange, campaign, changePreview, metaConnection, notification, session } from "@/db/schema";
 import { applyChange, CHANGES_PER_WINDOW, type ChangeRequest, closeInterrupted, LIVE_READS_PER_MINUTE, liveCampaign, MAY_HAVE_LANDED, previewChange, refusalDetail, writeError } from "@/lib/ad-changes";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { appsecretProof } from "@/lib/meta-graph";
 import { sendPendingNotifications } from "@/lib/notifications";
 import { encryptSecret } from "@/lib/secrets";
-import { createMember } from "@/lib/team";
+import { createMember, deactivateMember, stillSignedIn, type Tx } from "@/lib/team";
+import { signedIn } from "@/test/signed-in";
 
 // Feature 014. These tests own the Meta tables (they start clean); Meta is a stubbed fetch that answers live reads of
 // one campaign and records every write.
@@ -333,6 +334,36 @@ describe("what a confirmation answers", () => {
     expect([copy.status, copy.statusAt === null, at !== null]).toEqual(readBack === "paused" ? ["paused", false, false] : ["active", true, true]);
   });
 
+  it("goes no more when the member's access ended while the object was read, and is told as stopped; a sign-out stops nothing", async () => {
+    const colleague = await createMember(`colleague.${randomBytes(4).toString("hex")}@db-test.example`, "Colleague", "db-test-password-1234");
+    const mine = await createMember(`mine.${randomBytes(4).toString("hex")}@db-test.example`, "Mine", "db-test-password-1234");
+    if (!colleague.ok || !mine.ok) throw new Error("member");
+    const by = await signedIn(mine.userId);
+    const answered = globalThis.fetch;
+    /** `then` happens with the first live read after the confirmation. */
+    const reading = (then: () => Promise<unknown>) => {
+      let first = true;
+      vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+        if (first) await then();
+        first = false;
+        return answered(input, init);
+      });
+    };
+    const allowed = (tx: Tx) => stillSignedIn(tx, by.id, by.sessionId);
+    const [stopped, gone] = [await previewed(pause(), by.id), await previewed(pause(), by.id)];
+    reading(() => db.delete(session).where(eq(session.id, by.sessionId)));
+    expect(await applyChange(by.id, gone, allowed)).toMatchObject({ ok: true });
+    live.status = "ACTIVE";
+    const before = writes.length;
+    reading(() => deactivateMember(colleague.userId, by.id));
+    expect(await applyChange(by.id, stopped)).toEqual({ ok: false, error: "access_ended" });
+    expect([writes.length, live.status]).toEqual([before, "ACTIVE"]);
+    const [row] = await db.select().from(adChange).where(eq(adChange.idempotencyKey, stopped.key));
+    expect(row).toMatchObject({ state: "failed", errorCode: "access_ended" });
+    expect((await db.select().from(notification).where(eq(notification.subjectId, row.id))).length).toBeGreaterThan(0);
+    vi.stubGlobal("fetch", answered);
+  });
+
   it("shows no token or key that stands in Meta's words", () => {
     const detail = (message: string) => refusalDetail({ error: { message } });
     const token = "EAAB" + "x9".repeat(40);
@@ -340,6 +371,12 @@ describe("what a confirmation answers", () => {
     expect(detail(`Bad EAABshort12 and key ${"ab12".repeat(10)}.`)).toBe("Bad … and key ….");
     // Ids, amounts and long words stay.
     expect(detail("Ad set 23850000000000123: minimum 80,00 zł (error_subcode 1885272)")).toBe("Ad set 23850000000000123: minimum 80,00 zł (error_subcode 1885272)");
+  });
+
+  it("reads a very long text of Meta's at once", () => {
+    const started = performance.now();
+    for (const text of ["<".repeat(200_000), "a".repeat(200_000), "a=".repeat(100_000)]) expect(refusalDetail({ error: { message: text } })?.length).toBeLessThanOrEqual(300);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("says that Meta asks to wait, not to try in a minute", async () => {

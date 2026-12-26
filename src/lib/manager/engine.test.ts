@@ -515,6 +515,8 @@ describe("helpers", () => {
     expect(parsed.focus).toHaveLength(400);
     expect(parsed.focus.startsWith("a x")).toBe(true);
     expect(parsed.items[0].text).toHaveLength(300);
+    // As the database takes them, an emoji on the limit whole or gone.
+    expect(explanationSchema.parse({ focus: "a\0b", items: [{ id: "1", text: `${"y".repeat(299)}🔥` }] })).toEqual({ focus: "ab", items: [{ id: "1", text: "y".repeat(299) }] });
     expect(explanationSchema.safeParse({ focus: 1, items: [] }).success).toBe(false);
   });
 });

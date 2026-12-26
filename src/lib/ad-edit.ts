@@ -47,6 +47,7 @@ import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
+import { actorIsActive, type Allowed } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 022: a member edits a campaign's or an ad set's name, dates, bid, audience and placements. The form shows
@@ -408,25 +409,27 @@ export async function previewEdit(memberId: string, target: EditTarget, values: 
   }
 
   const name = live.name ?? found.name;
-  await recordPreview([{ key, field: "edit", memberId, objectType: target.type, objectId: target.id, value: JSON.stringify([draft.before, draft.after]), name }]);
+  await recordPreview([{ key, field: "edit", memberId, objectType: target.type, objectId: target.id, value: JSON.stringify([draft.before, draft.after, source.kind]), name }]);
   const changes = changesBetween(before, after);
   // Meta counts a new audience, placement or bid as a significant edit; a name or a date is not one.
   return { ok: true, key, name, changes, learning: changes.some((c) => c.field !== "name" && c.field !== "start" && c.field !== "end") };
 }
 
 /** Confirms a previewed edit: written once, whole, and only while Meta still has the values the member saw. */
-export async function applyEdit(memberId: string, { key, type, id }: z.infer<typeof editRequest>): Promise<ChangeOutcome> {
+export async function applyEdit(memberId: string, { key, type, id }: z.infer<typeof editRequest>, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<ChangeOutcome> {
   const known = await byKey(key, { id, field: "edit" }, memberId);
   if (known) return known;
   const shown = await shownPreview(key, "edit", memberId, type, id);
   if (!shown?.value) return { ok: false, error: "preview_expired" };
-  const [before, after] = JSON.parse(shown.value) as [string, string];
+  const [before, after, way] = JSON.parse(shown.value) as [string, string, Source["kind"]];
   const reached = await reachable({ type, id });
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  // It was planned and checked for one of the two services: another way in needs another look.
+  if (source.kind !== way) return { ok: false, error: "preview_expired" };
   const request = { type, id, field: "edit" as const, after };
   const name = shown.name ?? id;
-  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: found.currency });
+  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: found.currency }, allowed);
   if ("ok" in recorded) return recorded;
   const settings = Object.keys(JSON.parse(before) as Recorded);
   let seen: EditableObject | null = null;
@@ -446,6 +449,7 @@ export async function applyEdit(memberId: string, { key, type, id }: z.infer<typ
       return { ok: true, value: { object: live.value, value: canonical(Object.fromEntries(settings.map((s) => [s, now[s]]))) } };
     },
     reached: (value) => recordedChanges(value, after).length === 0,
+    stands: recorded.stands,
   };
   // It may have ended, or been switched on, since the review.
   return send(recorded.id, source, applied, async () => (seen && startsAgain(seen, JSON.parse(after) as Recorded, Date.now()) ? "ended_active" : null));

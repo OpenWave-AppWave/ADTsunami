@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { sampleJpeg, samplePng, sampleWebp } from "@/test/media-samples";
 import { smallPicture } from "./small-picture";
 
 // Needs no database, but ffmpeg, which only the runner of these tests has.
@@ -29,6 +34,30 @@ function sizeOf(jpeg: Buffer) {
 describe("smallPicture", () => {
   it.each([[1080, 1080], [1200, 628], [100, 400], [30_000, 2]])("makes a square of 240 px of %i × %i", async (width, height) => {
     expect(sizeOf((await smallPicture(png(width, height))) as Buffer)).toEqual([240, 240]);
+  });
+
+  it.each(["jpg", "gif", "png"])("makes one of an ordinary %s as well", async (type) => {
+    const made = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x200:duration=1:rate=1", "-frames:v", "1", "-metadata", "comment=words", "-f", type === "gif" ? "gif" : "image2pipe", ...(type === "gif" ? [] : ["-c:v", type === "png" ? "png" : "mjpeg"]), "-"]);
+    expect(sizeOf((await smallPicture(made)) as Buffer)).toEqual([240, 240]);
+  });
+
+  it("gives ffmpeg a picture without its metadata, or not at all", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "picture-tools-"));
+    // A tool that hands back what it was given.
+    writeFileSync(join(dir, "ffmpeg"), '#!/bin/sh\nwhile [ "$1" != -i ]; do shift; done\ngiven=$2\nfor last; do :; done\ncp "$given" "$last"\n');
+    chmodSync(join(dir, "ffmpeg"), 0o755);
+    vi.stubEnv("PATH", `${dir}:${process.env.PATH}`);
+    try {
+      for (const file of [sampleJpeg(), samplePng(), sampleWebp()]) {
+        const given = await smallPicture(file);
+        expect([file.includes("secret-gps"), given?.includes("secret-gps")]).toEqual([true, false]);
+      }
+      // Cut off before its end: it cannot be cleaned, and a list shows it as it is.
+      expect(await smallPicture(sampleJpeg().subarray(0, -2))).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("refuses what is no picture, and one that claims a size nobody needs", async () => {

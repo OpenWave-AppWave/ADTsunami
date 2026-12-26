@@ -6,6 +6,7 @@ import { type Goal, GOALS, OBJECTIVES } from "@/lib/ad-goals";
 import type { JoinedAdset } from "@/lib/ad-join";
 import { type ContactField, FORM_LIMITS, formTexts, isHttpsUrl, type LeadForm, nativeFormBody, zernioFormBody } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
+import { toStorable } from "@/lib/storable";
 
 // Features 015 and 022 (slice E), pure and client-safe: what a publish of a generated ad creates (the plan a member
 // confirms) and the exact request bodies of each step for the ad's goal, natively and through Zernio, by Meta's v27
@@ -296,8 +297,8 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
       instagramId: input.instagramId,
       campaign,
       ...(adset && { adset }),
-      adsetName: adset ? adset.name : `${base} · ${input.countries.join(", ")} ${input.ageMin}–${input.ageMax}`.slice(0, 255),
-      adName: `${base} · ${input.headline}`.slice(0, 255),
+      adsetName: adset ? adset.name : toStorable(`${base} · ${input.countries.join(", ")} ${input.ageMin}–${input.ageMax}`, 255),
+      adName: toStorable(`${base} · ${input.headline}`, 255),
       dailyBudget: budget.toString(),
       startTime: zonedMidnight(input.startDate, ctx.timeZone),
       countries: [...new Set(input.countries)],

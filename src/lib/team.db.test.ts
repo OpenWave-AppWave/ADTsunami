@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import {
   acceptInvite,
   changeOwnPassword,
+  confirmed,
   createInvite,
   createMember,
   deactivateMember,
@@ -18,8 +19,10 @@ import {
   resetPassword,
   revokeInvite,
   setTemporaryPassword,
+  stillSignedIn,
 } from "@/lib/team";
 import { hashInviteToken } from "@/lib/tokens";
+import { signedIn } from "@/test/signed-in";
 import { verifyPassword } from "better-auth/crypto";
 import { account } from "@/db/schema";
 
@@ -36,6 +39,53 @@ const isActive = async (id: string) => !(await db.select().from(user).where(eq(u
 
 afterAll(async () => {
   await db.$client.end();
+});
+
+describe("what a member confirmed and left running", () => {
+  /** A signed-in member who confirmed something, and whether it may still go on. */
+  async function confirming() {
+    const by = await signedIn(await member("Confirms"));
+    const stands = await db.transaction((tx) => confirmed(tx, by.id, (own) => stillSignedIn(own, by.id, by.sessionId)));
+    if (!stands) throw new Error("not signed in");
+    return { by, stands: () => db.transaction(stands) };
+  }
+
+  it("goes on after a sign-out and a new sign-in, and needs a session to begin", async () => {
+    const { by, stands } = await confirming();
+    await db.delete(session).where(eq(session.userId, by.id));
+    expect(await stands()).toBe(true);
+    await signedIn(by.id);
+    expect(await stands()).toBe(true);
+    expect(await db.transaction((tx) => confirmed(tx, by.id, (own) => stillSignedIn(own, by.id, by.sessionId)))).toBeNull();
+  });
+
+  it.each([
+    ["a deactivation, also after a reactivation", async (id: string, colleague: string) => {
+      await deactivateMember(colleague, id);
+      await reactivateMember(colleague, id);
+    }],
+    ["a password reset", async (id: string) => {
+      const token = randomBytes(16).toString("hex");
+      await db.insert(passwordReset).values({ userId: id, tokenHash: hashInviteToken(token), expiresAt: new Date(Date.now() + 60_000) });
+      expect(await resetPassword(token, password())).toMatchObject({ ok: true });
+    }],
+    ["a temporary password", async (id: string, colleague: string) => void expect(await setTemporaryPassword(colleague, id)).toMatchObject({ ok: true })],
+  ])("ends with %s", async (_, ends) => {
+    const { by, stands } = await confirming();
+    await ends(by.id, await member("Colleague"));
+    expect(await stands()).toBe(false);
+  });
+
+  it("ends with a new password of their own", async () => {
+    const own = password();
+    const made = await createMember(email("own"), "Own", own);
+    if (!made.ok) throw new Error(made.error);
+    const by = await signedIn(made.userId);
+    const stands = await db.transaction((tx) => confirmed(tx, by.id, async () => true));
+    const [{ token }] = await db.select({ token: session.token }).from(session).where(eq(session.id, by.sessionId));
+    expect(await changeOwnPassword(by.id, token, own, password())).toEqual({ ok: true });
+    expect(await db.transaction(stands!)).toBe(false);
+  });
 });
 
 describe("deactivation", () => {

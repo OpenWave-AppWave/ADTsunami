@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, ad, adAccount, adChange, adset, appSetting, campaign, changePreview, lead, metaConnection, notification } from "@/db/schema";
+import { accountEvent, ad, adAccount, adChange, adset, appSetting, campaign, changePreview, lead, metaConnection, notification, session } from "@/db/schema";
 import { applyAutopilotChange, type AutopilotChange, applyBulkStatus, applyChange, previewBulkStatus, previewChange } from "@/lib/ad-changes";
 import { applyCopy, COPIED_PER_WINDOW, MAX_COPY, previewCopy, remember } from "@/lib/ad-copy";
 import { applyEdit, loadEdit, previewEdit, searchPlaces } from "@/lib/ad-edit";
@@ -11,7 +11,8 @@ import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { sendPendingNotifications } from "@/lib/notifications";
 import { encryptSecret } from "@/lib/secrets";
-import { createMember } from "@/lib/team";
+import { createMember, deactivateMember, reactivateMember, stillSignedIn } from "@/lib/team";
+import { signedIn } from "@/test/signed-in";
 
 // Feature 022, slices B and C. These tests own the Meta tables; Meta and Zernio are one stubbed world of campaigns, ad
 // sets and ads (`world`) that answers live reads and takes writes; every write and check is kept in `sent`.
@@ -202,6 +203,15 @@ describe("editing", () => {
     // A second click: the stored outcome, no second write.
     expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
     expect(writes()).toHaveLength(1);
+  });
+
+  it("is confirmed only through the service it was shown for", async () => {
+    const edit = await editOf({ type: "adset", id: "101" }, () => ({ name: "Inna" }));
+    await db.update(adAccount).set({ connectionId: zernioId }).where(eq(adAccount.id, NATIVE));
+    expect(await applyEdit(memberId, edit.request)).toEqual({ ok: false, error: "preview_expired" });
+    expect([writes(), await rowOf(edit.key)]).toEqual([[], undefined]);
+    await db.update(adAccount).set({ connectionId: nativeId }).where(eq(adAccount.id, NATIVE));
+    expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
   });
 
   it("goes through Zernio in its own names, with Zernio's check first", async () => {
@@ -503,7 +513,65 @@ async function copyOf(target: { type: "campaign" | "adset" | "ad"; id: string },
   return { preview, request: { key: preview.key, ...target, name } };
 }
 
+/** A session that ended after the preview: asked in the transaction that records the change. */
+const signedOut = async () => false;
+it("records and sends no edit, copy, removal or switch of a member who is not signed in any more", async () => {
+  const ended = { ok: false, error: "unauthorized" };
+  const edit = await editOf({ type: "adset", id: "101" }, () => ({ name: "Inna" }));
+  expect(await applyEdit(memberId, edit.request, signedOut)).toEqual(ended);
+  const copy = await copyOf({ type: "ad", id: "111" }, "Kopia");
+  expect(await applyCopy(memberId, copy.request, signedOut)).toEqual(ended);
+  set("112", { status: "PAUSED" });
+  const removal = await previewRemove(memberId, { type: "ad", id: "112" });
+  if (!removal.ok) throw new Error(removal.error);
+  expect(await applyRemove(memberId, { key: removal.key, type: "ad", id: "112", how: "deleted", confirmName: String(world.get("112")?.name) }, signedOut)).toEqual(ended);
+  const shown = await previewChange(memberId, { type: "ad", id: "111" });
+  if (!shown.ok) throw new Error(shown.error);
+  expect(await applyChange(memberId, { key: shown.preview.key, type: "ad", id: "111", field: "status", before: "active", after: "paused" }, signedOut)).toEqual(ended);
+  expect(writes()).toEqual([]);
+  expect(await db.select().from(adChange).where(eq(adChange.requestedBy, memberId))).toEqual([]);
+  // Signed in again, the same confirmation still counts.
+  expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
+});
+
 describe("copying", () => {
+  it("makes no further object once the member's access ended, and says how much was made; a sign-out stops nothing", async () => {
+    const [mine, colleague] = await Promise.all(["Mine", "Colleague"].map((name) => createMember(`${name}.${randomBytes(4).toString("hex")}@db-test.example`.toLowerCase(), name, "db-test-password-1234")));
+    if (!mine.ok || !colleague.ok) throw new Error("member");
+    const by = await signedIn(mine.userId);
+    const copyingWhile = async (then: () => Promise<unknown>, when: (url: URL, init: RequestInit) => boolean) => {
+      const shown = await previewCopy(by.id, { type: "adset", id: "101" });
+      if (!shown.ok) throw new Error(shown.error);
+      const answered = globalThis.fetch;
+      let done = false;
+      vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+        const response = await answered(input, init);
+        if (!done && when(new URL(input), init)) {
+          done = true;
+          await then();
+        }
+        return response;
+      });
+      sent = [];
+      const result = await applyCopy(by.id, { key: shown.key, type: "adset", id: "101", name: "Zestaw 1" }, (tx) => stillSignedIn(tx, by.id, by.sessionId));
+      vi.stubGlobal("fetch", answered);
+      return { result, writes: writes().length, row: await rowOf(shown.key) };
+    };
+    const copied = (url: URL, init: RequestInit) => init.method === "POST" && url.pathname.endsWith("/copies");
+    const whole = await copyingWhile(() => db.delete(session).where(eq(session.id, by.sessionId)), copied);
+    expect(whole).toMatchObject({ result: { ok: true, made: 3, of: 3 }, writes: 3 });
+
+    by.sessionId = (await signedIn(by.id)).sessionId;
+    const part = await copyingWhile(() => deactivateMember(colleague.userId, by.id), copied);
+    expect(part).toMatchObject({ result: { ok: false, error: "copy_incomplete", made: 1 }, writes: 1, row: { state: "failed", errorCode: "copy_incomplete" } });
+    expect((await db.select().from(notification).where(eq(notification.subjectId, part.row.id))).length).toBeGreaterThan(0);
+
+    await reactivateMember(colleague.userId, by.id);
+    by.sessionId = (await signedIn(by.id)).sessionId;
+    const none = await copyingWhile(() => deactivateMember(colleague.userId, by.id), (_, init) => (init.method ?? "GET") === "GET");
+    expect(none).toMatchObject({ result: { ok: false, error: "access_ended", made: 0 }, writes: 0, row: { state: "failed", errorCode: "access_ended" } });
+  });
+
   it("copies natively level by level, paused, into its own copies, and shows the new campaign at once", async () => {
     world.set("103", { ...(world.get("101") as Node), status: "ARCHIVED" });
     const { preview, request } = await copyOf({ type: "campaign", id: "100" }, "Zima (kopia)");
