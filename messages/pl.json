@@ -4306,7 +4306,7 @@
     "dismiss": "Odrzuć",
     "dismissTitle": "Odrzucić propozycję?",
     "dismissReason": "Powód (opcjonalnie)",
-    "dismissHolds": "Przez {days} dni nie zaproponujemy tego ponownie i autopilot też tego nie zrobi. Tej samej rzeczy może dotyczyć propozycja innego rodzaju.",
+    "dismissHolds": "Przez {days} dni nie zaproponujemy tego ponownie i autopilot też tego nie zrobi. Jeśli odrzucasz wstrzymanie zestawu, autopilot zostawi w tym czasie także jego reklamy i budżet. W planie może się pojawić propozycja innego rodzaju.",
     "recompute": "Odśwież",
     "recomputed": {
       "title": "Plan przeliczony: {count, plural, one {# propozycja} few {# propozycje} many {# propozycji} other {# propozycji}}.",
@@ -4334,7 +4334,8 @@
       "leads_unknown": "Nie mamy pewności, że odczytaliśmy wszystkie leady tego konta, więc autopilot nic na nim nie zmienia. Zanim zastosujesz tę propozycję, sprawdź liczbę leadów w Menedżerze reklam.",
       "leads_newer": "Od powstania tej propozycji leady się zmieniły. Autopilot poczeka na nowy plan.",
       "site_leads": "Meta liczy tu wyniki spoza swoich formularzy, na przykład leady ze strony, a my ich nie widzimy. Autopilot tego nie rusza.",
-      "dismissed": "Odrzucono taką samą propozycję w ostatnich 7 dniach.",
+      "dismissed": "W ostatnich 7 dniach odrzucono taką samą propozycję albo wstrzymanie całego zestawu.",
+      "adset_waits": "Przegrywa cały zestaw i jego wstrzymanie czeka w planie na Twoją decyzję. Do tego czasu autopilot nie rusza jego reklam ani budżetu.",
       "last_ad": "To ostatnia reklama, która się w tym zestawie wyświetla. Wstrzymanie jej zatrzyma cały zestaw, więc decyzja należy do Ciebie.",
       "no_running_ad": "Żadna reklama z tego budżetu się teraz nie wyświetla, więc autopilot go nie zmienia.",
       "ads_unread": "Nie udało się sprawdzić, które reklamy się teraz wyświetlają, więc autopilot nic nie zmienił.",

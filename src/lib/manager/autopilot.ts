@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
-import { adAccount, adAccountGoal, adChange, appSetting, AUTOPILOT_ACTIONS, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
+import { and, asc, eq, inArray, not, or, sql } from "drizzle-orm";
+import { ad, adAccount, adAccountGoal, adChange, appSetting, AUTOPILOT_ACTIONS, type AutopilotAction, managerAutopilot, managerRecommendation } from "@/db/schema";
 import { accessFor, applyAutopilotChange, MAY_HAVE_LANDED } from "@/lib/ad-changes";
 import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
@@ -17,7 +17,7 @@ import type { Tx } from "@/lib/team";
 // account's autopilot for the rest of the day.
 
 /** Refusals by a cap: the row waits (open, with the code), autopilot goes on with the next one. */
-const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true, own_max_cpl: true, dismissed: true, last_ad: true, no_running_ad: true, ads_unread: true };
+const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true, own_max_cpl: true, dismissed: true, adset_waits: true, last_ad: true, no_running_ad: true, ads_unread: true };
 // `rate_limited`: every further call would only add to it; the next run tries again.
 const STOP_CODES: Record<string, true> = { rate_limited: true, autopilot_off: true, autopilot_daily_limit: true };
 
@@ -117,6 +117,17 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
         .where(and(eq(managerRecommendation.adAccountId, accountId), eq(managerRecommendation.kind, row.kind), eq(managerRecommendation.objectId, row.objectId), dismissedLately(clock())))
         .limit(1);
       if (dismissed) return "dismissed";
+      // What a member kept on, or is still to decide on, as a whole: autopilot takes none of it apart.
+      const adsetId = p.objectType === "ad" ? sql`(select ${ad.adsetId} from ${ad} where ${ad.id} = ${row.objectId})` : p.objectType === "adset" ? sql`${row.objectId}` : null;
+      const [whole] = adsetId
+        ? await tx
+            .select({ status: managerRecommendation.status })
+            .from(managerRecommendation)
+            .where(and(eq(managerRecommendation.adAccountId, accountId), eq(managerRecommendation.kind, "pause_adset"), eq(managerRecommendation.objectId, adsetId), or(dismissedLately(clock()), eq(managerRecommendation.status, "open"))))
+            .orderBy(asc(managerRecommendation.status))
+            .limit(1)
+        : [];
+      if (whole) return whole.status === "open" ? "adset_waits" : "dismissed";
       const unsure = await unsureOf(tx);
       if (unsure) return unsure;
       if (p.type === "pause") return null;

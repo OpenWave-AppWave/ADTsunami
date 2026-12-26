@@ -371,8 +371,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   whose ads can be shown: `adsProblem` (`running-ads.ts`) reads the ads' delivery live, first of all and right before the
   write, and nothing is changed when it cannot be read. A dismissal holds `DISMISSED_DAYS` for the same kind and object
   (`dismissedLately`, in the plan and under autopilot's lock). A daily budget never gets more room than a seventh of the
-  weekly cap (`weekRoom`). An ad is judged only by the days after it last became another ad (`renewals`: switched on, an
-  edit of more than its name, a new audience of its ad set) by the plan and the scores; the campaigns view and the
+  weekly cap (`weekRoom`). Autopilot leaves an ad set with an open or lately dismissed `pause_adset` alone, its ads and budget too. An ad is
+  judged only by the days after it last became another ad (`renewals`: an edit of more than its name, a new audience of
+  its ad set; for the plan also being switched on) by the plan and the scores; the campaigns view and the
   analysis say `changed` instead of Stop or Scale for an ad changed within their period (`renewedIn`). Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - Maximum CPL of a campaign (feature 025): `campaign_goal`, only through `saveCampaignGoal` (`src/lib/campaign-goal.ts`),
   which keeps its `cpl_above` alert rule in step. It replaces the account's target for the campaign and what is in it, in

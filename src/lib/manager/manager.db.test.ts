@@ -118,7 +118,7 @@ beforeEach(async () => {
     if (id === "campaigns") return live.campaigns ? json({ error: { code: 2, message: "x" } }, 500) : json({ data: Object.entries(live).filter(([key]) => key.startsWith("9")).map(([key, o]) => ({ id: key, name: key, effective_status: o.status, ...amounts(o) })) });
     const o = live[id];
     if (!o) return json({ error: { code: 100, message: "x" } }, 400);
-    return json({ id, name: id === CAMPAIGN ? "Kampania" : "Reklama", account_id: ACCOUNT, campaign_id: CAMPAIGN, status: o.status, effective_status: o.status, ...(id.startsWith("9") && amounts(o)), adsets: { data: (o.adsets ?? []).map((s) => ({ id: s.id, name: s.id, status: s.status, ...amounts(s) })) } });
+    return json({ id, name: id === CAMPAIGN ? "Kampania" : "Reklama", account_id: ACCOUNT, campaign_id: CAMPAIGN, status: o.status, effective_status: o.status, ...((id.startsWith("9") || o.daily !== undefined) && amounts(o)), adsets: { data: (o.adsets ?? []).map((s) => ({ id: s.id, name: s.id, status: s.status, ...amounts(s) })) } });
   });
 });
 
@@ -225,7 +225,7 @@ describe("runPlan", () => {
     expect(await byKind("pause_ad")).toMatchObject({ objectId: LOSER });
   });
 
-  it("a dismissed ad set gives its ads and its budget their own cards back, and autopilot may do those", async () => {
+  it("a dismissed ad set gives its ads and its budget their own cards back, for a member to decide", async () => {
     await db.insert(adset).values([SET, SET2].map((id) => ({ id, adAccountId: ACCOUNT, campaignId: CAMPAIGN, name: id, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
     await db.insert(ad).values({ id: `73${RUN}${n}`, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET2, name: "Inna", status: "active", creative, creativeFetchedAt: new Date() });
     await runPlan(ACCOUNT, { ai: false, memberId: null });
@@ -813,6 +813,67 @@ describe("autopilot", () => {
       live[OTHER].delivery = "DISAPPROVED";
       expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 1, stopped: null });
       expect(await codes()).toEqual([["cut_budget", "no_running_ad"]]);
+      expect(writes).toEqual([]);
+    });
+  });
+
+  describe("takes no ad set apart that a member kept or is still to decide on", () => {
+    const THIRD = () => `78${RUN}${n}`;
+    /** An ad set of three losing ads beside another one that does well; `own`: it holds its own budget. */
+    const losingSet = async (own = false) => {
+      await db.insert(adset).values([SET, SET2].map((id) => ({ id, adAccountId: ACCOUNT, campaignId: CAMPAIGN, name: id, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
+      await neighbour();
+      live[THIRD()] = { status: "ACTIVE" };
+      await db.insert(ad).values({ id: `73${RUN}${n}`, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET2, name: "Dobra", status: "active", creative, creativeFetchedAt: new Date() });
+      await db.update(adDay).set({ spend: "40" });
+      await db.insert(adDay).values([0, -1, -2].map((d) => ({ adId: THIRD(), day: addDays(accountToday, d), adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: SET, spend: "40", impressions: BigInt(1000), clicks: BigInt(20) })));
+      if (!own) return;
+      await db.update(campaign).set({ dailyBudget: null }).where(eq(campaign.id, CAMPAIGN));
+      live[CAMPAIGN] = { status: "ACTIVE", adsets: [{ id: SET, status: "ACTIVE", daily: 10000 }] };
+      live[SET] = { status: "ACTIVE", daily: 10000 };
+    };
+    const plan = () => runPlan(ACCOUNT, { ai: false, memberId: null });
+    const codes = async () => (await open()).filter((r) => r.errorCode).map((r) => [r.kind, r.objectId, r.errorCode]).sort();
+
+    it("dismissed: its ads' cards are a member's, for 7 days", async () => {
+      await losingSet();
+      await turnOn(["pause_ad"]);
+      await plan();
+      await dismissRecommendation(memberId, (await byKind("pause_adset"))?.id as string, "nowa oferta");
+      await plan();
+      expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 3, stopped: null });
+      expect(await codes()).toEqual([LOSER, OTHER, THIRD()].map((id) => ["pause_ad", id, "dismissed"]).sort());
+      expect(writes).toEqual([]);
+      // After that the plan proposes the ad set again, and it waits for a member as ever.
+      await db.update(managerRecommendation).set({ decidedAt: new Date(Date.now() - 7.1 * 86_400_000) }).where(eq(managerRecommendation.status, "dismissed"));
+      await plan();
+      expect(await byKind("pause_adset")).toMatchObject({ objectId: SET });
+      expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 0, stopped: null });
+    });
+
+    it("dismissed: its own budget as well", async () => {
+      await losingSet(true);
+      await turnOn(["cut_budget"]);
+      await plan();
+      await dismissRecommendation(memberId, (await byKind("pause_adset"))?.id as string, null);
+      await plan();
+      expect(await byKind("cut_budget")).toMatchObject({ objectId: SET, level: "adset" });
+      expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 1, stopped: null });
+      expect(await codes()).toEqual([["cut_budget", SET, "dismissed"]]);
+      expect(writes).toEqual([]);
+    });
+
+    it.each(["under the lock", "right before the write"])("waiting in the plan: an older card of one of its ads is left, too (%s)", async (when) => {
+      await turnOn(["pause_ad"]);
+      await plan();
+      expect(await byKind("pause_ad")).toBeDefined();
+      const card = () =>
+        db.insert(managerRecommendation).values({ adAccountId: ACCOUNT, planDate: today, kind: "pause_adset", level: "adset", objectId: SET, objectName: "x", snapshot: { currency: "PLN", target: 50, reasons: [], writable: true }, proposed: { type: "pause", objectType: "adset" }, priority: 1 });
+      let trees = 0;
+      if (when === "under the lock") await card();
+      else onRequest = async (method) => void (method === "TREE" && ++trees === 2 && (await card()));
+      expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 1, stopped: null });
+      expect(await codes()).toEqual([["pause_ad", LOSER, "adset_waits"]]);
       expect(writes).toEqual([]);
     });
   });

@@ -42,24 +42,25 @@ const ratio = (a: unknown, b: unknown) => (num(b) > 0 ? num(a) / num(b) : null);
 
 /**
  * When each ad of an account last became another ad through ADTsunami (`renewed_id`, `renewed_on` the day, `renewed_at`):
- * switched on, an edit of what people see (more than its name), or a new audience or placements of its ad set. What it
- * spent and brought until the end of that day was, at least in part, the ad before, and says nothing of this one.
+ * an edit of what people see (more than its name), or a new audience or placements of its ad set. What it spent and
+ * brought until the end of that day was, at least in part, the ad before, and says nothing of this one. `resumed`: being
+ * switched on counts as well, for the plan alone: what a member started again on purpose is not paused for its old spend.
  */
-export const renewals = (account: Account) => sql`(
+export const renewals = (account: Account, resumed = false) => sql`(
   select a.id renewed_id, max(c.at) renewed_at, (max(c.at) at time zone 'UTC' at time zone ${account.timeZone})::date renewed_on
   from (
     select object_id, max(coalesce(applied_at, requested_at)) at from ad_change
     where ad_account_id = ${account.id} and ${MAY_HAVE_LANDED}
       and case when field = 'edit' and object_type = 'ad' then after::jsonb - 'name' <> '{}'::jsonb
         when field = 'edit' and object_type = 'adset' then jsonb_exists(after::jsonb, 'targeting')
-        else object_type = 'ad' and field = 'status' and after = 'active' end
+        else ${resumed}::boolean and object_type = 'ad' and field = 'status' and after = 'active' end
     group by 1
   ) c join ad a on a.ad_account_id = ${account.id} and (a.id = c.object_id or a.adset_id = c.object_id)
   group by 1)`;
 
 /**
  * The ads that became another one within a period (`renewals`), and the day. `mixed`: only those with spend or leads of the
- * period from before that day, whose figures are of both and cannot be judged; one new or off until then has no others.
+ * period from before that day, whose figures are of both and cannot be judged; a new one has no others.
  */
 export async function renewedIn(account: Account, { since, until }: { since: string; until: string }, mixed = false): Promise<Map<string, string>> {
   const before = sql`and (exists (select 1 from ad_day d where d.ad_id = renewed_id and d.day >= ${since} and d.day < renewed_on and d.spend > 0)
