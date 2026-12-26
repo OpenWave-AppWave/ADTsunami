@@ -8,8 +8,7 @@ import { FAKE } from "./stack";
 
 // A member's own video (feature 022, FR-10) against the fake Runware, Meta and Zernio: uploaded in parts, checked by the
 // worker, chosen for a new ad and put into one that runs. Every write is a change the member confirmed; the film goes to
-// Meta in the parts Meta asks for, or through Zernio's own storage. Runs in the shared ads chain: it resets the fake and
-// the ads tables.
+// Meta in the parts Meta asks for, or through Zernio's own storage. It resets the fake and the ads tables.
 test.describe.configure({ mode: "serial" });
 
 const SHOTS = "e2e/results/screenshots";

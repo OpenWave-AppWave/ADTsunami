@@ -9,7 +9,7 @@ import { FAKE } from "./stack";
 // native) is tracked and synced: PLN 120.50 yesterday and PLN 109.50 today (e2e/fake-ads/server.mjs, AD_DAYS), PLN
 // 230.00 over 7 days. Four leads are stored here: ad 7101 two days and 90 minutes ago, ad 7102 ten minutes ago (all
 // three never contacted), ad 7103 twenty minutes ago (contacted, the member's follow-up an hour overdue). Cost per lead
-// over 7 days: PLN 50.00 of the campaign for leads (PLN 200.00; Brand awareness is for something else), 7103 PLN 34.50, 7101 PLN 55.00, 7102 PLN 55.50. Runs last in the shared ads chain.
+// over 7 days: PLN 50.00 of the campaign for leads (PLN 200.00; Brand awareness is for something else), 7103 PLN 34.50, 7101 PLN 55.00, 7102 PLN 55.50.
 test.describe.configure({ mode: "serial" });
 
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

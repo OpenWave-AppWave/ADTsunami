@@ -5,8 +5,10 @@ node_modules
 .next
 dist
 coverage
-# Not in the app: a changed spec needs no new image.
+# Not in the app: a changed test needs no new image. CI and the gate check their types.
 e2e
+**/*.test.ts
+**/*.test.tsx
 *.md
 .github
 playwright-report

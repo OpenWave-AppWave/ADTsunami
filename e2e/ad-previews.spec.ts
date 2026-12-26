@@ -8,7 +8,7 @@ import { FAKE } from "./stack";
 // Ad previews (feature 008) against the fake Meta and Zernio (e2e/fake-ads/server.mjs, CREATIVES): Sklep Online
 // (act_1001, native) has the carousel 7101, the video 7102, the image 7103 and the video 7104; Zernio Shop (act_2001,
 // through Zernio) the carousel 7001, the image 7004 and the video 7005. Images come from the fake's test host, videos
-// with Range. It resets the ads tables, so it runs in the chain after stats.spec.ts.
+// with Range. It resets the ads tables.
 test.describe.configure({ mode: "serial" });
 
 const APP_ID = "1234567890";

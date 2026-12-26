@@ -7,7 +7,7 @@ import { FAKE } from "./stack";
 
 // Details and texts written live and in the background (feature 029), against the fake Runware: it streams COPY_PACKAGE
 // and OFFER_DETAILS (e2e/fake-ads/server.mjs) at the pace set with POST /fake/ai, or ends badly once. Two members watch
-// the same ad. Runs after the publish spec, whose Runware key it uses, and takes its own ads away again.
+// the same ad. It takes its own ads away again.
 test.describe.configure({ mode: "serial" });
 
 const t = en.newAd;

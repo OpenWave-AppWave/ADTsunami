@@ -7,7 +7,7 @@ import { FAKE } from "./stack";
 
 // Speed to lead (feature 009) against the fake Zernio and Slack (compose.dev.yaml, service fake-ads; SLACK_TEST_URL
 // sends hooks.slack.com messages there): rotation and Slack settings, a webhook lead assigned and alerted by email and
-// Slack, a follow-up reminder, quick views. Runs in the shared ads chain: it resets the fake and the lead tables.
+// Slack, a follow-up reminder, quick views. It resets the fake and the lead tables.
 test.describe.configure({ mode: "serial" });
 
 const GOOD_KEY = "zernio-good-key-0001";

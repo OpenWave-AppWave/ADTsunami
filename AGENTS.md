@@ -23,6 +23,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 | Unit tests | `pnpm test` |
 | Data-layer tests | `pnpm test:db` (needs the compose db) |
 | Smoke / e2e | `pnpm test:smoke`, `pnpm test:e2e` (need the local stack; `BASE_URL` for another target) |
+| Everything before a release | `scripts/gate.sh` (the current commit on stacks of its own; `--part 2` for one part of the e2e specs) |
 | New migration | edit `src/db/schema.ts`, then `pnpm db:generate`; custom SQL: `pnpm db:generate --custom --name <name>` |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
 | One sync round now (and the ad scores and older-data reads it makes due) | `docker compose exec web node cli.mjs ads-sync` |
@@ -460,9 +461,18 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   check, `adWrites` in `e2e/fixtures.ts`), `POST /fake/ai` sets how fast the AI's streamed answers come and how the next one fails, `POST /fake/zernio/emit` sends a signed
   Zernio webhook event, `GET /fake/slack` lists the Slack messages received.
   `/fake/ocean/*` plays another Ocean app (`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`; refused on a public https address).
-  Specs that reset the fake or the ads tables are chained in `SHARED_ADS_STATE` (`e2e/playwright.config.ts`) and run
-  one after another. `pnpm test:db` makes a database for each run (`src/test/own-database.ts`), so the
-  running stack and e2e do not get in its way.
+  Specs that reset the fake or the ads tables are listed in `PARTS` (`e2e/playwright.config.ts`): a part's files run one
+  after another, and on one stack the parts too. A new spec file goes into one part (the shortest) or into `BESIDE`, and
+  makes every record and setting it needs itself: it must pass alone on an empty database (`e2e-parts.test.ts` checks the lists).
+- Every address of a stack comes from `e2e/stack.ts`, never written in a spec: stacks stand side by side under their own
+  `COMPOSE_PROJECT_NAME`, `WEB_PORT` (with its `BETTER_AUTH_URL`), `DB_PORT`, `IMAPS_PORT` and `FAKE_ADS_PORT`.
+- `pnpm test:db` runs files side by side, each on a database of its own, copied from one migrated for the run
+  (`src/test/own-database.ts`, `file-database.ts`), so neither the running stack nor another file gets in its way. What
+  Postgres shows of the whole server (`pg_locks`, `pg_stat_activity`) is asked for `current_database()` only.
+- `scripts/gate.sh` checks the current commit: types, lint, unit and database tests, one image, and every part of the e2e
+  specs on a stack of its own, side by side. The first failure ends it red; `scripts/gate-check.mjs` compares what ran with
+  what is listed, so a test skipped, missing or tried again is red too. It holds `/run/lock/ocean-e2e.lock` and removes its
+  stacks (`adtgate-*`) however it ends.
 - Mail e2e runs against GreenMail from `compose.dev.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,
   SMTPS 3465; IMAPS on host port 3994, account = recipient address, password = address).
   `INSECURE_MAIL_TEST_HOSTS=greenmail` lets only that host skip address, port and certificate checks.

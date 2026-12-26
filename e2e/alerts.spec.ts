@@ -10,7 +10,7 @@ import { FAKE } from "./stack";
 // its last day (e2e/fake-ads/server.mjs, AD_DAYS), PLN 230.00 in total. Two leads of ad 7101 are stored here, one each
 // day: cost per lead over the last 3 days PLN 100.00 (Brand awareness spent PLN 30.00 of it, not for leads), in the
 // digest of yesterday PLN 120.50. A "cost per lead above PLN 50" rule opens an alert, emailed by the worker; the daily
-// digest is sent through the CLI helper. Runs in the shared ads chain.
+// digest is sent through the CLI helper.
 test.describe.configure({ mode: "serial" });
 
 const APP_ID = "1234567890";

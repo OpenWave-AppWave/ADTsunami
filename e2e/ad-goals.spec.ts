@@ -7,8 +7,8 @@ import { FAKE } from "./stack";
 
 // New ads for visits, sales and messages (feature 022, slice E) against the fake Runware, Meta and Zernio
 // (e2e/fake-ads/server.mjs): one description becomes an ad for each goal, natively and through Zernio. Exactly the
-// paused creates of that goal reach the fake, each one a change the member confirmed. Runs after the publish spec, in
-// the shared ads chain: it resets the fake and the ads tables, and leaves no campaign for another goal behind.
+// paused creates of that goal reach the fake, each one a change the member confirmed. It resets the
+// fake and the ads tables, and leaves no campaign for another goal behind.
 test.describe.configure({ mode: "serial" });
 
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

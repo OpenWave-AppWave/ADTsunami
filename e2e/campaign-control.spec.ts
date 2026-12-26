@@ -8,7 +8,7 @@ import { FAKE } from "./stack";
 
 // Campaign control (feature 014) against the fake Meta and Zernio (e2e/fake-ads/server.mjs): a read-only token shows
 // the notice; natively and through Zernio a confirmed change sends exactly one write with exactly its body, and the
-// history lists it. Runs last in the shared ads chain (it resets the fake and the ads tables).
+// history lists it. It resets the fake and the ads tables.
 test.describe.configure({ mode: "serial" });
 
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

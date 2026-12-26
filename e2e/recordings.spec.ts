@@ -8,7 +8,7 @@ import { FAKE } from "./stack";
 
 // Call recordings (feature 018) against the fake OpenRouter (compose.dev.yaml: OPENROUTER_API_URL on fake-ads): the key in
 // Integrations, a 2-second audio file uploaded to a lead, transcribed by the worker with two speakers and summarised,
-// played back with byte ranges, deleted with its files. Runs after leads.spec.ts (it wipes the leads table first).
+// played back with byte ranges, deleted with its files.
 test.describe.configure({ mode: "serial" });
 
 const GOOD_KEY = "sk-or-v1-fake-good-key-0001";

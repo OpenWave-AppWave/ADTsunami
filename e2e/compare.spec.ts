@@ -16,8 +16,7 @@ import { FAKE } from "./stack";
 //   ad set 8101 Polska 25-45 (PLN)                  PLN 165.50, 12,500 impressions, 335 clicks
 //   ad set 8001 Polska 25-45 (Zernio Shop, EUR)     €200.00, 15,000 impressions, 400 clicks
 //
-// Leads are stored directly (created now, the last synced day). Runs last in the shared ads chain and sets up all it
-// needs, so it also runs alone (`--no-deps`).
+// Leads are stored directly (created now, the last synced day).
 test.describe.configure({ mode: "serial" });
 
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

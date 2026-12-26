@@ -8,8 +8,8 @@ import { FAKE } from "./stack";
 
 // A new ad from its offer to Meta (features 015 and 024) against the fake Runware, Meta and Zernio
 // (e2e/fake-ads/server.mjs): the texts and the picture made in the app are published, natively and through Zernio; exactly the expected paused
-// creates reach the fake, each one an `ad_change` row; activation goes through the 014 confirmation. Runs last in the
-// shared ads chain (it resets the fake and the ads tables, and needs the Runware key the generator spec leaves).
+// creates reach the fake, each one an `ad_change` row; activation goes through the 014 confirmation. It resets
+// the fake and the ads tables.
 test.describe.configure({ mode: "serial" });
 
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

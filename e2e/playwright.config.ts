@@ -24,6 +24,7 @@ export const BESIDE = [
 // first part, whose neighbours above send mail.
 export const PARTS = [
   [
+    // Connections and leads: Zernio's webhooks, the lead pages, recordings, the other Ocean apps, figures, alerts.
     "meta-connection.spec.ts",
     "zernio-webhooks.spec.ts",
     "leads.spec.ts",
@@ -37,6 +38,7 @@ export const PARTS = [
     "dashboard.spec.ts",
   ],
   [
+    // Campaigns and new ads: changes, editing, forms, the generator, publishing, texts written live.
     "winners.spec.ts",
     "campaign-control.spec.ts",
     "campaigns.spec.ts",
@@ -48,6 +50,7 @@ export const PARTS = [
     "ad-goals.spec.ts",
   ],
   [
+    // Films, comparisons, analysis, reports, the AI manager; the mail server, and every page at six widths.
     "own-videos.spec.ts",
     "compare.spec.ts",
     "meetings.spec.ts",

@@ -14,8 +14,7 @@ import { FAKE } from "./stack";
 //   Ewa Minione     a meeting 3 days ago, then qualified (stored)
 //   Jan Bez         no meeting
 //
-// so 3 of 4 leads had a meeting (75 %), PLN 200.00 / 3 = PLN 66.67 per meeting (9002 is not for leads), and 2 of 3 came. Runs after the
-// comparison spec in the shared ads chain and sets up all it needs, so it also runs alone (`--no-deps`).
+// so 3 of 4 leads had a meeting (75 %), PLN 200.00 / 3 = PLN 66.67 per meeting (9002 is not for leads), and 2 of 3 came.
 test.describe.configure({ mode: "serial" });
 
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

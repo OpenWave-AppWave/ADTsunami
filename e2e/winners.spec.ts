@@ -9,7 +9,7 @@ import { FAKE } from "./stack";
 // WINNER_DAYS): Sklep Online (act_1001) over 14 days, 7101 PLN 210 with CTR falling in the last 3 days and frequency
 // 3.5, 7102 PLN 280, 7103 PLN 140, 7104 PLN 10 today. With the leads stored here (7101: 10, 7102: 4, 7103: 7 with 2
 // qualified) the account's CPL is 630 / 21 = PLN 30.00 (7104 is not for leads): 7103 (PLN 20) is a winner, 7101 (PLN 21) a tired winner,
-// 7102 (PLN 70) a loser, 7104 is not judged. Runs last in the shared ads chain.
+// 7102 (PLN 70) a loser, 7104 is not judged.
 test.describe.configure({ mode: "serial" });
 
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
