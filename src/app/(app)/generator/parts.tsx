@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useTransition } from "react";
@@ -9,18 +9,28 @@ import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
+import type { RunView } from "@/lib/ad-generator/writing";
+import type { SaveState } from "./live";
 
 export type Note = CopyPackage["ads"][number]["compliance"][number];
 export type AiBlock = { text: string; href: string } | null;
 
 // The first page of a visit keeps the browser's own focus; every step opened after it starts at its question.
 let visited = false;
+let staying = false;
+
+/** The page that opens next is the same step under its own address: the focus stays with what the member did last. */
+export const stayHere = () => void (staying = true);
+/** Whether this page is opening that way. */
+export const isStaying = () => staying;
+/** It has opened; every effect of its first render still knows. */
+export const stayed = () => void setTimeout(() => (staying = false));
 
 /** The step's question; it takes the focus when the member comes from another step. */
 export function StepTitle({ children }: { children: ReactNode }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (visited) title.current?.focus();
+    if (visited && !staying) title.current?.focus();
     visited = true;
   }, []);
   return (
@@ -54,10 +64,60 @@ export function StepBar({ back, children }: { back?: string; children: ReactNode
   );
 }
 
-/** Settings most people leave alone, behind their name. */
-export function Fold({ title, hint, open, children }: { title: string; hint?: ReactNode; open?: boolean; children: ReactNode }) {
+/** Instead of the progress when the server does not answer: nobody knows whether the AI still writes. */
+export function Unknown() {
   return (
-    <details open={open} className="group/fold min-w-0 border-t border-border last:border-b">
+    <p role="status" className="max-w-prose text-sm text-warning">
+      {useTranslations("newAd.ai")("unknown")}
+    </p>
+  );
+}
+
+/** Whether what was typed is kept. Not announced: it changes with every pause. */
+export function SaveNote({ state, className }: { state: SaveState; className?: string }) {
+  const t = useTranslations("newAd.saving");
+  if (!state) return null;
+  if (state === "failed") {
+    return (
+      <span role="alert" className={cn("text-xs text-destructive", className)}>
+        {t("failed")}
+      </span>
+    );
+  }
+  // The question itself stands under the fields, maybe out of sight.
+  return <span className={cn("text-xs", state === "conflict" ? "text-warning" : "text-muted-foreground", className)}>{t(state)}</span>;
+}
+
+/** Somebody saved other words meanwhile: the member decides whose stay. */
+export function Elsewhere({ children, onTheirs, onMine }: { children: ReactNode; onTheirs: () => void; onMine: () => void }) {
+  const t = useTranslations("newAd.saving");
+  return (
+    <div role="alert" className="grid max-w-prose justify-items-start gap-2 text-sm">
+      <p className="text-warning">{children}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={onTheirs}>
+          {t("theirs")}
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={onMine}>
+          {t("mine")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** What a run that did not end well has cost, in the words of the month's budget. */
+export function RunCost({ run }: { run: RunView }) {
+  const t = useTranslations("newAd.saving");
+  const format = useFormatter();
+  if (!run.settled) return <>{t("counting")}</>;
+  return <>{run.costUsd > 0 ? t("charged", { cost: format.number(run.costUsd, { style: "currency", currency: "USD", maximumFractionDigits: 3 }) }) : t("free")}</>;
+}
+
+/** Settings most people leave alone, behind their name. */
+export function Fold({ title, hint, open, onToggle, children }: { title: string; hint?: ReactNode; open?: boolean; onToggle?: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <details open={open} onToggle={onToggle && ((e) => onToggle(e.currentTarget.open))} className="group/fold min-w-0 border-t border-border last:border-b">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 py-2 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/fold:rotate-90" />
         <span>{title}</span>

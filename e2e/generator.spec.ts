@@ -5,7 +5,7 @@ import { compose, sql } from "./mail";
 
 // A new ad (feature 024) up to its picture, against the fake Runware (compose.dev.yaml, service fake-ads: POST /runware).
 // The texts are the same Polish package every time (e2e/fake-ads/server.mjs, COPY_PACKAGE): 8 hooks, 3 ads, a form with 2
-// questions, and OFFER_DETAILS for the details; every image is processing on the first getResponse and an 8×8 JPEG
+// questions; how they are written live is `live-writing.spec.ts`; every image is processing on the first getResponse and an 8×8 JPEG
 // after. The Runware setting is global, so the tests run in order, in the shared ads chain before the publish spec that
 // uses the same key.
 test.describe.configure({ mode: "serial" });
@@ -57,7 +57,7 @@ test("Runware key: a wrong key is refused, the good one is saved with a budget a
   expect(await page.content()).not.toContain(GOOD_KEY);
 });
 
-test("one description is enough: three texts to choose from, and the details filled in", async () => {
+test("one description is enough: three texts to choose from, and nobody fills the details in unasked", async () => {
   test.setTimeout(90_000);
   await page.goto("/generator");
   await page.getByRole("main").getByRole("link", { name: t.title, exact: true }).click();
@@ -67,7 +67,7 @@ test("one description is enough: three texts to choose from, and the details fil
   adId = new URL(page.url()).pathname.split("/").at(-1) as string;
 
   await expect(version(1)).toBeChecked({ timeout: 60_000 });
-  for (const n of [2, 3]) await expect(version(n)).toBeVisible();
+  for (const n of [2, 3]) await expect(version(n)).toBeEnabled({ timeout: 30_000 });
   await expect(page.getByRole("radio")).toHaveCount(3);
   // The rest of the package waits behind one fold.
   const opening = page.getByText("Pani Ewa przestała kosić trawę w maju.");
@@ -75,7 +75,7 @@ test("one description is enough: three texts to choose from, and the details fil
   await page.getByText(t.more.title, { exact: true }).click();
   await expect(opening).toBeVisible();
   await expect(page.getByText("Jak duży jest twój ogród?")).toBeVisible();
-  expect(value(`select brief->>'offerName' || ' ' || name from ad_brief where id = '${adId}';`)).toBe("Ogród bez pracy Ogród bez pracy");
+  expect(value(`select brief->>'offerName' = '' from ad_brief where id = '${adId}';`)).toBe("t");
 });
 
 test("a text is corrected in place; the step list leads back to it", async () => {

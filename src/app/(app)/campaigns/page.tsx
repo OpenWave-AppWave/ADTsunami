@@ -244,7 +244,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
 
       <section aria-label={t(`levels.${f.level}`)} className="grid min-w-0 gap-3 transition-opacity group-has-[[data-pending]]/live:opacity-60">
         {steps.length > 1 && (
-          <nav aria-label={t("scope.label")}>
+          <nav aria-label={t("scope.label")} className="min-w-0">
             <ol className="flex flex-wrap items-center gap-x-2 text-sm">
               {steps.map((step, i) => (
                 <li key={step.href} className="flex max-w-full min-w-0 items-center gap-2">

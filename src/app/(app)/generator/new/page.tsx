@@ -77,8 +77,8 @@ export default async function NewAdPage({ searchParams }: Props) {
           referenceAdId: winner?.id ?? null,
           referenceCopy: "",
           join: into?.join ?? null,
-          ...(from?.hint && { hint: from.hint }),
         }}
+        hint={from?.hint}
       />
     </Frame>
   );

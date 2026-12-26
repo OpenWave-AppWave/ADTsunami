@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { GOALS } from "@/lib/ad-goals";
+import { type Goal, GOALS } from "@/lib/ad-goals";
 import { type AdCta, type Chat, joinedAdsetId, type Place, placeInput, type Progress, type PublishPlan } from "@/lib/ad-publish-plan";
 import { majorToMetaAmount } from "@/lib/meta-currency";
+import { LAST_TEXT } from "./constants";
 import { cut, LIMITS } from "./enforce";
 import { type Brief, type CopyPackage, type Cta, CTAS } from "./schema";
 
@@ -17,6 +18,14 @@ export const joinShape = z.object({ campaignId: GRAPH_ID, adsetId: GRAPH_ID.null
 /** An existing campaign an ad goes into, and one of its ad sets unless it gets a new one. */
 export type Join = z.infer<typeof joinShape>;
 
+export const pickShape = z.object({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(LAST_TEXT) });
+/** One text of a version: the one an ad goes on with. */
+export type Picked = z.infer<typeof pickShape>;
+const startShape = z.object({ dailyBudget: z.string(), countries: z.array(z.string()), ageMin: z.number(), ageMax: z.number() });
+
+/** The texts of one ad as they are being typed: maybe still too short to go on with. */
+export const typedText = z.strictObject({ primaryText: z.string().max(3000), headline: z.string().max(LIMITS.headline), description: z.string().max(LIMITS.description), cta: z.enum(CTAS) });
+
 /** What a member chose on the way. A part that no longer fits its shape is as good as not chosen. */
 export const flowSchema = z.object({
   /** What the ad is for; every ad from before the choice is for leads. */
@@ -24,9 +33,23 @@ export const flowSchema = z.object({
   accountId: kept(GRAPH_ID),
   /** What the next texts should be like (from an offer's audit, then the member's own words). */
   hint: kept(z.string().max(500)),
-  /** The details the AI wrote from the offer: replaced when the offer changes, unless a member changed them. */
+  /** The details as the AI wrote them; one that reads otherwise now is a member's, and the AI leaves it alone. */
   filled: kept(z.record(z.string(), z.string())),
-  pick: kept(z.object({ versionId: z.uuid(), adIndex: z.number().int().min(0).max(4) })),
+  /** The offer they were written from; null: the one there is. */
+  filledFor: kept(z.string().max(2000)),
+  /** What the newest texts were written from (`sourceOf`); null: nobody changed it since. */
+  textsFor: kept(z.string().max(64)),
+  /** Stands for the uploaded picture in `sourceOf`. */
+  upload: kept(z.uuid()),
+  /** Words typed into the texts of a run (`ad_writing`) before there is a version to correct, by number, and the text picked there; null: the member's own. */
+  draft: kept(z.object({ run: z.uuid(), adIndex: z.number().int().min(0).max(LAST_TEXT).nullable(), texts: z.record(z.string(), typedText) })),
+  /** A text the member wrote alone. It stays a choice beside whatever the AI writes; once it is picked it lives in the version (`ownAt`). */
+  own: kept(typedText),
+  pick: kept(pickShape),
+  /** What was picked when these texts were asked for: another pick since then stays when they are whole. */
+  asked: kept(z.object({ run: z.uuid(), pick: pickShape.nullable() })),
+  /** The text picked before this one, with its picture: looking at another text does not cost the picture. */
+  before: kept(z.object({ pick: pickShape, imageId: z.uuid().nullable(), videoId: z.uuid().nullable() })),
   /** The picture; with a video its cover. */
   imageId: kept(z.uuid()),
   videoId: kept(z.uuid()),
@@ -34,7 +57,9 @@ export const flowSchema = z.object({
   join: kept(joinShape),
   place: kept(placeInput),
   /** A budget and an audience to start from (a draft of the former campaign builder). */
-  start: kept(z.object({ dailyBudget: z.string(), countries: z.array(z.string()), ageMin: z.number(), ageMax: z.number() })),
+  start: kept(startShape),
+  /** The last goal and account that had a place, with it: trying another goal does not cost the place. */
+  former: kept(z.object({ goal: z.enum(GOALS), accountId: GRAPH_ID.nullable(), join: joinShape.nullable(), place: placeInput.nullable(), start: startShape.nullable() })),
 });
 export type Flow = z.infer<typeof flowSchema>;
 export const NO_FLOW: Flow = flowSchema.parse({});
@@ -87,6 +112,79 @@ export function openStep(asked: unknown, reached: Step): Step {
 
 /** The details the AI fills in from the offer. */
 export const DETAILS = ["offerName", "avatar", "dreamOutcome", "proof", "timeToResult", "effortRemoved", "guarantee", "scarcityUrgency", "bonuses", "leadMagnet", "ctaGoal", "industryNotes"] as const satisfies (keyof Brief)[];
+export type Detail = (typeof DETAILS)[number];
+
+/** Whether a detail still reads as the AI wrote it. */
+export const isAiDetail = (value: string, key: Detail, filled: Flow["filled"]) => Boolean(value) && filled?.[key] === value;
+
+/** The brief as texts are written from it: without what the AI wrote for another offer. */
+export function briefOf(brief: Brief, { filled, filledFor }: Pick<Flow, "filled" | "filledFor">): Brief {
+  if (!filled || filledFor === null || filledFor === brief.offer) return brief;
+  return { ...brief, ...Object.fromEntries(DETAILS.filter((key) => isAiDetail(brief[key], key, filled)).map((key) => [key, ""])) };
+}
+
+/** The first step as it is typed and kept. */
+export type Offer = { name: string; goal: Goal; brief: Brief; accountId: string | null; referenceAdId: string | null; referenceCopy: string; join: Join | null };
+type FlatOffer = Omit<Offer, "brief"> & Brief;
+export type OfferKey = keyof FlatOffer;
+const flat = ({ brief, ...rest }: Offer): FlatOffer => ({ ...rest, ...brief });
+const nested = ({ name, goal, accountId, referenceAdId, referenceCopy, join, ...brief }: FlatOffer): Offer => ({ name, goal, brief, accountId, referenceAdId, referenceCopy, join });
+/** Spaces at the ends are not kept, so they make no difference. */
+const same = (a: unknown, b: unknown) => (typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : JSON.stringify(a) === JSON.stringify(b));
+
+/**
+ * What a member changed since `base` on top of what is kept now. A field somebody else changed meanwhile to other words
+ * is a conflict and stays as it is; what the AI wrote gives way to a member's words. `sent`: what the same page sent
+ * just before and had no answer for, because that was lost or the page is being closed.
+ */
+export function mergeOffer(base: Offer, mine: Offer, now: Offer, filled: Flow["filled"], sent?: Offer): { offer: Offer; conflicts: OfferKey[] } {
+  const [b, m, n] = [flat(base), flat(mine), flat(now)];
+  const s = sent && flat(sent);
+  const conflicts: OfferKey[] = [];
+  const changed: Partial<Record<OfferKey, unknown>> = {};
+  for (const key of Object.keys(m) as OfferKey[]) {
+    if ((same(m[key], b[key]) && !(s && !same(s[key], b[key]))) || same(m[key], n[key])) continue;
+    if (same(n[key], b[key]) || (s && same(n[key], s[key])) || (n[key] && filled?.[key] === n[key])) changed[key] = m[key];
+    else conflicts.push(key);
+  }
+  return { offer: nested({ ...n, ...changed } as FlatOffer), conflicts };
+}
+
+/**
+ * The step on screen after the server said what is kept (`now`): fields the member did not touch since `base` follow it,
+ * except the one they are in (`held`); a touched one keeps the member's words until they are saved. `sent`: what this
+ * page has just saved; words typed since then are typed on top of it.
+ */
+export function adoptOffer(typed: Offer, base: Offer, now: Offer, held: OfferKey | null, sent?: Offer): { typed: Offer; base: Offer } {
+  const [t, b, n] = [flat(typed), flat(base), flat(now)];
+  const s = sent && flat(sent);
+  const [typedNow, baseNow]: Record<string, unknown>[] = [{ ...t }, { ...b }];
+  for (const key of Object.keys(n) as OfferKey[]) {
+    if (same(t[key], n[key]) || (s && same(s[key], n[key]))) baseNow[key] = n[key];
+    else if (same(t[key], b[key]) && key !== held) typedNow[key] = baseNow[key] = n[key];
+  }
+  return { typed: nested(typedNow as FlatOffer), base: nested(baseNow as FlatOffer) };
+}
+
+/**
+ * What the step saves by itself. It may open (`start`) with another account or campaign than the kept ones (`first`),
+ * because those take no ads just now: that is not the member's choice, so until they make one the kept ones stay.
+ */
+export function offerToKeep(typed: Offer, start: Offer, first: Offer, base: Offer): Offer {
+  const untouched = (key: "accountId" | "join") => same(typed[key], start[key]) && same(base[key], first[key]);
+  return { ...typed, ...(untouched("accountId") && { accountId: base.accountId }), ...(untouched("join") && { join: base.join }) };
+}
+
+export const sameOffer = (a: Offer, b: Offer): boolean => {
+  const [x, y] = [flat(a), flat(b)];
+  return (Object.keys(x) as OfferKey[]).every((key) => same(x[key], y[key]));
+};
+
+/** `now` for the fields in conflict: the member takes the other words (`typed`), or keeps theirs over them (`base`). */
+export const settleOffer = (offer: Offer, now: Offer, keys: OfferKey[]): Offer => {
+  const [o, n] = [flat(offer), flat(now)];
+  return nested({ ...o, ...Object.fromEntries(keys.map((key) => [key, n[key]])) } as FlatOffer);
+};
 
 /** The name an ad gets by itself: its offer's name, else the first words of the offer. */
 export function autoName({ offer, offerName }: Pick<Brief, "offer" | "offerName">): string {
@@ -101,6 +199,17 @@ export const adText = z.strictObject({
   cta: z.enum(CTAS),
 });
 export type AdText = z.infer<typeof adText>;
+
+/** An ad's text with the words typed over it, each part by itself: one that cannot stand (an empty headline) stays as it was. */
+export function withWords({ primaryText, headline, description, cta }: AdText, typed: AdText | undefined): AdText {
+  const { shape } = adText;
+  return {
+    primaryText: shape.primaryText.catch(primaryText).parse(typed?.primaryText),
+    headline: shape.headline.catch(headline).parse(typed?.headline),
+    description: shape.description.catch(description).parse(typed?.description),
+    cta: shape.cta.catch(cta).parse(typed?.cta),
+  };
+}
 
 /** The button of a generated ad as Meta names it; a chat's button is named by its app (`CHAT_APPS`). */
 export const CTA_CODES: Record<Exclude<Cta, "send_message">, AdCta> = {

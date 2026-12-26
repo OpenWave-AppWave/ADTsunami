@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { refused } from "@/lib/openrouter";
 import { readCapped } from "@/lib/read-capped";
+import { readEvents } from "@/lib/sse";
 
 /**
  * The only way ADTsunami talks to Runware (feature 006): fixed host, an allow-list of task types, the key in the
@@ -22,27 +23,51 @@ export function runwareUrl(env: Record<string, string | undefined> = process.env
 }
 
 /** `free`: Runware itself said that the task did not run. Without it nobody knows, and its cost is counted. */
-export type RunwareError = { code: string; retryable: boolean; retryAfterMs?: number; free?: true };
+export type RunwareError = { code: string; retryable: boolean; retryAfterMs?: number; free?: true; /** What it reported to have charged all the same. */ cost?: number };
 export type RunwareOutcome<T> = { ok: true; value: T } | { ok: false; error: RunwareError };
 
 const errorItem = z.object({ code: z.string().max(100).optional(), retryable: z.boolean().optional(), retryAfter: z.number().optional(), taskUUID: z.string().optional() });
 const envelope = z.object({ data: z.array(z.record(z.string(), z.unknown())).optional(), errors: z.array(errorItem).optional() });
 
-/** Sends tasks of allowed types; returns `data` items or the first error, mapped to codes the app shows. */
-export async function runTasks(key: string, tasks: { taskType: TaskType; [k: string]: unknown }[], timeoutMs = 60_000): Promise<RunwareOutcome<Record<string, unknown>[]>> {
+type Task = { taskType: TaskType; [k: string]: unknown };
+
+/** The only request to Runware: tasks of allowed types. */
+async function post(key: string, tasks: Task[], timeoutMs: number, signal?: AbortSignal): Promise<RunwareOutcome<Response>> {
   for (const task of tasks) if (!TASKS.includes(task.taskType)) throw new Error(`Runware task ${task.taskType} is not allowed`);
-  let response: Response;
+  // Given up before anything was sent: nothing ran.
+  if (signal?.aborted) return { ok: false, error: { code: "runware_unavailable", retryable: false, free: true } };
+  const timeout = AbortSignal.timeout(timeoutMs);
   try {
-    response = await fetch(runwareUrl(), {
+    const response = await fetch(runwareUrl(), {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(tasks),
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
+    return { ok: true, value: response };
   } catch (error) {
     return { ok: false, error: { code: error instanceof DOMException && error.name === "TimeoutError" ? "runware_timeout" : "runware_unavailable", retryable: true } };
   }
+}
+
+/** An error of Runware's as a code the app shows. */
+function refusalOf(status: number, first: z.infer<typeof errorItem> | undefined, tasks: Task[]): { ok: false; error: RunwareError } {
+  const code =
+    status === 401 || status === 403 ? "runware_key_refused"
+    : status === 402 ? "runware_balance"
+    : status === 429 ? "rate_limited"
+    : first?.code === "rejectedContent" || first?.code === "invalidProviderContent" ? "runware_content_refused"
+    : status >= 500 ? "runware_unavailable"
+    : `runware_${first?.code ?? `http_${status}`}`.slice(0, 100);
+  const retryable = first?.retryable ?? (status === 429 || status >= 500);
+  // Refused before it ran, or the task's own error. A refused read of a task (`getResponse`) says nothing about the task.
+  const free = (first !== undefined && status <= 400) || (refused(status) && !tasks.some((t) => t.taskType === "getResponse"));
+  return { ok: false, error: { code, retryable, ...(free && { free }), ...(first?.retryAfter !== undefined && { retryAfterMs: first.retryAfter * 1000 }) } };
+}
+
+/** The `data` items of an answer, or its first error. */
+async function itemsOf(response: Response, tasks: Task[]): Promise<RunwareOutcome<Record<string, unknown>[]>> {
   const read = await readCapped(response, MAX_BODY);
   const text = read ? read.toString("utf8") : "";
   if (read === false) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
@@ -54,22 +79,15 @@ export async function runTasks(key: string, tasks: { taskType: TaskType; [k: str
     parsed = null;
   }
   const first = parsed?.errors?.[0];
-  if (first || !response.ok) {
-    const status = response.status;
-    const code =
-      status === 401 || status === 403 ? "runware_key_refused"
-      : status === 402 ? "runware_balance"
-      : status === 429 ? "rate_limited"
-      : first?.code === "rejectedContent" || first?.code === "invalidProviderContent" ? "runware_content_refused"
-      : status >= 500 ? "runware_unavailable"
-      : `runware_${first?.code ?? `http_${status}`}`.slice(0, 100);
-    const retryable = first?.retryable ?? (status === 429 || status >= 500);
-    // Refused before it ran, or the task's own error. A refused read of a task (`getResponse`) says nothing about the task.
-    const free = (first !== undefined && status <= 400) || (refused(status) && !tasks.some((t) => t.taskType === "getResponse"));
-    return { ok: false, error: { code, retryable, ...(free && { free }), ...(first?.retryAfter !== undefined && { retryAfterMs: first.retryAfter * 1000 }) } };
-  }
+  if (first || !response.ok) return refusalOf(response.status, first, tasks);
   if (!parsed?.data) return { ok: false, error: { code: "runware_invalid_response", retryable: false } };
   return { ok: true, value: parsed.data };
+}
+
+/** Sends tasks of allowed types; returns `data` items or the first error, mapped to codes the app shows. */
+export async function runTasks(key: string, tasks: Task[], timeoutMs = 60_000): Promise<RunwareOutcome<Record<string, unknown>[]>> {
+  const answer = await post(key, tasks, timeoutMs);
+  return answer.ok ? itemsOf(answer.value, tasks) : answer;
 }
 
 /** Checks a key without generating anything. */
@@ -84,43 +102,75 @@ const textItem = z.object({ taskUUID: z.string().optional(), status: z.string().
 const TEXT_WAIT_MS = 6 * 60_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-type TextOptions = { waitMs?: number; pollMs?: number };
+/** `onText`: called with everything written so far, each time more of it arrives. */
+type TextOptions = { waitMs?: number; pollMs?: number; onText?: (text: string) => void; signal?: AbortSignal };
+type TextOutcome = RunwareOutcome<{ text: string; cost: number | null }>;
 
-/** One LLM completion; `images` (data URIs) let the model look at a reference ad. Queued (async) and polled. */
+const MAX_TEXT = 200_000;
+// `cost` comes with the last event of a stream only (`includeCost`).
+const textEvent = z.object({ delta: z.object({ text: z.string().optional() }).optional(), cost: textItem.shape.cost, errors: z.array(errorItem).optional() });
+
+/** Reads a completion that arrives in pieces. One that broke off with some text written is not free; what it cost is known only when Runware said so. */
+async function streamedText(response: Response, task: Task, onText: (text: string) => void): Promise<TextOutcome> {
+  let text = "";
+  let cost: number | null = null;
+  let failed: z.infer<typeof errorItem> | undefined;
+  const end = await readEvents(response.body, (event) => {
+    const { delta, errors, cost: charged } = textEvent.parse(event);
+    failed ??= errors?.[0];
+    cost = charged ?? cost;
+    if (!delta?.text) return;
+    text += delta.text;
+    if (text.length > MAX_TEXT) throw new Error("too long");
+    onText(text);
+  });
+  if (!failed && end === "whole") return { ok: true, value: { text, cost } };
+  const { free, ...error }: RunwareError = failed ? refusalOf(response.status, failed, [task]).error : { code: end === "timeout" ? "runware_timeout" : "runware_unavailable", retryable: true };
+  return { ok: false, error: { ...error, ...(free && !text && { free }), ...(cost !== null && { cost }) } };
+}
+
+/**
+ * One LLM completion; `images` (data URIs) let the model look at a reference ad. With `onText` it is streamed, else
+ * queued (async) and polled: Runware charges both the same.
+ */
 export async function textInference(
   key: string,
   input: { model: string; system: string; user: string; maxTokens: number; images?: string[] },
   options: TextOptions = {},
-): Promise<RunwareOutcome<{ text: string; cost: number | null }>> {
+): Promise<TextOutcome> {
   const taskUUID = randomUUID();
-  const done = (items: Record<string, unknown>[]): RunwareOutcome<{ text: string; cost: number | null }> | null => {
+  const done = (items: Record<string, unknown>[]): TextOutcome | null => {
     const item = items.map((v) => textItem.safeParse(v)).find((p) => p.success && (p.data.taskUUID ?? taskUUID) === taskUUID);
     if (!item?.success) return null;
     if (item.data.status === "error") return { ok: false, error: { code: "runware_invalid_response", retryable: true, free: true } };
     return item.data.text !== undefined ? { ok: true, value: { text: item.data.text, cost: item.data.cost ?? null } } : null;
   };
-  const queued = await runTasks(
-    key,
-    [
-      {
-        taskType: "textInference",
-        taskUUID,
-        model: input.model,
-        messages: [{ role: "user", content: input.user }],
-        settings: { systemPrompt: input.system, maxTokens: input.maxTokens },
-        ...(input.images?.length && { inputs: { images: input.images } }),
-        deliveryMethod: "async",
-        includeCost: true,
-      },
-    ],
-    30_000,
-  );
+  const { onText, signal } = options;
+  const task: Task = {
+    taskType: "textInference",
+    taskUUID,
+    model: input.model,
+    messages: [{ role: "user", content: input.user }],
+    settings: { systemPrompt: input.system, maxTokens: input.maxTokens },
+    ...(input.images?.length && { inputs: { images: input.images } }),
+    deliveryMethod: onText ? "stream" : "async",
+    includeCost: true,
+  };
+  if (onText) {
+    const answer = await post(key, [task], options.waitMs ?? TEXT_WAIT_MS, signal);
+    if (!answer.ok) return answer;
+    if (answer.value.headers.get("content-type")?.startsWith("text/event-stream")) return streamedText(answer.value, task, onText);
+    // Refused before it began, as an ordinary answer.
+    const items = await itemsOf(answer.value, [task]);
+    return items.ok ? (done(items.value) ?? { ok: false, error: { code: "runware_invalid_response", retryable: false } }) : items;
+  }
+  const queued = await runTasks(key, [task], 30_000);
   if (!queued.ok) return queued;
   const immediate = done(queued.value);
   if (immediate) return immediate;
   const deadline = Date.now() + (options.waitMs ?? TEXT_WAIT_MS);
   let pause = options.pollMs ?? 2_000;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !signal?.aborted) {
     await sleep(pause);
     pause = Math.min(pause * 1.5, options.pollMs ?? 5_000);
     const polled = await runTasks(key, [{ taskType: "getResponse", taskUUID }], 30_000);

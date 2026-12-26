@@ -27,7 +27,7 @@ import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetI
 import { LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
 import { formItem, type ListedForm, listedForm } from "@/lib/meta-graph";
 import { addPeriodRows, BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows, PERIOD_FIELDS, periodRow } from "@/lib/meta-insights";
-import { allow } from "@/lib/rate-limit";
+import { allow, secondsLeft, used } from "@/lib/rate-limit";
 import { isTimeZone } from "@/lib/report-period";
 import { toStorable } from "@/lib/storable";
 
@@ -262,6 +262,9 @@ export async function adAccountCurrency(key: string, adAccountId: string, option
 const queryPage = z.object({ data: z.array(z.unknown()).max(500), pagination });
 // Zernio allows 120 raw queries per hour per ad account; ADTsunami keeps a margin for members' refreshes.
 const QUERIES_PER_HOUR = 100;
+const queryBudget = (adAccountId: string) => `zernio-query:${adAccountId}`;
+/** Raw queries this process made of an ad account in its current hour, and when that ends. */
+export const queriesMade = (adAccountId: string) => ({ count: used(queryBudget(adAccountId)), until: new Date(Date.now() + secondsLeft(queryBudget(adAccountId)) * 1000) });
 
 /** Campaign results per day through Zernio's raw Meta query (Meta's rows unchanged, so one parser serves both sources). */
 export async function campaignDays(key: string, accountId: string, adAccountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<Window>> {
@@ -270,7 +273,7 @@ export async function campaignDays(key: string, accountId: string, adAccountId: 
   for (let n = 0; n < 100; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     // shortcut: the budget lives in this process (one worker); move it to Postgres if workers scale out.
-    if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
+    if (!allow(queryBudget(adAccountId), QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
     const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
       bearer: key,
       body: { accountId, adAccountId: `act_${adAccountId}`, level: "ad", fields: INSIGHTS_FIELDS, fromDate: since, toDate: until, timeIncrement: 1, limit: 500, ...(cursor && { cursor }) },
@@ -800,7 +803,7 @@ export async function insightsReach(key: string, accountId: string, adAccountId:
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
-    if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
+    if (!allow(queryBudget(adAccountId), QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
     const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
       bearer: key,
       body: { accountId, adAccountId: `act_${adAccountId}`, level, fields: [...(level === "account" ? [] : [`${level}_id`]), ...PERIOD_FIELDS], fromDate: since, toDate: until, limit: 500, ...(cursor && { cursor }) },
@@ -832,7 +835,7 @@ export async function insightsBreakdown(
   let cursor: string | undefined;
   for (let n = 0; n < 20; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
-    if (!allow(`zernio-query:${adAccountId}`, QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
+    if (!allow(queryBudget(adAccountId), QUERIES_PER_HOUR, 3_600_000)) return { ok: false, error: { kind: "rate_limited", until: waitFor(60 * 60_000), local: true } };
     const result = await adsRequest("zernio", "POST", "/metrics/platform-queries/meta-ads", {
       bearer: key,
       body: {

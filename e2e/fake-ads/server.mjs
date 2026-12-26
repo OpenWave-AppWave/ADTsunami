@@ -8,6 +8,9 @@
 // secret "gone" answers 404 like a deleted webhook; GET /fake/slack lists the messages received.
 // OpenRouter (feature 018): /openrouter/api/v1/key, /audio/transcriptions (two speakers when diarize is asked) and
 // /chat/completions (the JSON summary, or the AI manager's explanations, feature 019); 401 without the good key. Requests are logged without the audio.
+// Both write a new ad's texts and details piece by piece when asked to stream (feature 029). POST /fake/ai { pace, fail }:
+// milliseconds between two pieces, and how the next answer ends badly: `refuse`, `half` (the connection drops), `silent`
+// (nothing more comes) or `invalid` (no JSON, the repair included); GET /fake/ai counts the answers and the ones let go.
 // The comparison (feature 016): campaigns and ad sets answer setup reads; reach comes per ad set too.
 // Figures of a whole period (feature 026): reach, unique outbound clicks, impressions and spend of every level and of the
 // account. Scenario `period_fails`: Meta answers these reads, and no others, with an error.
@@ -253,6 +256,40 @@ const JPEG = Buffer.from(
 // Queued image tasks by taskUUID (`polls`: getResponse calls so far). Kept across /__reset: specs that reset the
 // Meta/Zernio state run next to the generator spec.
 const runwareTasks = new Map();
+// How streamed answers are written, and what became of them; kept across /__reset as well.
+const PACE_MS = 15;
+const streams = { pace: PACE_MS, fail: null, started: 0, dropped: 0 };
+
+/** Streams `answer` as server-sent events, `event(text)` and at last `end`, at the pace the test set. */
+async function stream(res, answer, event, end) {
+  const { fail } = streams;
+  // The repair of an answer without JSON is asked for without streaming.
+  if (fail && fail !== "invalid") streams.fail = null;
+  streams.started += 1;
+  let open = true;
+  res.on("close", () => {
+    open = false;
+    if (!res.writableEnded) streams.dropped += 1;
+  });
+  const pieces = (fail === "invalid" ? "Oto teksty, o które prosisz." : JSON.stringify(answer)).match(/[^]{1,40}/g);
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+  res.write(": ping\n\n");
+  for (const [i, piece] of pieces.entries()) {
+    await new Promise((resolve) => setTimeout(resolve, streams.pace));
+    if (!open) return;
+    if (i > pieces.length / 2 && fail === "silent") return;
+    if (i > pieces.length / 2 && fail === "half") return res.destroy();
+    res.write(`data: ${JSON.stringify(event(piece))}\n\n`);
+  }
+  for (const last of [end, "[DONE]"]) res.write(`data: ${typeof last === "string" ? last : JSON.stringify(last)}\n\n`);
+  res.end();
+}
+/** What an answer that is not streamed says while a test wants none that can be read. */
+const readable = (answer) => {
+  if (streams.fail !== "invalid") return JSON.stringify(answer);
+  streams.fail = null;
+  return "Nadal nie JSON.";
+};
 
 let state;
 function reset() {
@@ -1664,6 +1701,10 @@ async function control(req, res, url) {
     return send(res, 201, { lead, status });
   }
   if (url.pathname === "/fake/slack" && req.method === "GET") return send(res, 200, state.slack);
+  if (url.pathname === "/fake/ai") {
+    if (req.method === "POST") Object.assign(streams, { pace: PACE_MS, fail: null }, await body(req));
+    return send(res, 200, streams);
+  }
   const stateOf = url.pathname.match(/^\/fake\/zernio\/webhooks\/([\w-]+)\/state$/);
   if (stateOf && req.method === "POST") {
     const webhook = state.webhooks.get(stateOf[1]);
@@ -1760,6 +1801,13 @@ async function runware(req, res) {
     if (taskType === "authentication") data.push({ taskType, connectionSessionUUID: "fake-session" });
     else if (taskType === "textInference") {
       const answer = managerAnswer(task.messages?.[0]?.content) ?? taskAnswer(task.messages?.[0]?.content) ?? COPY_PACKAGE;
+      if (task.deliveryMethod === "stream") {
+        if (streams.fail === "refuse") {
+          streams.fail = null;
+          return send(res, 402, { errors: [{ code: "insufficientCredits", taskUUID, message: "Not enough credits", retryable: false }] });
+        }
+        return stream(res, answer, (text) => ({ taskType, taskUUID, delta: { text }, finishReason: null }), { taskType, taskUUID, delta: {}, finishReason: "stop", ...(task.includeCost && { cost: 0.012 }) });
+      }
       // Async like the live API: acknowledged now, the text read back with getResponse after one "processing".
       if (task.deliveryMethod === "async") {
         runwareTasks.set(taskUUID, { polls: 0, text: true, answer });
@@ -1776,7 +1824,7 @@ async function runware(req, res) {
       if (queued.refuse) return send(res, 400, { errors: [{ code: "rejectedContent", taskUUID, message: "Content refused", retryable: false }] });
       if (queued.text) {
         if (queued.polls++ === 0) data.push({ taskType: "textInference", taskUUID, status: "processing" });
-        else data.push({ taskType: "textInference", taskUUID, status: "success", text: JSON.stringify(queued.answer ?? COPY_PACKAGE), cost: 0.012 });
+        else data.push({ taskType: "textInference", taskUUID, status: "success", text: readable(queued.answer ?? COPY_PACKAGE), cost: 0.012 });
         continue;
       }
       if (queued.polls++ === 0) data.push({ taskType: "imageInference", taskUUID, status: "processing" });
@@ -1816,10 +1864,18 @@ async function openrouter(req, res, url) {
     return send(res, 200, { text, language: "polish", duration: 6, segments: TRANSCRIPT_SEGMENTS, usage: { seconds: 6, cost: 0.001 } });
   }
   if (path === "/chat/completions") {
-    Object.assign(entry, { body: { model: input.model, response_format: input.response_format ?? null, provider: input.provider ?? null, messages: input.messages?.length ?? 0 } });
+    Object.assign(entry, { body: { model: input.model, response_format: input.response_format ?? null, provider: input.provider ?? null, messages: input.messages?.length ?? 0, ...(input.stream && { stream: true }) } });
     if (!input.model || !Array.isArray(input.messages)) return send(res, 400, { error: { code: 400, message: "messages required" } });
     const manager = managerAnswer(input.messages.at(-1)?.content) ?? taskAnswer(input.messages.at(-1)?.content);
-    if (manager) return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(manager) } }], usage: { total_tokens: 100, cost: 0.002 } });
+    if (input.stream) {
+      if (streams.fail === "refuse") {
+        streams.fail = null;
+        return send(res, 402, { error: { code: 402, message: "Insufficient credits" } });
+      }
+      const chunk = (content, more) => ({ id: "gen-fake", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }], ...more });
+      return stream(res, manager ?? SUMMARY, (content) => chunk(content), chunk("", { usage: { total_tokens: 100, cost: 0.002 } }));
+    }
+    if (manager) return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: readable(manager) } }], usage: { total_tokens: 100, cost: 0.002 } });
     return send(res, 200, { id: "gen-fake", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(SUMMARY) } }], usage: { total_tokens: 100 } });
   }
   return send(res, 404, { error: { code: 404, message: "not found" } });

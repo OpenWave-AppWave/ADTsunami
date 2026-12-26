@@ -6,6 +6,7 @@ import { claimBackfills, requestBackfill, runBackfill, storedWhole } from "@/lib
 import type { CampaignDayRow, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { PRESSURE_PAUSE_MS, type Provider } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
+import { allow } from "@/lib/rate-limit";
 import { createMember } from "@/lib/team";
 
 // Feature 020, "Fetch older data". These tests own the ads tables (like ads.db.test.ts). The clock is fixed: in
@@ -274,6 +275,36 @@ describe("the worker's backfill", () => {
     expect(await runBackfill(claim, { provider: failWith({ kind: "auth", scope: "connection", code: "meta_190" }), now: NOW })).toBe("failed");
     expect(await state()).toMatchObject({ status: "failed", error: "meta_190", failures: 0 });
     expect(await days()).toEqual([]);
+  });
+
+  it("through Zernio stops at 60 of the account's queries in an hour and leaves the rest to the sync", async () => {
+    const zernio = randomUUID();
+    await db.insert(metaConnection).values({ id: zernio, kind: "zernio", label: "Zernio", zernioAccountId: "z961" });
+    const months = source([], () => {
+      // What `campaignDays` counts: one query for every page.
+      for (let page = 0; page < 25; page++) allow(`zernio-query:${ACCOUNT}`, 100, 3_600_000);
+      return undefined;
+    });
+    // The hour's count is the process's: a native connection is not held by it.
+    let claim = await startAndClaim();
+    expect(await runBackfill(claim, { ...months, now: NOW })).toBe("running");
+    expect(months.calls).toHaveLength(3);
+    [claim] = await claimBackfills(2, NOW);
+    await runBackfill(claim, { ...months, now: NOW });
+    expect(months.calls).toHaveLength(6);
+
+    await db.update(adAccount).set({ connectionId: zernio }).where(eq(adAccount.id, ACCOUNT));
+    [claim] = await claimBackfills(2, NOW);
+    const { nextUntil } = await state();
+    expect(await runBackfill(claim, { ...months, now: NOW })).toBe("running");
+    expect(months.calls).toHaveLength(6);
+    const stopped = await state();
+    expect(stopped).toMatchObject({ status: "running", nextUntil, failures: 0, error: null, lease: null });
+    expect(stopped.waitUntil!.getTime()).toBeGreaterThan(Date.now() + 55 * 60_000);
+    expect(stopped.waitUntil!.getTime()).toBeLessThanOrEqual(Date.now() + 61 * 60_000);
+    // The sync is not held.
+    expect((await db.select({ waitUntil: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, ACCOUNT)))[0].waitUntil).toBeNull();
+    await db.update(adAccount).set({ connectionId }).where(eq(adAccount.id, ACCOUNT));
   });
 
   it("writes nothing once its lease was taken over", async () => {

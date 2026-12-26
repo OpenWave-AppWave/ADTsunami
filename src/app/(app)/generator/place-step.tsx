@@ -272,6 +272,11 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
           )}
         </div>
 
+        {start.pageGone && !pageId && (
+          <p role="status" className="max-w-prose text-sm text-warning">
+            {t("pageGone", { name: start.pageGone })}
+          </p>
+        )}
         {refused && (
           <p role="alert" className="max-w-prose text-sm text-warning">
             {errorText(refused)}

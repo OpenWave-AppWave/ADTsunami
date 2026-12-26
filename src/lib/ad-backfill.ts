@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { allow } from "@/lib/rate-limit";
 import { addDays } from "@/lib/report-period";
+import { queriesMade } from "@/lib/zernio";
 
 /**
  * "Fetch older data" (feature 020): a member asks, the worker reads calendar months older than the sync window, newest
@@ -20,6 +21,8 @@ const ACCOUNTS_PER_TICK = 2;
 const LEASE_MS = 10 * 60_000;
 const DEADLINE_MS = 4 * 60_000;
 const MAX_FAILURES = 5;
+/** Of the worker's 100 queries an hour of one ad account through Zernio: the rest is left to the hourly sync, which would wait up to an hour. */
+const ZERNIO_QUERIES = 60;
 export const BACKFILLS_PER_HOUR = 3;
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -143,6 +146,13 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
     if (!chunk) {
       await release({ status: "done", nextUntil: null, finishedAt: new Date() });
       return "done";
+    }
+    if (connection.kind === "zernio") {
+      const { count, until } = queriesMade(account.id);
+      if (count >= ZERNIO_QUERIES) {
+        await release({ waitUntil: until });
+        return "running";
+      }
     }
     const result = await provider.days(account.id, chunk.since, chunk.until, deadline);
     if (!result.ok) {

@@ -18,13 +18,16 @@ import {
   testOpenRouterKeyAction,
 } from "@/app/(app)/integrations/actions";
 import {
+  cancelTextsAction,
   continuePublishAction,
   createAdAction,
   deletePublishedAction,
+  keepTextAction,
   orderPicturesAction,
   publishPreviewAction,
   readJoinAction,
-  writeTextsAction,
+  saveBriefAction,
+  startWritingAction,
 } from "@/app/(app)/generator/actions";
 import { changeReportAction, createReportAction, draftCommentAction } from "@/app/(app)/analysis/reports/actions";
 import { previewEnrolmentAction, previewSendAction } from "@/app/(app)/leads/actions";
@@ -63,7 +66,8 @@ import { sendSlackTestAction } from "@/app/(app)/settings/leads/actions";
 /**
  * Server Actions that wait on the network (SMTP, Meta, Zernio, Runware, OpenRouter, Slack, the other Ocean apps, the AI manager). The browser calls them through
  * `/api/run/<name>` (`runLong`), because Next.js runs Server Actions one at a time per tab: a 20-second test would
- * hold up every other click. Each still starts with `requireMember()` and validates its input.
+ * hold up every other click. What a page saves while a member types goes this way too (`saveBrief`, `keepText`): a Server
+ * Action would render the page anew under their hands. Each still starts with `requireMember()` and validates its input.
  */
 export const LONG_ACTIONS = {
   previewSend: previewSendAction,
@@ -86,7 +90,10 @@ export const LONG_ACTIONS = {
   saveRunwareKey: saveRunwareKeyAction,
   saveOpenRouterKey: saveOpenRouterKeyAction,
   testOpenRouterKey: testOpenRouterKeyAction,
-  writeTexts: writeTextsAction,
+  saveBrief: saveBriefAction,
+  keepText: keepTextAction,
+  startWriting: startWritingAction,
+  cancelTexts: cancelTextsAction,
   orderPictures: orderPicturesAction,
   refreshAdPreview: refreshAdPreviewAction,
   sendSlackTest: sendSlackTestAction,

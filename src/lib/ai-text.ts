@@ -69,17 +69,17 @@ export async function saveAiText(memberId: string, input: unknown): Promise<Resu
   return { ok: true };
 }
 
-type Caller = (input: openrouter.ChatJsonInput) => Promise<{ ok: true; value: { text: string; cost: number | null } } | { ok: false; error: { code: string; free?: true; cost?: number } }>;
+type Caller = (input: openrouter.ChatJsonInput, options?: openrouter.ChatOptions) => Promise<{ ok: true; value: { text: string; cost: number | null } } | { ok: false; error: { code: string; free?: true; cost?: number } }>;
 
 /** The chosen provider's key, budget and caller; null without a key. */
 async function provider(): Promise<{ name: AiProvider; model: string; budgetUsd: number; call: Caller } | null> {
   const { setting } = await aiTextStatus();
   if (setting.provider === "openrouter") {
     const s = await openRouterSetting();
-    return s && { name: "openrouter", model: setting.model, budgetUsd: s.budgetUsd, call: (input) => openrouter.chatJson(s.key, input) };
+    return s && { name: "openrouter", model: setting.model, budgetUsd: s.budgetUsd, call: (input, options) => openrouter.chatJson(s.key, input, options) };
   }
   const s = await runwareSetting();
-  return s && { name: "runware", model: setting.model, budgetUsd: s.budgetUsd, call: (input) => runware.textInference(s.key, input) };
+  return s && { name: "runware", model: setting.model, budgetUsd: s.budgetUsd, call: (input, options) => runware.textInference(s.key, input, options) };
 }
 
 const usd = (value: number) => value.toFixed(6);
@@ -94,7 +94,19 @@ export function parseJson<T>(text: string, schema: z.ZodType<T>): T | null {
   }
 }
 
-export type AiJsonInput<T> = { purpose: Exclude<(typeof GENERATION_KINDS)[number], "copy" | "image">; system: string; user: string; schema: z.ZodType<T>; memberId: string | null; maxTokens: number };
+export type AiJsonInput<T> = {
+  purpose: Exclude<(typeof GENERATION_KINDS)[number], "copy" | "image">;
+  system: string;
+  user: string;
+  schema: z.ZodType<T>;
+  memberId: string | null;
+  maxTokens: number;
+  /** The run it is for (`ad_writing`): a second reservation for it fails. */
+  task?: string;
+  /** Called with the first answer as it is written; a repair only shows once it is whole. */
+  onText?: (text: string) => void;
+  signal?: AbortSignal;
+};
 export type AiJsonResult<T> = { ok: true; data: T; provider: AiProvider; model: string; costUsd: number } | { ok: false; error: string };
 
 /**
@@ -111,7 +123,7 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
     if ((await monthSpent(tx, p.name)) + reservation > p.budgetUsd + 1e-9) return null;
     const [row] = await tx
       .insert(generationCost)
-      .values({ kind: input.purpose, provider: p.name, memberId: input.memberId, cost: usd(reservation) })
+      .values({ kind: input.purpose, provider: p.name, memberId: input.memberId, taskUuid: input.task, cost: usd(reservation) })
       .returning({ id: generationCost.id });
     return row.id;
   });
@@ -125,15 +137,16 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
   // A provider that does not say what it charged is counted at the call's ceiling.
   const charged = (reported: number | null, user: string) => reported ?? callCeilingUsd(tokensOf(input.system, user), input.maxTokens);
   // A call that failed on the way may have run: it counts at its ceiling unless the provider refused it.
-  const lost = (error: { free?: true; cost?: number }, user: string) => void (cost += error.free ? 0 : charged(error.cost ?? null, user));
-  const first = await call({ ...ask, user: input.user });
+  const lost = (error: { free?: true; cost?: number }, user: string) => void (cost += error.cost ?? (error.free ? 0 : charged(null, user)));
+  const { onText, signal } = input;
+  const first = await call({ ...ask, user: input.user }, { onText, signal });
   if (!first.ok) lost(first.error, input.user);
   if (!first.ok) return settle({ ok: false as const, error: first.error.code });
   cost += charged(first.value.cost, input.user);
   let data = parseJson(first.value.text, input.schema);
   if (data === null) {
     const user = repairPrompt(input.user, first.value.text);
-    const repair = await call({ ...ask, user });
+    const repair = await call({ ...ask, user }, { signal });
     if (!repair.ok) lost(repair.error, user);
     if (!repair.ok) return settle({ ok: false as const, error: repair.error.code });
     cost += charged(repair.value.cost, user);

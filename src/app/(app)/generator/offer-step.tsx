@@ -2,13 +2,16 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { cn } from "cn";
 import { AdImage } from "@/components/ad-parts";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Control } from "@/components/picture-choice";
 import { Textarea } from "@/components/textarea";
+import { TideProgress } from "@/components/tide-progress";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Radio } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
@@ -16,23 +19,30 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { COPY_ESTIMATE_USD } from "@/lib/ad-generator/constants";
 import type { Brief } from "@/lib/ad-generator/schema";
-import type { BriefInput } from "@/lib/ad-generator/service";
-import { DETAILS } from "@/lib/ad-generator/steps";
+import { adoptOffer, type Detail, DETAILS, isAiDetail, type Offer, type OfferKey, offerToKeep, sameOffer, settleOffer } from "@/lib/ad-generator/steps";
+import type { Writing } from "@/lib/ad-generator/writing";
 import { type Goal, GOALS } from "@/lib/ad-goals";
 import { useErrorText } from "@/lib/error-text";
+import { runLeaving, runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { saveBriefAction } from "./actions";
-import { type AiBlock, AiNotice, Fold, StepBar, useGo } from "./parts";
-import { askForTexts } from "./write-next";
+import { isActive, type Saved, unanswered, useAutosave, useWriting } from "./live";
+import { type AiBlock, AiNotice, Elsewhere, Fold, isStaying, RunCost, SaveNote, stayed, stayHere, StepBar, Unknown, useGo } from "./parts";
 
 const MAX_UPLOAD = 10 * 1024 * 1024;
-const SHORT: Partial<Record<(typeof DETAILS)[number], number>> = { offerName: 200, timeToResult: 300, ctaGoal: 300 };
-const maxOf = (key: (typeof DETAILS)[number]) => SHORT[key] ?? (key === "proof" ? 2000 : 1000);
+const MIN_OFFER = 3;
+const SHORT: Partial<Record<Detail, number>> = { offerName: 200, timeToResult: 300, ctaGoal: 300 };
+const maxOf = (key: Detail) => SHORT[key] ?? (key === "proof" ? 2000 : 1000);
+/** The fields a member can be in with the keyboard, by the end of their element's id. */
+const FIELDS: Partial<Record<string, OfferKey>> = { offer: "offer", name: "name", "reference-copy": "referenceCopy", ...Object.fromEntries(DETAILS.map((key) => [key, key])) };
 
-export type OfferStart = Omit<BriefInput, "brief" | "goal" | "dropUpload"> & { brief: Brief; goal: Goal };
 type Props = {
   id?: string;
-  start: OfferStart;
+  start: Offer;
+  /** What is kept of the step, and what the AI writes for it; none for an ad that is not saved yet. */
+  kept?: Writing;
+  /** The first hint for the texts of a new ad. */
+  hint?: string;
   accounts: { id: string; name: string; currency: string; language: Brief["language"]; goal: Goal }[];
   /** The name of the account this ad was meant for, when it takes no ads now: the member chooses another. */
   unavailable: string | null;
@@ -49,37 +59,183 @@ type Props = {
   /** What the ad is for came with the address: another account does not change it. */
   goalGiven?: boolean;
   hasTexts?: boolean;
+  /** One of them is the member's own. */
+  hasOwn?: boolean;
   blocked: AiBlock;
 };
 
 /** Step 1: the offer in the member's own words, the account, and what the ad should bring. Everything else has a value and sits folded. */
-export function OfferStep({ id, start, accounts, unavailable, target, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, blocked }: Props) {
+export function OfferStep({ id, start, kept, hint, accounts, unavailable, target, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, hasOwn = false, blocked }: Props) {
   const t = useTranslations("newAd.offer");
   const tg = useTranslations("generator");
   const tt = useTranslations("newAd.target");
   const errorText = useErrorText("newAd");
   const format = useFormatter();
-  const [values, setValues] = useState(start);
+  const router = useRouter();
+  const { writing, lost, setWriting, change, askNow } = useWriting(id, kept ?? null);
+  // What is on screen, and the kept step it started from: the difference is what this page saves.
+  const [first] = useState({ typed: start, base: kept?.kept.offer ?? start });
+  const [{ typed: values, base }, setBoth] = useState(first);
+  // The field the member is in, as it stands there: nothing changes it under their hands.
+  const [held, setHeld] = useState<{ key: OfferKey; text: string } | null>(null);
+  const [conflicts, setConflicts] = useState<OfferKey[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [dropUpload, setDropUpload] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useLongTask();
+  const [asked, startAsking] = useLongTask();
   const [going, go] = useGo();
   // An ad saved before its picture was refused is saved again, not made twice.
   const saved = useRef(id);
+  const made = useRef<Offer>(undefined);
+  /** It is kept and the page it lives at is on its way: nothing more is typed here. */
+  const [leaving, setLeaving] = useState(false);
   const { brief } = values;
-  const setBrief = (change: Partial<Brief>) => setValues((v) => ({ ...v, brief: { ...v.brief, ...change } }));
+
+  // ---- What others and the AI write meanwhile
+
+  const [seen, setSeen] = useState(writing);
+  if (writing !== seen) {
+    setSeen(writing);
+    if (writing) setBoth((both) => adoptOffer(both.typed, both.base, writing.kept.offer, held?.key ?? null));
+  }
+  const details = writing?.details ?? null;
+  const filling = isActive(details);
+  const now = filling ? details.now : null;
+  const { filled = null, filledFor = null } = writing?.kept ?? {};
+  const touched = (key: Detail) => brief[key].trim() !== base.brief[key].trim();
+  const isAi = (key: Detail) => !touched(key) && isAiDetail(brief[key], key, filled);
+  const detailShown = (key: Detail) => {
+    if (held?.key === key) return held.text;
+    return now?.key === key && !touched(key) && (!brief[key] || isAi(key)) ? now.text : brief[key];
+  };
+  const filledStale = !filling && filledFor !== null && filledFor !== brief.offer.trim() && DETAILS.some(isAi);
+
+  // ---- Keeping what is typed
+
+  const latest = useRef({ values, base });
+  const latestFile = useRef(file);
+  useEffect(() => {
+    latest.current = { values, base };
+    latestFile.current = file;
+  });
+  /** What a save took with it and has had no answer for, or not yet. */
+  const onTheWay = useRef<Offer>(undefined);
+  const save = async (leaving: boolean): Promise<Saved> => {
+    const { values: now, base: from } = latest.current;
+    const sent = offerToKeep(now, first.typed, first.base, from);
+    const before = onTheWay.current;
+    if (!id || sameOffer(sent, (leaving && before) || from)) return "saved";
+    if (sent.brief.offer.trim().length < MIN_OFFER) return "short";
+    onTheWay.current = sent;
+    const result = await change(() => runLeaving("saveBrief", id, { ...sent, dropUpload: false }, from, before));
+    if (onTheWay.current === sent && !unanswered(result)) onTheWay.current = undefined;
+    if (!result.ok) {
+      setError(errorText(result.error));
+      return "failed";
+    }
+    setError(null);
+    taken(result.kept, result.conflicts, sent);
+    return result.conflicts.length ? "conflict" : "saved";
+  };
+  /** What the server kept of `sent`, on screen without touching what was typed since. */
+  const taken = (now: Writing["kept"], left: OfferKey[], sent: Offer) => {
+    const next = adoptOffer(latest.current.values, latest.current.base, now.offer, held?.key ?? null, sent);
+    latest.current = { values: next.typed, base: next.base };
+    setBoth((both) => adoptOffer(both.typed, both.base, now.offer, held?.key ?? null, sent));
+    setWriting((w) => w && { ...w, kept: now });
+    setConflicts(left);
+  };
+  const autosave = useAutosave(save);
+  const setValues = (update: (v: Offer) => Offer) => {
+    setBoth((both) => ({ ...both, typed: update(both.typed) }));
+    if (id) autosave.later();
+  };
+  const setBrief = (part: Partial<Brief>) => setValues((v) => ({ ...v, brief: { ...v.brief, ...part } }));
+  /** The other words, or this page's own over them. */
+  const settle = (mine: boolean) => {
+    const other = writing?.kept.offer;
+    if (!other) return;
+    const next = { typed: mine ? values : settleOffer(values, other, conflicts), base: settleOffer(base, other, conflicts) };
+    setBoth(next);
+    latest.current = { values: next.typed, base: next.base };
+    setConflicts([]);
+    void autosave.flush();
+  };
+  const nameOf = (key: OfferKey) => {
+    const names: Partial<Record<OfferKey, string>> = { offer: t("label"), name: t("details.name"), goal: t("goal"), accountId: t("account"), referenceAdId: t("startFrom.ad"), referenceCopy: t("startFrom.copy"), join: t("campaign") };
+    return names[key] ?? tg(`fields.${key as Detail}`);
+  };
+
   const into = values.join ? target : null;
   const languageOf = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.language ?? start.brief.language;
   const goalOf = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.goal ?? "leads";
   // The language is asked for only while it is not the account's usual one; it stays where it was opened.
   const [foreign] = useState(brief.language !== languageOf(values.accountId));
   // Another account or name in the list does not ask for other texts.
-  const written = (v: OfferStart) => JSON.stringify([v.goal, v.brief, v.referenceAdId, v.referenceCopy]);
-  const dirty = file !== null || dropUpload || written(values) !== written(start);
+  const dirty = file !== null || dropUpload || !sameOffer({ ...values, name: base.name, accountId: base.accountId, join: base.join }, base);
   const accountMissing = accounts.length > 0 && !values.accountId;
-  const writes = !blocked && (!hasTexts || dirty);
-  const filled = DETAILS.filter((key) => brief[key].trim()).length;
+  const texts = writing?.texts ?? null;
+  /** Whether going on asks for texts: there are none, or they are for something else. Ones being written are enough, and so is the member's own: beside it the AI is asked at the next step. */
+  const needsTexts = (stale: boolean) => !blocked && !hasOwn && !writing?.own && (isActive(texts) ? texts.stale || stale : stale || !(hasTexts || texts?.versionId));
+  const writes = needsTexts(dirty || (!isActive(texts) && (writing?.kept.stale ?? false)));
+  const count = DETAILS.filter((key) => brief[key].trim()).length;
+
+  // ---- The details by the AI
+
+  const fillButton = useRef<HTMLButtonElement>(null);
+  // Opened where they are written, also when that began before this page, and may be over already.
+  const [detailsOpen, setDetailsOpen] = useState(() => filling || isStaying());
+  useEffect(() => {
+    if (!isStaying()) return;
+    fillButton.current?.focus();
+    stayed();
+  }, []);
+  const upload = async (briefId: string, file: File | null): Promise<boolean> => {
+    if (!file) return true;
+    if (file.size > MAX_UPLOAD) return (setError(errorText("image_too_large")), false);
+    const body = new FormData();
+    body.set("image", file);
+    const response = await fetch(`/api/generator/briefs/${briefId}/reference`, { method: "POST", body }).catch(() => null);
+    const uploaded = (await response?.json().catch(() => null)) ?? { ok: false, error: "network" };
+    if (!uploaded.ok) setError(errorText(uploaded.error));
+    return uploaded.ok;
+  };
+  const fill = () =>
+    startAsking(async () => {
+      if (brief.offer.trim().length < MIN_OFFER) return setError(t("details.offerFirst"));
+      setError(null);
+      if (id) {
+        if ((await autosave.flush()) !== "saved") return;
+        const result = await change(() => runLong("startWriting", id, "details"));
+        if (!result.ok) return setError(errorText(result.error));
+        setDetailsOpen(true);
+        return askNow();
+      }
+      // Kept first: from now on it has an address of its own, to come back to.
+      if (!(await keepNew()) || !saved.current) return;
+      if (!(await upload(saved.current, file))) return;
+      const started = await runLong("startWriting", saved.current, "details");
+      if (!started.ok) return setError(errorText(started.error));
+      // What was typed or added meanwhile goes along; from here on nothing more is.
+      flushSync(() => setLeaving(true));
+      const more = latestFile.current;
+      if (!(await keepNew()) || (more !== file && !(await upload(saved.current, more)))) return setLeaving(false);
+      stayHere();
+      router.replace(`/generator/${saved.current}?step=offer`, { scroll: false });
+    });
+  /** Keeps an ad that has no address yet as it stands now: once made, only what changed since. */
+  const keepNew = async (): Promise<boolean> => {
+    const { values: sent } = latest.current;
+    const before = made.current;
+    if (before && sameOffer(sent, before) && !dropUpload) return true;
+    const result = await saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...(!saved.current && hint && { hint }) }, before);
+    if (!result.ok) return (setError(errorText(result.error)), false);
+    saved.current = result.id;
+    // Against what this page sent: a name the ad got by itself is not one the member cleared.
+    made.current = sent;
+    return true;
+  };
 
   const language = (
     <Control id="ad-language" label={tg("fields.language")}>
@@ -100,30 +256,42 @@ export function OfferStep({ id, start, accounts, unavailable, target, ads, hasUp
       if (accountMissing) return setError(t("accountNeeded"));
       setError(null);
       if (file && file.size > MAX_UPLOAD) return setError(errorText("image_too_large"));
-      const result = await saveBriefAction(saved.current ?? null, { ...values, dropUpload });
+      if (id) await autosave.flush();
+      const { values: now, base: from } = latest.current;
+      // The account on screen is taken by going on; a campaign that is out of reach stays, and the fourth step says so.
+      const sent = id ? { ...now, join: offerToKeep(now, first.typed, first.base, from).join } : now;
+      const result = await change(() => saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...(!saved.current && hint && { hint }) }, id ? from : made.current, onTheWay.current));
       if (!result.ok) return setError(errorText(result.error));
       saved.current = result.id;
-      if (file) {
-        const body = new FormData();
-        body.set("image", file);
-        const response = await fetch(`/api/generator/briefs/${result.id}/reference`, { method: "POST", body }).catch(() => null);
-        const uploaded = (await response?.json().catch(() => null)) ?? { ok: false, error: "network" };
-        if (!uploaded.ok) return setError(errorText(uploaded.error));
-      }
-      if (!blocked && (!hasTexts || result.changed || file)) askForTexts(result.id);
+      if (id) taken(result.kept, result.conflicts, sent);
+      if (result.conflicts.length) return;
+      if (!(await upload(result.id, file))) return;
+      // The text step says what is wrong when they cannot be written.
+      if (needsTexts(result.kept.stale || file !== null)) await runLong("startWriting", result.id, "texts");
       go(`/generator/${result.id}?step=text`);
     });
+  const { flush, state } = autosave;
 
   return (
     <form
       aria-label={t("form")}
       className="grid grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-8"
+      onFocus={(e) => {
+        const key = FIELDS[e.target.id.replace(/^ad-/, "")];
+        const { value } = e.target as Partial<HTMLInputElement>;
+        if (key && value !== undefined) setHeld({ key, text: value });
+      }}
+      onBlur={() => {
+        setHeld(null);
+        if (writing) setBoth((both) => adoptOffer(both.typed, both.base, writing.kept.offer, null));
+        if (state === "saving") void flush();
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         if (!saving && !going) submit();
       }}
     >
-      <div inert={saving} className="grid content-start gap-6">
+      <div inert={saving || leaving} className="grid content-start gap-6">
         <Textarea
           id="ad-offer"
           label={t("label")}
@@ -131,7 +299,7 @@ export function OfferStep({ id, start, accounts, unavailable, target, ads, hasUp
           placeholder={t("placeholder")}
           rows={6}
           required
-          minLength={3}
+          minLength={MIN_OFFER}
           maxLength={2000}
           value={brief.offer}
           onChange={(e) => setBrief({ offer: e.target.value })}
@@ -239,22 +407,64 @@ export function OfferStep({ id, start, accounts, unavailable, target, ads, hasUp
             )}
             <Textarea id="ad-reference-copy" label={t("startFrom.copy")} help={t("startFrom.copyHelp")} rows={3} maxLength={5000} value={values.referenceCopy} onChange={(e) => setValues((v) => ({ ...v, referenceCopy: e.target.value }))} />
           </Fold>
-          <Fold title={t("details.title")} hint={filled ? t("details.filled", { count: filled, of: DETAILS.length }) : blocked ? undefined : t("details.byAi")}>
+          {!blocked && (
+            <div className="grid justify-items-start gap-3 border-t border-border py-4">
+              {filledStale && <p className="max-w-prose text-sm text-warning">{t("details.stale")}</p>}
+              {details?.state === "failed" && !asked && (
+                <div role="alert" className="max-w-prose text-sm">
+                  <p className="text-destructive">{errorText(details.error ?? "generic")}</p>
+                  <p className="text-text-secondary">
+                    {t("details.writtenStays")} <RunCost run={details} />
+                  </p>
+                </div>
+              )}
+              <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+                <Button ref={fillButton} type="button" variant="secondary" pending={asked || filling} onClick={fill}>
+                  {t(details?.state === "failed" ? "details.retry" : filledStale || (filled && Object.keys(filled).length) ? "details.fillAgain" : "details.fill")}
+                </Button>
+                {!filling && <p className="max-w-prose flex-1 basis-56 text-xs text-muted-foreground">{t("details.fillHelp")}</p>}
+              </div>
+              <div className="w-full">
+                {filling && lost && <Unknown />}
+                <TideProgress active={filling && !lost} label={t("details.filling")} expect={t("details.expect")} />
+              </div>
+            </div>
+          )}
+          <Fold open={detailsOpen} onToggle={setDetailsOpen} title={t("details.title")} hint={count ? t("details.filled", { count, of: DETAILS.length }) : undefined}>
             <p className="max-w-prose text-sm text-text-secondary">{t("details.intro")}</p>
             <Field id="ad-name" label={t("details.name")} help={t("details.nameHelp")} maxLength={200} autoComplete="off" value={values.name} onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))} />
             {!foreign && <div className="max-w-60">{language}</div>}
             <div className="grid items-start gap-5 @2xl/main:grid-cols-2">
               {DETAILS.map((key) => {
-                const props = { id: `ad-${key}`, label: tg(`fields.${key}`), help: tg(`help.${key}`), maxLength: maxOf(key), value: brief[key], onChange: (e: { target: { value: string } }) => setBrief({ [key]: e.target.value }) };
-                return SHORT[key] ? <Field key={key} autoComplete="off" {...props} /> : <Textarea key={key} rows={2} className="min-h-14" {...props} />;
+                const help = tg(`help.${key}`);
+                const props = {
+                  id: `ad-${key}`,
+                  label: tg(`fields.${key}`),
+                  help: isAi(key) ? t(filledStale ? "details.byAiBefore" : "details.byAi", { help }) : help,
+                  maxLength: maxOf(key),
+                  value: detailShown(key),
+                  onChange: (e: { target: { value: string } }) => {
+                    setHeld({ key, text: e.target.value });
+                    setBrief({ [key]: e.target.value });
+                  },
+                };
+                return SHORT[key] ? <Field key={key} autoComplete="off" {...props} /> : <Textarea key={key} rows={2} className="min-h-14 field-sizing-content" {...props} />;
               })}
             </div>
           </Fold>
         </div>
+        {conflicts.length > 0 && (
+          <Elsewhere onTheirs={() => settle(false)} onMine={() => settle(true)}>
+            {t("changedElsewhere", { fields: format.list(conflicts.map(nameOf)) })}
+          </Elsewhere>
+        )}
         <FormMessage error={error} />
+        {/* The bar has no room for it on a phone. */}
+        {writes && <p className="text-xs text-muted-foreground tabular-nums sm:hidden">{t("cost", { cost: format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" }) })}</p>}
       </div>
       <StepBar>
         <span className="flex items-center gap-4">
+          <SaveNote state={state} />
           {writes && <span className="text-xs text-muted-foreground tabular-nums max-sm:hidden">{t("cost", { cost: format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" }) })}</span>}
           <Button type="submit" size="lg" pending={saving || going}>
             {t(writes ? "write" : "next")}

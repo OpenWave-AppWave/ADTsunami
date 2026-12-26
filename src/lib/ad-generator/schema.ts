@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { Goal } from "@/lib/ad-goals";
 
-const text = (max: number) => z.string().trim().max(max);
+// As Postgres can store it: one text with a NUL in it would keep the whole of it from being saved.
+const text = (max: number) => z.string().trim().max(max).overwrite((value) => value.replace(/\0/g, "").toWellFormed());
 
 /** The offer side of a brief (Value Equation and Grand Slam Offer fields); every field optional but `offer`. */
 export const briefSchema = z.object({
@@ -28,27 +29,25 @@ export const CTAS = ["apply_now", "book_now", "contact_us", "download", "get_off
 export type Cta = (typeof CTAS)[number];
 export const PREFILL_FIELDS = ["full_name", "first_name", "last_name", "email", "phone_number", "city", "zip_code", "company_name", "job_title"] as const;
 
+/** One text with the picture that goes with it. */
+export const adSchema = z.object({
+  angle: text(200),
+  hook: text(300),
+  primaryText: text(3000).min(20),
+  headline: text(120).min(2),
+  description: text(120).default(""),
+  cta: z.enum(CTAS),
+  image: z.object({ concept: text(1200).min(10), onImageText: text(120).default(""), style: text(300).default("") }),
+  compliance: z.array(z.object({ issue: text(400), severity: z.enum(["info", "warning", "block"]), fix: text(400) })).max(10).default([]),
+});
+
 const leadCopy = z.object({
   analysis: z.object({ callout: text(500), angle: text(500), whyItWorks: text(1500) }).nullable().optional(),
   hooks: z
     .array(z.object({ type: z.enum(HOOK_TYPES), text: text(300).min(3), bucket: z.enum(["proven", "adjacent", "new"]) }))
     .min(6)
     .max(15),
-  ads: z
-    .array(
-      z.object({
-        angle: text(200),
-        hook: text(300),
-        primaryText: text(3000).min(20),
-        headline: text(120).min(2),
-        description: text(120).default(""),
-        cta: z.enum(CTAS),
-        image: z.object({ concept: text(1200).min(10), onImageText: text(120).default(""), style: text(300).default("") }),
-        compliance: z.array(z.object({ issue: text(400), severity: z.enum(["info", "warning", "block"]), fix: text(400) })).max(10).default([]),
-      }),
-    )
-    .min(3)
-    .max(5),
+  ads: z.array(adSchema).min(3).max(5),
   form: z.object({
     type: z.enum(["more_volume", "higher_intent"]),
     reason: text(600),
@@ -62,8 +61,13 @@ const leadCopy = z.object({
   }),
 });
 export type FormProposal = z.infer<typeof leadCopy>["form"];
-/** A version's texts; `form` is null in one written for an ad that opens no form. */
-export type CopyPackage = Omit<z.infer<typeof leadCopy>, "form"> & { form: FormProposal | null };
+/** A version's texts; `form` is null in one written for an ad that opens no form. `own`: the member wrote this text, not the AI. */
+export type CopyPackage = Omit<z.infer<typeof leadCopy>, "form" | "ads"> & { ads: (z.infer<typeof adSchema> & { own?: true })[]; form: FormProposal | null };
+/** Which text of a version is the member's own, or -1; one a member wrote alone before 029 does not say so. */
+export function ownAt({ pkg, model }: { pkg: Pick<CopyPackage, "ads">; model: string }): number {
+  const at = pkg.ads.findIndex((ad) => ad.own);
+  return at < 0 && model === "own" ? 0 : at;
+}
 
 const otherCopy = leadCopy.omit({ form: true }).transform((copy) => ({ ...copy, form: null }));
 /** What the model must return for a goal (validated before anything is stored or shown). */
