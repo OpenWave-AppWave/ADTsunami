@@ -88,6 +88,18 @@ describe("refreshCreatives (worker)", () => {
     await db.update(adMedia).set({ small: Buffer.from("kept") }).where(eq(adMedia.adId, "11"));
     await refreshCreatives(day(2), { read, image });
     expect(await small()).toBe("kept");
+    // Whoever writes another picture, also a release that knows no small copies: the copy goes with the old one.
+    await db.execute(sql`insert into ad_media (ad_id, position, bytes, type) values ('11', 0, 'other', 'image/png') on conflict (ad_id, position) do update set bytes = excluded.bytes, type = excluded.type`);
+    expect(await small()).toBeNull();
+  });
+
+  it("tries a picture again when the server could not make it small", async () => {
+    await db.insert(adMedia).values({ adId: "11", position: 0, bytes: PNG, type: "image/png" });
+    const kept = async () => (await db.select({ small: adMedia.small }).from(adMedia).where(eq(adMedia.adId, "11")))[0].small;
+    await makeSmall(undefined, async () => Promise.reject(Object.assign(new Error("killed"), { tool: "ffmpeg", signal: "SIGKILL" })));
+    expect(await kept()).toBeNull();
+    await makeSmall(undefined, async () => Buffer.from("small"));
+    expect(await kept()).toEqual(Buffer.from("small"));
   });
 
   it("backs failures off and does not retry before the wait is over", async () => {

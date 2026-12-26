@@ -278,7 +278,8 @@ async function pictureOf(adId: string): Promise<Uint8Array | null> {
   if (!bytes) return null;
   // A JPEG is always written anew: a damaged one can pass every check of ours and still end the PDF.
   if (bytes.length <= SMALL && drawable(bytes)?.format === "png") return bytes;
-  return smallPicture(bytes);
+  // A report without a picture is better than none.
+  return smallPicture(bytes).catch(() => null);
 }
 
 /** Why a report was not made, as the member reads it. */

@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
 import * as graph from "@/lib/meta-graph";
 import { allow } from "@/lib/rate-limit";
+import { toolFailure } from "@/lib/media-files";
 import { smallPicture } from "@/lib/small-picture";
 import { toStorable } from "@/lib/storable";
 import * as zernio from "@/lib/zernio";
@@ -65,7 +66,7 @@ async function store(adId: string, read: CreativeRead, now: Date, image: (url: s
         .insert(adMedia)
         .values({ adId, position, bytes: got.bytes, type: got.type, fetchedAt: now })
         // Read every day and nearly always the same: written again only when it is another picture.
-        .onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: { bytes: got.bytes, type: got.type, small: null, fetchedAt: now }, setWhere: sql`${adMedia.bytes} <> excluded.bytes` });
+        .onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: { bytes: got.bytes, type: got.type, fetchedAt: now }, setWhere: sql`${adMedia.bytes} <> excluded.bytes` });
     }
   });
 }
@@ -133,15 +134,27 @@ export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {},
 
 const SMALL_PER_TICK = 60;
 
-/** The small copies of main pictures that have none yet: a list of 50 ads would load 10 MB of whole ones. */
+/**
+ * The small copies of main pictures that have none yet: a list of 50 ads would load 10 MB of whole ones. In no order, so
+ * that one the server fails at every time does not keep the others waiting.
+ */
 export async function makeSmall(signal?: AbortSignal, small = smallPicture) {
-  const rows = await db.select({ adId: adMedia.adId }).from(adMedia).where(and(eq(adMedia.position, 0), isNull(adMedia.small))).limit(SMALL_PER_TICK);
+  const rows = await db.select({ adId: adMedia.adId }).from(adMedia).where(and(eq(adMedia.position, 0), isNull(adMedia.small))).orderBy(sql`random()`).limit(SMALL_PER_TICK);
   for (const { adId } of rows) {
     signal?.throwIfAborted();
     const mine = and(eq(adMedia.adId, adId), eq(adMedia.position, 0));
     const [row] = await db.select({ bytes: adMedia.bytes }).from(adMedia).where(mine);
+    if (!row) continue;
+    let made: Buffer | null;
+    try {
+      made = await small(row.bytes);
+    } catch (error) {
+      // The server's fault (no disk or memory, killed), not the picture's: all of them are tried again in the next tick.
+      console.error(`ad-previews: a small picture was not made (${toolFailure(error) ?? "unknown"})`);
+      return;
+    }
     // One that cannot be made smaller stands for itself, or it would be tried every minute.
-    if (row) await db.update(adMedia).set({ small: (await small(row.bytes)) ?? row.bytes }).where(and(mine, eq(adMedia.bytes, row.bytes)));
+    await db.update(adMedia).set({ small: made ?? row.bytes }).where(and(mine, eq(adMedia.bytes, row.bytes)));
   }
 }
 
@@ -232,7 +245,7 @@ export async function lookAgain(adId: string, creativeId: string | null, picture
   else await db.update(ad).set({ creativeFetchedAt: null, creativeRetryAt: null }).where(eq(ad.id, adId));
   if (picture) {
     const image = { bytes: picture.bytes, type: picture.type, fetchedAt: now };
-    await db.insert(adMedia).values({ adId, position: 0, ...image }).onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: { ...image, small: null } });
+    await db.insert(adMedia).values({ adId, position: 0, ...image }).onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: image });
   }
   const url = info.ok ? info.value?.thumbnailUrl : null;
   const thumbnail = url ? await fetchThumbnail(url) : null;

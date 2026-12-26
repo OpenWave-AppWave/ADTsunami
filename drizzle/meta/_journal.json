@@ -393,6 +393,13 @@
       "when": 1798260746754,
       "tag": "0055_ad_media_small",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798264240700,
+      "tag": "0056_ad_media_small_follows",
+      "breakpoints": true
     }
   ]
 }
