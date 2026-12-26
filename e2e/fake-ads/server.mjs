@@ -252,7 +252,10 @@ export const COPY_PACKAGE = {
     thankYou: { headline: "Dziękujemy!", text: "Oddzwonimy w ciągu 24 godzin z wyceną.", cta: "Zobacz realizacje" },
   },
 };
-/** The team's day, as the app counts how long an ad has run: for an hour or two a day it is no longer UTC's. */
+/**
+ * The team's day, as the app counts how long an ad has run: for an hour or two a day it is no longer UTC's. The end
+ * of a month and the change of the clocks are not tried by any spec.
+ */
 const teamDay = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Warsaw" });
 /** Feature 031: a row of Meta's archive as Zernio returns it with `includeMedia=true`; `days`: since when it runs. */
 const LIBRARY_PAGES = { 70001: "Zielone Ogrody", 70002: "Trawnik Pro", 70003: "Studio Kuchni" };
