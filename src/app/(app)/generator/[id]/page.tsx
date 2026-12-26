@@ -96,7 +96,8 @@ const COPIED_AT = { passage: { step: "text", label: "toText" }, picture: { step:
 /** After the texts: what still stands word for word in the ad the idea comes from, wherever people would read it. */
 async function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
   const t = await getTranslations("newAd");
-  const notes = copiedPlaces(ad);
+  // The form is made at the fourth step: before it there is nowhere to correct one.
+  const notes = copiedPlaces(ad).filter(({ where }) => where !== "form" || step !== "image");
   if (!notes.length) return null;
   return (
     <div className="grid max-w-prose gap-5">

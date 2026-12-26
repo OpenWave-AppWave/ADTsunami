@@ -284,6 +284,21 @@ describe("followed Pages", () => {
     expect(await competitors(at(5))).toMatchObject([{ running: 0, ended7: 2 }]);
   });
 
+  it("keep an ad that a search saw running between two empty answers", async () => {
+    running = [{ id: "1", page: "7" }, { id: "2", page: "7" }];
+    await follow("7");
+    await read(at(-1));
+    running = [];
+    await read(NOON);
+    running = [{ id: "1", page: "7" }];
+    await find(at(0, 5));
+    running = [];
+    await read(at(1));
+    expect([(await stored("1")).active, (await stored("2")).active]).toEqual([true, false]);
+    await read(at(2));
+    expect((await stored("1")).active).toBe(false);
+  });
+
   it("take ads that ran long before for no news, also after an empty first answer", async () => {
     await follow("7");
     await read(NOON);
@@ -449,6 +464,29 @@ describe("the daily news", () => {
     expect((await deliver()).mails).toHaveLength(1);
     await db.update(notification).set({ sentAt: null, createdAt: sql`now() - interval '8 days'` });
     expect((await deliver()).mails).toEqual([]);
+  });
+
+  it("run on in one message while the mail does not work", async () => {
+    const day = (n: number) => new Date(now.getTime() + (n - 6) * DAY);
+    await slack();
+    await saveLibraryNews(member, { slack: true });
+    await follow("7");
+    await read(day(0));
+    await queueNews(day(0));
+    for (let n = 1; n <= 6; n++) {
+      running.push(begun(String(n), "7", day(n), `Nowa ${n}`));
+      await read(day(n));
+      expect(await queueNews(day(n))).toBe(2);
+    }
+    const { mails, posts } = await deliver();
+    expect([mails.length, posts.length]).toEqual([1, 1]);
+    expect(mails[0].subject).toContain("6");
+    // What went out is not told again.
+    running.push(begun("8", "7", day(7), "Nowa 8"));
+    await read(day(7));
+    await queueNews(day(7));
+    const next = await db.select({ detail: notification.detail }).from(notification).where(sql`sent_at is null`);
+    expect(next.map((row) => row.detail)).toEqual(Array(2).fill(`${day(6).toISOString()}/${day(7).toISOString()}`));
   });
 
   it("wait before nine for Pages that are not read yet, and carry on from the last message", async () => {
@@ -644,6 +682,18 @@ describe("pictures", () => {
     expect(await stored("1")).toMatchObject({ pictureState: "none", pictureUrl: null });
     await find(at(1));
     expect((await stored("1")).pictureState).toBe("due");
+  });
+
+  it("leave the worker in peace when Meta's servers do not answer", async () => {
+    running = Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1), page: "7" }));
+    await find();
+    await follow("7");
+    let tries = 0;
+    expect(await fetchPictures(undefined, { fetch: async () => (tries++, "later"), small })).toBe(3);
+    expect(tries).toBe(3);
+    // One that fails now and then stops nothing.
+    tries = 0;
+    expect(await fetchPictures(undefined, { fetch: async () => (++tries % 2 ? "later" : image), small })).toBe(12);
   });
 
   it("are fetched by the worker for followed and saved ads only, a few at a time", async () => {

@@ -520,7 +520,7 @@ export async function ideaFor(adId: string): Promise<{ id: string; pageName: str
 // ---- Pictures
 
 const PICTURES_AT_ONCE = 3;
-const pictures = new Map<string, Promise<Buffer | null>>();
+const pictures = new Map<string, Promise<Buffer | "later" | null>>();
 const waiting: (() => void)[] = [];
 let making = 0;
 
@@ -531,7 +531,11 @@ type PictureDeps = { fetch?: typeof fetchPicture; small?: typeof smallPicture };
  * and up to 4 MB (`fetchPicture`); the whole picture is never kept.
  */
 export async function pictureOf(adId: string, deps: PictureDeps = {}): Promise<Buffer | null> {
-  if (!isId(adId)) return null;
+  const picture = isId(adId) ? await pictureNow(adId, deps) : null;
+  return picture === "later" ? null : picture;
+}
+
+async function pictureNow(adId: string, deps: PictureDeps): Promise<Buffer | "later" | null> {
   const [row] = await db.select({ picture: libraryAd.picture, state: libraryAd.pictureState }).from(libraryAd).where(eq(libraryAd.id, adId));
   if (row?.state !== "due") return row?.picture ?? null;
   let going = pictures.get(adId);
@@ -543,7 +547,7 @@ export async function pictureOf(adId: string, deps: PictureDeps = {}): Promise<B
 }
 
 /** A page of 25 ads asks for all of its pictures at once: a few are made at a time. */
-async function makePicture(adId: string, { fetch = fetchPicture, small = smallPicture }: PictureDeps): Promise<Buffer | null> {
+async function makePicture(adId: string, { fetch = fetchPicture, small = smallPicture }: PictureDeps): Promise<Buffer | "later" | null> {
   if (making >= PICTURES_AT_ONCE) await new Promise<void>((go) => waiting.push(go));
   else making++;
   try {
@@ -551,7 +555,7 @@ async function makePicture(adId: string, { fetch = fetchPicture, small = smallPi
     if (!row?.url) return null;
     const image = await fetch(row.url, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS);
     // The network or Meta failed: the link is tried again.
-    if (image === "later") return null;
+    if (image === "later") return "later";
     const picture = image === "gone" ? null : await small(image.bytes);
     // The link has ended or shows no picture: the next search or reading that finds the ad brings another one.
     await db.update(libraryAd).set({ picture, pictureUrl: null, pictureState: picture ? "done" : "none" }).where(and(eq(libraryAd.id, adId), eq(libraryAd.pictureUrl, row.url)));
@@ -559,7 +563,7 @@ async function makePicture(adId: string, { fetch = fetchPicture, small = smallPi
   } catch (error) {
     // The server's fault, not the picture's: it is asked for again.
     console.error(`ad-library: a small picture was not made (${toolFailure(error) ?? "unknown"})`);
-    return null;
+    return "later";
   } finally {
     const next = waiting.shift();
     if (next) next();
@@ -567,7 +571,7 @@ async function makePicture(adId: string, { fetch = fetchPicture, small = smallPi
   }
 }
 
-/** Worker: pictures of followed and saved ads, before Meta's links end; those nobody follows or saved are fetched when somebody looks. */
+/** Worker: tries the pictures of followed and saved ads, before Meta's links end; those nobody follows or saved are fetched when somebody looks. */
 export async function fetchPictures(signal?: AbortSignal, deps: PictureDeps = {}): Promise<number> {
   const due = await db
     .select({ id: libraryAd.id })
@@ -575,11 +579,15 @@ export async function fetchPictures(signal?: AbortSignal, deps: PictureDeps = {}
     .where(and(eq(libraryAd.pictureState, "due"), or(sql`exists (select 1 from ${libraryPage} p where p.id = ${libraryAd.pageId})`, sql`exists (select 1 from ${librarySaved} s where s.ad_id = ${libraryAd.id} and s.removed_at is null)`)))
     .orderBy(sql`random()`)
     .limit(300);
+  let [tried, failed] = [0, 0];
   for (const { id } of due) {
     signal?.throwIfAborted();
-    await pictureOf(id, deps);
+    tried++;
+    failed = (await pictureNow(id, deps)) === "later" ? failed + 1 : 0;
+    // Meta's servers do not answer: waiting for each of 300 would hold up the readings.
+    if (failed === 3) break;
   }
-  return due.length;
+  return tried;
 }
 
 // ---- The daily reading (worker, queue `ad-library`)
@@ -687,10 +695,11 @@ async function settlePage(id: string, rows: LibraryRow[], whole: boolean, now: D
         .set({ followedSeenAt: sql`case when ${libraryAd.startedOn} < ${todayOf(page.readAt ?? now)}::date - 7 then ${firstReadAt.toISOString()}::timestamp else ${now.toISOString()}::timestamp end` })
         .where(and(inArray(libraryAd.id, rows.map((r) => r.id)), isNull(libraryAd.followedSeenAt)));
     }
-    // An empty answer may be a fault: it ends the ads it does not name only when the last one, on another day, was empty too.
+    // An empty answer may be a fault: it ends the ads it does not name only when the last one, on another day, was empty too,
+    // and no search has seen them running since.
     const emptySince = rows.length ? null : (page.emptySince ?? (whole ? now : null));
     if (whole && (rows.length || (emptySince && todayOf(emptySince) < todayOf(now)))) {
-      const missing = and(eq(libraryAd.pageId, id), lt(libraryAd.lastSeenAt, now));
+      const missing = and(eq(libraryAd.pageId, id), lt(libraryAd.lastSeenAt, rows.length ? now : after(now, -DAY)));
       // The last day somebody saw it running; Meta does not say when it was stopped.
       const lastDay = sql`coalesce(${libraryAd.stoppedOn}, (${libraryAd.lastSeenAt} at time zone 'UTC' at time zone ${DEFAULT_TEAM_TIME_ZONE})::date)`;
       await tx.update(libraryAd).set({ active: false, stoppedOn: lastDay, followedEndedAt: now }).where(and(missing, isNotNull(libraryAd.followedSeenAt), isNull(libraryAd.followedEndedAt)));
@@ -786,9 +795,15 @@ export async function queueNews(now = new Date()): Promise<number> {
       .leftJoin(memberPreference, eq(memberPreference.userId, user.id))
       .where(and(inArray(libraryPage.id, pages), isNull(user.deactivatedAt), sql`coalesce(${memberPreference.libraryNews}, true)`));
     const [slack] = team.slack ? await tx.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack")) : [];
-    const detail = `${from.toISOString()}/${now.toISOString()}`;
-    const messages = [...readers.map((m) => ({ kind: "library_news" as const, channel: "email" as const, subjectId: m.id, detail })), ...(slack ? [{ kind: "library_news" as const, channel: "slack" as const, subjectId: "team", detail }] : [])];
-    if (messages.length) await tx.insert(notification).values(messages);
+    const messages = [...readers.map((m) => ({ channel: "email" as const, subjectId: m.id })), ...(slack ? [{ channel: "slack" as const, subjectId: "team" }] : [])];
+    for (const message of messages) {
+      // One that could not go out yet gives way to a message from its beginning until now. Were it on its way at this very
+      // moment, its news would come twice, never not at all.
+      const waiting = await tx.delete(notification).where(and(eq(notification.kind, "library_news"), eq(notification.channel, message.channel), eq(notification.subjectId, message.subjectId), isNull(notification.sentAt))).returning({ detail: notification.detail });
+      const begins = waiting.flatMap(({ detail }) => Date.parse(detail?.split("/")[0] ?? "") || []);
+      const since = new Date(Math.max(Math.min(from.getTime(), ...begins), now.getTime() - 7 * DAY));
+      await tx.insert(notification).values({ kind: "library_news", ...message, detail: `${since.toISOString()}/${now.toISOString()}` });
+    }
     return messages.length;
   });
 }

@@ -39,6 +39,13 @@ it("sees through styled letters and invisible characters, on either side, and cu
   expect(copiedPassage("Oﬁcjalny ﬁlm o ogrodzie pełnym zielonych roślin latem", ["Oficjalny film o ogrodzie pełnym zielonych roślin latem"], [])).toBe("Oﬁcjalny ﬁlm o ogrodzie pełnym zielonych roślin latem");
 });
 
+it("does not take emoji for words, whatever invisible characters they carry", () => {
+  const plain = "Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień";
+  expect(copiedPassage(plain, ["Zakładamy automatyczne nawadnianie ❤️ i robota koszącego w jeden dzień"], [])).toBe(plain);
+  expect(copiedPassage("✔️ szybko ✔️ tanio ✔️ solidnie ✔️", ["✔️ szybko ✔️ tanio ✔️ solidnie ✔️"], [])).toBeNull();
+  expect(copiedPassage("✔️✔️ ✔️ ✔️ ✔️ ✔️ ✔️ nasze", ["✔️ ✔️ ✔️ ✔️ ✔️ ✔️ ✔️ cudze"], [])).toBeNull();
+});
+
 it("marks each text of the form, with a passage the database takes", () => {
   const long = Array.from({ length: 60 }, () => "ogród🌱").join(" ");
   const form = { type: "more_volume" as const, reason: "", intro: { headline: "", text: THEIRS }, prefill: ["email" as const], questions: [{ text: "Jaki?", kind: "multiple_choice" as const, options: ["Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień"], qualifying: true, condition: "" }], privacyNote: "", thankYou: { headline: "", text: long, cta: "" } };
@@ -67,6 +74,8 @@ describe("copiedPlaces", () => {
   it("goes by the picture that was chosen, not by the words meant for one", () => {
     expect(at({ imageId: "own" })).toEqual(["passage: cudzy nagłówek", "form: cudzy wstęp", "form: cudze pytanie"]);
     expect(at({ imageId: "drawn" })).toContain("picture: stary napis");
+    // The cover of an own video is not among the ad's pictures.
+    expect(at({ imageId: "cover" }).filter((place) => place.startsWith("picture"))).toEqual([]);
   });
 
   it("goes by the form that is used", () => {

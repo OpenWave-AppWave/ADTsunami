@@ -395,7 +395,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   in `library_call` (`ask` in `ad-library.ts`): 40 an hour for the team, 20 of them at most for the worker and 20 for one
   member; after a `429` everybody waits. The worker (queue `ad-library`, every quarter from 06:15) reads each followed Page once
   a day. An ad has ended only when a whole list does not name it, and an empty one counts only after another empty one on an
-  earlier day (`empty_since`); neither the first reading of a Page nor an ad that began a week before the last reading is news. How long ads stay: `pruneLibrary` (7 days after a search, 30 after a Page was let go, a year after
+  earlier day (`empty_since`) and for ads no search saw in the last 24 hours; neither the first reading of a Page nor an ad that began a week before the last reading is news. How long ads stay: `pruneLibrary` (7 days after a search, 30 after a Page was let go, a year after
   the end on a followed Page, saved ones until somebody takes them out, and none while an `ad_brief` worked on in the last 90 days
   takes up its idea). What an ad says and shows is a stranger's:
   `ad_snapshot_url` and whole target addresses are not kept, pictures come only from Meta's hosts (`fetchPicture`, up to 4 MB)

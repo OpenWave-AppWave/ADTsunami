@@ -17,7 +17,7 @@ function wordsIn(text: string): Word[] {
   const from: [number, number][] = [];
   let at = 0;
   for (const char of text) {
-    const shown = /\p{Cf}/u.test(char) ? "" : char.normalize("NFKC");
+    const shown = /[\p{Cf}\p{Variation_Selector}]/u.test(char) ? "" : char.normalize("NFKC");
     for (let i = 0; i < shown.length; i++) from.push([at, at + char.length]);
     plain += shown;
     at += char.length;
@@ -73,14 +73,14 @@ export type CopiedPlace = { where: "passage" | "picture" | "form"; passage: stri
 
 /**
  * What of an ad as it stands would show people words of the ad its idea comes from: in the picked text, on its picture
- * (a photo of ours carries no words of the AI) and in the new form, as far as its questions were taken.
+ * (a photo of ours, or the cover of a video, carries no words of the AI) and in the new form, as far as its questions were taken.
  */
 export function copiedPlaces({ flow: { goal, pick, imageId, place }, versions, images }: Kept): CopiedPlace[] {
   const picked = versions.find((v) => v.id === pick?.versionId);
   if (!pick || !picked) return [];
   const image = images.find((i) => i.id === imageId);
   // A generated picture shows the words of the version it was made for.
-  const drawn = image ? (image.format === UPLOAD ? null : image) : pick;
+  const drawn = !imageId ? pick : image && image.format !== UPLOAD ? image : null;
   const marks = (from: Flag[] | undefined, keep: (flag: Flag) => boolean) => (from ?? []).flatMap((flag) => (flag.message === "copied_words" && flag.text && keep(flag) ? [flag.text] : []));
   const form = goal === "leads" && place?.form?.kind !== "existing" ? picked.pkg.form : null;
   const chosen = place?.form?.kind === "new" ? place.form.questions : null;
