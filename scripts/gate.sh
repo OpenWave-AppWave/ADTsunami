@@ -107,8 +107,6 @@ run() {
 }
 
 database() {
-  # Still running when the browsers start, which wait for nobody.
-  renice -n 10 "$BASHPID"
   stack 0
   docker compose up -d --wait db
   pnpm test:db --reporter=default --reporter=json --outputFile.json="$LOGS/database.json"
@@ -133,12 +131,9 @@ part() {
 echo "$COMMIT"
 run image image
 run listed listed
-if [ -z "$ONLY" ]; then
-  run types pnpm typecheck
-  run lint pnpm lint
-  run unit pnpm test
-  run database database
-fi
+# Some unit tests measure time, and browsers on a busy machine see pages before they answer: the unit tests share the
+# processors with the build alone, the parts with nothing.
+if [ -z "$ONLY" ]; then run unit pnpm test; fi
 
 while ((${#name[@]})); do
   code=0
@@ -151,8 +146,14 @@ while ((${#name[@]})); do
     exit 1
   fi
   echo "ok   $job, $took s"
-  if [ "$job" = image ]; then
-    echo "     $(<"$LOGS/image.id")"
+  if [ "$job" = unit ]; then
+    run types pnpm typecheck
+    run lint pnpm lint
+    run database database
+  fi
+  if ((${#name[@]} == 0)) && [ -z "${PARTS_RUN:-}" ]; then
+    PARTS_RUN=1
+    echo "     every part on $(<"$LOGS/image.id")"
     for n in ${ONLY:-$(seq "$PARTS")}; do run "part-$n" part "$n"; done
   fi
 done
