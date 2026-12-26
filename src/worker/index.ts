@@ -235,7 +235,7 @@ await boss.work("recordings-sweep", beating(async () => {
 }));
 await requeueRecordings();
 // Every 5 minutes: files of the last hour whose recording was erased while the server stopped at writing them. Older ones
-// wait for the sweep above, so that a worker on a database not restored yet does not empty the volume at once.
+// wait for the sweep above.
 await boss.createQueue("recordings-orphans", { policy: "stately", expireInSeconds: 60 });
 await boss.schedule("recordings-orphans", "*/5 * * * *", null, { tz: "UTC" });
 await boss.work("recordings-orphans", beating(async () => {

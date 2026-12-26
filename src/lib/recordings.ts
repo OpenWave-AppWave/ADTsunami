@@ -518,6 +518,8 @@ export async function pendingRecordings() {
 }
 
 const HOUR = 3_600_000;
+/** More files without a row than this are removed only while they are at most half of all. */
+const MOST_ORPHANS = 20;
 
 /**
  * Daily, before what waits for the worker is queued: an upload whose file is whole, because the server failed at its very
@@ -537,7 +539,9 @@ export async function sweepRecordings(now = new Date()): Promise<{ abandoned: nu
 /**
  * Removes files without a row (a lead deleted with its recordings, a server that stopped between writing a file and asking
  * for its row), of those written after `since` (ms). A row is always there before its first file, so an upload in progress
- * is never touched. The audio made for a transcript that is there goes too.
+ * is never touched. The audio made for a transcript that is there goes too. Nothing is removed on a database without a
+ * lead (an erased one keeps its row) or one that does not know most of the files: it may not be restored yet, and they may
+ * be in no backup.
  */
 export async function removeOrphans(since = 0): Promise<number> {
   const names = await readdir(recordingsDir()).catch(() => [] as string[]);
@@ -548,6 +552,13 @@ export async function removeOrphans(since = 0): Promise<number> {
   }
   if (!byId.size) return 0;
   const known = new Map((await db.select({ id: leadRecording.id, transcribed: isNotNull(leadRecording.transcript).mapWith(Boolean) }).from(leadRecording).where(inArray(leadRecording.id, [...byId.keys()]))).map((r) => [r.id, r.transcribed]));
+  const unknown = [...byId].reduce((sum, [id, files]) => sum + (known.has(id) ? 0 : files.length), 0);
+  const strange = (unknown > MOST_ORPHANS && unknown > [...byId.values()].flat().length / 2) || !(await db.select({ id: lead.id }).from(lead).limit(1)).length;
+  if (strange) {
+    // Once a day is enough: the job of every 5 minutes says nothing.
+    if (!since) console.error(`recordings-sweep: files without a recording kept: ${unknown} (is the database restored?)`);
+    return 0;
+  }
   let orphans = 0;
   for (const [id, files] of byId) {
     if (known.get(id)) await rm(filePath(id, ".ogg"), { force: true });

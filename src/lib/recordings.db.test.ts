@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -345,6 +345,49 @@ describe("recording lifecycle", () => {
     const { id } = await upload(readFileSync(sine));
     expect(await deleteRecording(id.toUpperCase())).toEqual({ ok: true });
     expect(files(id)).toEqual([]);
+  });
+
+  describe("cleaning a volume whose recordings the database does not know", () => {
+    /** A volume with this many files without a recording and with one; how many of the first and of the second are left after `clean`. */
+    const left = async (unknown: number, known: number, clean: () => Promise<unknown>) => {
+      const volume = mkdtempSync(join(dir, "volume-"));
+      vi.stubEnv("RECORDINGS_DIR", volume);
+      const rows = known ? await db.insert(leadRecording).values(Array.from({ length: known }, () => ({ leadId, fileName: "g.ogg", mime: "audio/ogg", sizeBytes: 1, status: "done" as const }))).returning({ id: leadRecording.id }) : [];
+      const strangers = Array.from({ length: unknown }, () => randomUUID());
+      for (const id of [...strangers, ...rows.map((r) => r.id)]) writeFileSync(join(volume, id), "x");
+      await clean();
+      const names = new Set(readdirSync(volume));
+      return [strangers.filter((id) => names.has(id)).length, rows.filter((r) => names.has(r.id)).length];
+    };
+    let logged: MockInstance<typeof console.error>;
+    beforeEach(() => void (logged = vi.spyOn(console, "error").mockImplementation(() => {})));
+    afterEach(() => logged.mockRestore());
+
+    it("removes nothing when they are most of the files, and says once a day how many it kept", async () => {
+      expect(await left(25, 0, () => sweepRecordings())).toEqual([25, 0]);
+      expect(logged.mock.calls).toEqual([["recordings-sweep: files without a recording kept: 25 (is the database restored?)"]]);
+      // Copied back without their times, every file looks new to the job of every 5 minutes.
+      expect(await left(25, 0, () => removeOrphans(Date.now() - 3_600_000))).toEqual([25, 0]);
+      expect(logged).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes not even one on a database without any lead", async () => {
+      await db.delete(lead);
+      expect(await left(1, 0, () => sweepRecordings())).toEqual([1, 0]);
+      expect(await left(1, 0, () => removeOrphans(Date.now() - 3_600_000))).toEqual([1, 0]);
+      expect(logged.mock.calls).toEqual([["recordings-sweep: files without a recording kept: 1 (is the database restored?)"]]);
+    });
+
+    it("cleans up a few as always, also when they are all there is", async () => {
+      expect(await left(3, 5, () => sweepRecordings())).toEqual([0, 5]);
+      expect(await left(20, 0, () => sweepRecordings())).toEqual([0, 0]);
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it("stops only above half of all files", async () => {
+      expect(await left(21, 21, () => sweepRecordings())).toEqual([0, 21]);
+      expect(await left(21, 20, () => sweepRecordings())).toEqual([21, 20]);
+    });
   });
 
   it("two requests that finish the same upload keep its file", async () => {
