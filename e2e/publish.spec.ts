@@ -150,10 +150,23 @@ test("natively: the summary previews the ad, waits for the compliance ticks and 
   }
   expect(adWrites(await fake("/__log"))).toEqual([]);
 
+  // A note that came since is shown with the refusal, beside the tick there was, and nothing is created.
+  const added = "Podaj, dla kogo jest rabat.";
+  const pickOf = `from ad_brief b where b.id = '${briefPath.split("/").at(-1)}' and v.id = (b.flow->'pick'->>'versionId')::uuid;`;
+  const notes = "array['ads', b.flow->'pick'->>'adIndex', 'compliance']";
+  sql(`update ad_copy_version v set content = jsonb_set(content, ${notes}, content #> ${notes} || '[{"severity":"warning","issue":"${added}","fix":""}]') ${pickOf}`);
+  await page.getByRole("button", { name: n.check.create }).click();
+  const late = summary.getByRole("checkbox", { name: new RegExp(added) });
+  await expect(late).not.toBeChecked();
+  await expect(note).toBeChecked();
+  expect(adWrites(await fake("/__log"))).toEqual([]);
+  await late.check();
+
   // The page is the summary: its one button creates the ad.
   await page.getByRole("button", { name: n.check.create }).click();
 
   await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  sql(`update ad_copy_version v set content = content #- (${notes} || '-1'::text) ${pickOf}`);
   const publishId = page.url().split("/").at(-1) as string;
   await expect(page.getByRole("heading", { name: "Ogród bez pracy w 1 dzień", level: 1 })).toBeVisible();
   await expect(page.getByText(t.result.states.created, { exact: true })).toBeVisible();
