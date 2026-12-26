@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 // Types only: the server modules stay out of the browser bundle.
 import type { AdObject } from "@/db/schema";
 import type { BulkPreviewObject } from "@/lib/ad-changes";
-import { heldText, type Hold, LIMITS, spendingText, spendingTotal } from "@/lib/ad-change-text";
+import { ENDS_BULK, heldText, type Hold, LIMITS, spendingText, spendingTotal } from "@/lib/ad-change-text";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -108,9 +108,9 @@ export function BulkStatus({
       else toast({ title: t("partial", { after, done, count: result.results.length }), variant: "error" });
     });
 
-  // A limit stopped the run: what is left was not asked for.
-  const limited = results?.filter((r) => !r.outcome.ok && LIMITS.includes(r.outcome.error)) ?? [];
-  const limit = limited[0]?.outcome;
+  // A limit, or the end of the session, stopped the run: what is left was not asked for.
+  const left = results?.filter((r) => !r.outcome.ok && ENDS_BULK.includes(r.outcome.error)) ?? [];
+  const end = left[0]?.outcome;
   const again = results ? results.filter((r) => !r.outcome.ok && (READ_AGAIN.includes(r.outcome.error) || LIMITS.includes(r.outcome.error))).map((r) => r.id) : noBudget.length > 0 && preview ? preview.map((o) => o.id) : [];
   const group = (title: string, list: BulkPreviewObject[], line: (o: BulkPreviewObject) => string | null, below?: (o: BulkPreviewObject) => string | null) =>
     list.length > 0 && (
@@ -157,16 +157,16 @@ export function BulkStatus({
           <div className="grid max-h-[50dvh] gap-4 overflow-y-auto">
             {results ? (
               <>
-                {limit && !limit.ok && (
+                {end && !end.ok && (
                   <p className="text-sm text-warning">
-                    {t("left", { after, done: results.filter((r) => r.outcome.ok).length, count: results.length, left: limited.length })} {errorText(limit.error)}
+                    {t("left", { after, done: results.filter((r) => r.outcome.ok).length, count: results.length, left: left.length })} {errorText(end.error)}
                   </p>
                 )}
                 <ul aria-label={t("results")} className="grid gap-1 text-sm">
                   {results.map((r) => (
                     <li key={r.id} className="flex min-w-0 flex-wrap justify-between gap-x-3">
                       <span className="min-w-0 break-words">{names.get(r.id) ?? r.id}</span>
-                      <span className={r.outcome.ok ? "text-success" : "text-destructive"}>{r.outcome.ok ? t(after === "paused" ? "paused" : "resumed") : LIMITS.includes(r.outcome.error) ? t("notAsked") : errorText(r.outcome.error)}</span>
+                      <span className={r.outcome.ok ? "text-success" : "text-destructive"}>{r.outcome.ok ? t(after === "paused" ? "paused" : "resumed") : ENDS_BULK.includes(r.outcome.error) ? t("notAsked") : errorText(r.outcome.error)}</span>
                       {heldOf(r) && <span className="w-full text-xs text-text-secondary">{heldOf(r)}</span>}
                       {!r.outcome.ok && <MetaSays detail={r.outcome.detail} />}
                     </li>

@@ -351,7 +351,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   may spend: the live budgets that apply (`ChangePreview.spends`) are shown, recorded with the preview and read again
   right before the write (`resume_budget_unknown`, `resume_budget_changed`). `spends.heldBy` says what still keeps it from
   running (campaign or ad set off, ended), in every text about resuming. A key that was answered is spent: the dialog reads
-  anew and keeps the typed amount. `change_limit` and `provider_limit` (`LIMITS`) also end a bulk change.
+  anew and keeps the typed amount. What ends a bulk change is in `ENDS_BULK`: a limit, or a member
+  whose session ended (`applyBulkStatus` asks for each object).
 - A write without an answer whose value does not show afterwards closes `failed` with `change_unknown`: the history calls
   it "Not known" (`shownState`), the team is told, a sync is asked for, and `MAY_HAVE_LANDED` counts it as a change. For 5
   minutes no other change of that budget goes out while Meta still shows the old amount (`change_settling`). A new code

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adAccountGoal, adChange, adDay, adset, analysisView, campaign, lead, metaConnection, notification } from "@/db/schema";
+import { ad, adAccount, adAccountGoal, adChange, adDay, adset, analysisView, campaign, lead, metaConnection, notification, session, user } from "@/db/schema";
 import { accountTotals, adAnalysis, analysisRows, parseAnalysisFilters } from "@/lib/ad-analysis";
 import { applyBulkStatus, BULK_MAX, bulkStatusRequest, previewBulkStatus } from "@/lib/ad-changes";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
@@ -10,8 +10,9 @@ import { createView, deleteView, listViews, renameView } from "@/lib/analysis-vi
 import { db } from "@/lib/db";
 import { encryptSecret } from "@/lib/secrets";
 import { addDays } from "@/lib/report-period";
-import { createMember } from "@/lib/team";
+import { createMember, stillSignedIn, type Tx } from "@/lib/team";
 import { knowLeads } from "@/test/leads-known";
+import { signedIn } from "@/test/signed-in";
 
 // Feature 020, phase B. These tests own the ads tables (they start clean). Meta is a stubbed fetch that answers live
 // reads of the account's ads and records every write.
@@ -285,6 +286,32 @@ describe("bulk pause and resume", () => {
     const waits = { ok: false, error: "provider_limit" };
     expect(results.map((r) => r.outcome)).toEqual([{ ok: true, readBack: "paused" }, waits, waits]);
     expect(writesSent).toBe(2);
+  });
+
+  it("ends with the member's access: what was not asked for yet stays as it was and is said to be", async () => {
+    const left = await createMember(`left.${randomBytes(4).toString("hex")}@db-test.example`, "Left Tester", "db-test-password-1234");
+    if (!left.ok) throw new Error("member");
+    const by = await signedIn(left.userId);
+    const signedOut = () => db.delete(session).where(eq(session.id, by.sessionId));
+    const deactivated = () => db.update(user).set({ deactivatedAt: new Date() }).where(eq(user.id, by.id));
+    const answered = globalThis.fetch;
+    // The second ends the access of a member asked for without a session.
+    for (const [ends, allowed] of [[signedOut, (tx: Tx) => stillSignedIn(tx, by.id, by.sessionId)], [deactivated, undefined]] as const) {
+      live = { "7981": "ACTIVE", "7983": "ACTIVE", "7984": "ACTIVE" };
+      const preview = await previewBulkStatus(by.id, ACCOUNT, "ad", ["7981", "7983", "7984"]);
+      if (!preview.ok) throw new Error(preview.error);
+      let sent = 0;
+      vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
+        const answer = await answered(input, init);
+        if (init.method === "POST" && ++sent === 1) await ends();
+        return answer;
+      });
+      const results = await applyBulkStatus(by.id, { type: "ad", after: "paused", items: preview.objects.map(({ key, id }) => ({ key: key as string, id })) }, allowed);
+      const ended = { ok: false, error: "unauthorized" };
+      expect(results.map((r) => r.outcome)).toEqual([{ ok: true, readBack: "paused" }, ended, ended]);
+      expect([sent, live]).toEqual([1, { "7981": "PAUSED", "7983": "ACTIVE", "7984": "ACTIVE" }]);
+      expect(await db.select().from(adChange).where(and(eq(adChange.requestedBy, by.id), eq(adChange.state, "pending")))).toEqual([]);
+    }
   });
 
   it(`refuses ads of another account and more than ${BULK_MAX} ads in one confirmation`, async () => {

@@ -21,7 +21,7 @@ import {
 import { endDate, type LiveObject, type ObjectSetup, type ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type HeldBudget, type Hold, isUnknown, LIMITS, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
+import { ENDS_BULK, type HeldBudget, type Hold, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -33,7 +33,7 @@ import * as graph from "@/lib/meta-graph";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
-import { isUniqueViolation, type Result, type Tx } from "@/lib/team";
+import { actorIsActive, type Allowed, isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 014 (constitution IV): pausing and resuming campaigns, ad sets and ads, and changing budgets, only after a
@@ -604,15 +604,16 @@ export const bulkStatusRequest = z.object({
 
 /**
  * Confirms a bulk pause or resume: each previewed object through `applyChange`, one after another, each with its own
- * outcome. After a limit nothing more is asked: the rest has the same outcome, and stays as it was.
+ * outcome. It may take minutes, so `allowed` is asked again for each one, in the transaction that records it. After a
+ * limit, or once it is not allowed any more, nothing more is asked: the rest has the same outcome, and stays as it was.
  */
-export async function applyBulkStatus(memberId: string, { type, after, items }: z.infer<typeof bulkStatusRequest>): Promise<{ id: string; outcome: ChangeOutcome }[]> {
+export async function applyBulkStatus(memberId: string, { type, after, items }: z.infer<typeof bulkStatusRequest>, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<{ id: string; outcome: ChangeOutcome }[]> {
   const before = after === "active" ? "paused" : "active";
   const results: { id: string; outcome: ChangeOutcome }[] = [];
-  let limit: ChangeOutcome | null = null;
+  let end: ChangeOutcome | null = null;
   for (const { key, id } of items) {
-    const outcome: ChangeOutcome = limit ?? (await applyChange(memberId, { key, type, id, field: "status", before, after }));
-    if (!outcome.ok && LIMITS.includes(outcome.error)) limit = outcome;
+    const outcome: ChangeOutcome = end ?? (await applyChange(memberId, { key, type, id, field: "status", before, after }, async (tx) => ((await allowed(tx)) ? null : "unauthorized")));
+    if (!outcome.ok && ENDS_BULK.includes(outcome.error)) end = outcome;
     results.push({ id, outcome });
   }
   return results;
