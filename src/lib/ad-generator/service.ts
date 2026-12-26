@@ -4,6 +4,7 @@ import { z } from "zod";
 import { accountEvent, ad, adAccount, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, libraryAd, user } from "@/db/schema";
 import { dayRead } from "@/lib/ad-backfill";
 import { GOALS } from "@/lib/ad-goals";
+import { ideaFor } from "@/lib/ad-library";
 import { LIBRARY_ID } from "@/lib/ad-library-rows";
 import { removeVideoFiles } from "@/lib/ad-videos";
 import { copiedFlags } from "@/lib/copied-words";
@@ -338,6 +339,8 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     const referenceCopy = offer.referenceCopy || null;
     const source = before && sourceOf({ ...before, flow });
     const inspirationId = taken === undefined ? (before?.inspirationId ?? null) : (inspiration?.id ?? null);
+    // Its notes go with an idea let go of; what a member wrote over them stays.
+    if (before?.inspirationId && !inspirationId && flow.hint && flow.hint === (await ideaFor(before.inspirationId))?.notes) flow.hint = null;
     const ownName = before && autoName(briefOf(before.brief, flow));
     if (before) await rememberSource(tx, before, flow);
     // What the AI wrote stays, and is known to be for another offer.

@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
-import { ad, adAccount, adBrief, adCopyVersion, adDay, adImage, appSetting, campaign, generationCost, lead } from "@/db/schema";
+import { ad, adAccount, adBrief, adCopyVersion, adDay, adImage, appSetting, campaign, generationCost, lead, libraryAd } from "@/db/schema";
+import { ideaFor } from "@/lib/ad-library";
 import { db } from "@/lib/db";
 import { withoutMetadata } from "@/lib/image-metadata";
 import type { RunwareOutcome } from "@/lib/runware";
@@ -190,6 +191,20 @@ describe("briefs", () => {
     await saveBrief(id, input({ name: "Mój kurs", brief: { offer: "Kurs strzyżenia" } }), memberId);
     await saveBrief(id, input({ name: "Mój kurs", brief: { offer: "Kurs koloryzacji" } }), memberId);
     expect((await getBrief(id))?.name).toBe("Mój kurs");
+  });
+
+  it("lets go of another ad's idea with its notes, and keeps notes a member wrote over them", async () => {
+    const idea = { hook: "Zaczyna od braku czasu.", promise: "", proof: "", call: "", form: "", takeOver: "Zacznij od kłopotu." };
+    await db.insert(libraryAd).values({ id: "9100", pageId: "91", pageName: "Firma", content: { bodies: ["Inne słowa"], titles: [], captions: [], descriptions: [], hosts: [], platforms: [], languages: [], kind: "image" }, active: true, idea, keepUntil: new Date(Date.now() + 86_400_000) });
+    const notes = (await ideaFor("9100"))!.notes;
+    for (const [hint, left] of [[notes, null], ["Krócej i weselej", "Krócej i weselej"]] as const) {
+      const made = await saveBrief(null, input({ inspirationId: "9100", hint }), memberId);
+      const id = made.ok ? made.id : "";
+      await saveBrief(id, input(), memberId);
+      expect(await getBrief(id)).toMatchObject({ inspiration: { id: "9100" }, flow: { hint } });
+      await saveBrief(id, input({ inspirationId: null }), memberId);
+      expect(await getBrief(id)).toMatchObject({ inspiration: null, flow: { hint: left } });
+    }
   });
 
   it("keeps one reference: a known ad or an uploaded image (checked by its bytes), plus pasted copy", async () => {

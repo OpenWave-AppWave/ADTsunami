@@ -170,6 +170,7 @@ async function Texts({ ad, version }: StepProps) {
       start={start}
       pinned={pinned !== undefined}
       hint={hint ?? ""}
+      inspired={ad.inspiration !== null}
       copied={shown?.flags.filter((flag) => flag.message === "copied_words") ?? []}
       blocked={blocked.texts}
       more={shown && <More id={ad.id} versions={ad.versions} shown={shown} />}

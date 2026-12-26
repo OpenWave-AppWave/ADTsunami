@@ -130,6 +130,8 @@ export function OfferStep({ id, memberId, start, kept, hint, inspiration = null,
   // ---- Keeping what is typed
 
   const latest = useRef({ values, base });
+  /** The idea is let go of on this page, and whether that is kept. */
+  const dropping = useRef<"no" | "asked" | "kept">("no");
   const latestFile = useRef(file);
   useEffect(() => {
     latest.current = { values, base };
@@ -141,16 +143,18 @@ export function OfferStep({ id, memberId, start, kept, hint, inspiration = null,
     const { values: now, base: from } = latest.current;
     const sent = offerToKeep(now, first.typed, first.base, from);
     const before = onTheWay.current;
-    if (!id || sameOffer(sent, (leaving && before) || from)) return "saved";
+    const dropped = dropping.current === "asked";
+    if (!id || (!dropped && sameOffer(sent, (leaving && before) || from))) return "saved";
     if (sent.brief.offer.trim().length < MIN_OFFER) return "short";
     onTheWay.current = sent;
-    const result = await change(() => runLeaving("saveBrief", id, { ...sent, dropUpload: false }, from, before));
+    const result = await change(() => runLeaving("saveBrief", id, { ...sent, dropUpload: false, ...(dropped && { inspirationId: null }) }, from, before));
     if (onTheWay.current === sent && !unanswered(result)) onTheWay.current = undefined;
     if (!result.ok) {
       setError(errorText(result.error));
       return "failed";
     }
     setError(null);
+    if (dropped) dropping.current = "kept";
     taken(result.kept, result.conflicts, sent);
     return result.conflicts.length ? "conflict" : "saved";
   };
@@ -213,6 +217,8 @@ export function OfferStep({ id, memberId, start, kept, hint, inspiration = null,
   /** Whether going on asks for texts: there are none, or they are for something else. Ones being written are enough, and so is the member's own: beside it the AI is asked at the next step. */
   const needsTexts = (stale: boolean) => !blocked && !hasOwn && !writing?.own && (isActive(texts) ? texts.stale || stale : stale || !(hasTexts || texts?.versionId));
   const writes = needsTexts(dirty || (!isActive(texts) && (writing?.kept.stale ?? false)));
+  // Texts that repeat the other ad are written once more, and paid once more.
+  const cost = t(idea ? "costMost" : "cost", { cost: format.number(COPY_ESTIMATE_USD * (idea ? 2 : 1), { style: "currency", currency: "USD" }) });
   const count = DETAILS.filter((key) => brief[key].trim()).length;
 
   // ---- The details by the AI
@@ -363,7 +369,11 @@ export function OfferStep({ id, memberId, start, kept, hint, inspiration = null,
           <div className="grid max-w-prose justify-items-start gap-1 text-sm">
             <p className="[overflow-wrap:anywhere]">{t("idea.from", { name: idea.pageName })}</p>
             <p className="text-text-secondary">{t("idea.help")}</p>
-            <Button type="button" variant="link" className="px-0" onClick={() => setDropIdea(true)}>
+            <Button type="button" variant="link" className="px-0" onClick={() => {
+                setDropIdea(true);
+                dropping.current = "asked";
+                if (id) autosave.later();
+              }}>
               {t("idea.drop")}
             </Button>
           </div>
@@ -440,7 +450,7 @@ export function OfferStep({ id, memberId, start, kept, hint, inspiration = null,
             <p className="max-w-prose text-sm text-text-secondary">{t(handoff === "refresh" ? "startFrom.refresh" : "startFrom.intro")}</p>
             {savedOffer && (
               <p className="text-sm">
-                <Link href={`/generator/new?${new URLSearchParams({ offer: savedOffer.id, ...(values.accountId && { account: values.accountId }) })}`} className="underline underline-offset-4">
+                <Link href={`/generator/new?${new URLSearchParams({ offer: savedOffer.id, ...(idea && { inspiration: idea.id }), ...(values.accountId && { account: values.accountId }) })}`} className="underline underline-offset-4">
                   {t("startFrom.savedOffer", { name: savedOffer.name })}
                 </Link>
               </p>
@@ -524,12 +534,12 @@ export function OfferStep({ id, memberId, start, kept, hint, inspiration = null,
         )}
         <FormMessage error={error} />
         {/* The bar has no room for it on a phone. */}
-        {writes && <p className="text-xs text-muted-foreground tabular-nums sm:hidden">{t("cost", { cost: format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" }) })}</p>}
+        {writes && <p className="text-xs text-muted-foreground tabular-nums sm:hidden">{cost}</p>}
       </div>
       <StepBar>
         <span className="flex items-center gap-4">
           <SaveNote state={state} />
-          {writes && <span className="text-xs text-muted-foreground tabular-nums max-sm:hidden">{t("cost", { cost: format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" }) })}</span>}
+          {writes && <span className="text-xs text-muted-foreground tabular-nums max-sm:hidden">{cost}</span>}
           <Button ref={goOn} type="submit" size="lg" pending={saving || going}>
             {t(writes ? "write" : "next")}
           </Button>

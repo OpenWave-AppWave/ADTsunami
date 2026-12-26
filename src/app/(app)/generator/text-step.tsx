@@ -62,6 +62,8 @@ type Props = {
   hint: string;
   /** What of the texts (by their number) stands word for word in the ad whose idea they take up. */
   copied: { ad: number | null; field: string; text?: string }[];
+  /** It takes up the idea of another ad: texts that repeat it are written, and paid, twice. */
+  inspired: boolean;
   blocked: AiBlock;
   /** History, export and the whole package, folded. */
   more?: ReactNode;
@@ -81,7 +83,7 @@ const wordsOf = ({ primaryText, headline, description, cta }: AdText): AdText =>
 const samePick = (a: Picked | null, b: Picked | null) => a?.versionId === b?.versionId && a?.adIndex === b?.adIndex;
 
 /** Step 2: the texts as ads, each as soon as it is written; one is picked and corrected in place. Without the AI the member writes the text. */
-export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pinned, hint: kept, copied, blocked, more }: Props) {
+export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pinned, hint: kept, copied, inspired, blocked, more }: Props) {
   const t = useTranslations("newAd.text");
   const tg = useTranslations("generator");
   const errorText = useErrorText("newAd");
@@ -308,7 +310,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
   const notes = card?.ready ? card.notes : [];
   /** Nothing but the member's own text: the AI can still write some beside it, when they ask and know the price. */
   const onlyOwn = writesOwn || (cards.length > 0 && !written.length);
-  const cost = format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" });
+  const cost = t(inspired ? "costMost" : "cost", { cost: format.number(COPY_ESTIMATE_USD * (inspired ? 2 : 1), { style: "currency", currency: "USD" }) });
 
   return (
     <form
@@ -360,7 +362,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
                 <Button type="button" variant="secondary" size="sm" pending={asked} onClick={() => write()}>
                   {t("anew")}
                 </Button>
-                <span className="text-xs text-muted-foreground tabular-nums">{t("cost", { cost })}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{cost}</span>
               </span>
             )}
           </div>
@@ -465,7 +467,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
               <Button type="button" variant="secondary" pending={asked} onClick={() => write()}>
                 {t("beside")}
               </Button>
-              <span className="text-xs text-muted-foreground tabular-nums">{t("cost", { cost })}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{cost}</span>
             </span>
             <p className="text-text-secondary">{t("besideHelp")}</p>
           </div>
@@ -486,7 +488,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
                   <Button type="button" variant="secondary" pending={asked} onClick={() => write({ hint })}>
                     {t("rewrite")}
                   </Button>
-                  <span className="text-xs text-muted-foreground tabular-nums">{t("cost", { cost })}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{cost}</span>
                 </div>
               </div>
             ) : (
