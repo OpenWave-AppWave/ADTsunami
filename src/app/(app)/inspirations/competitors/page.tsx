@@ -15,7 +15,7 @@ import { smtpStatus } from "@/lib/system-mail";
 import { Head } from "../head";
 import { FollowForm } from "./follow-form";
 import { NewsSettings } from "./news-settings";
-import { FollowedTitle } from "./followed-title";
+import { AfterStopping } from "./after-stopping";
 import { isWaiting, PageState } from "./page-state";
 import { RetryProblem } from "./retry-problem";
 
@@ -38,6 +38,7 @@ export default async function CompetitorsPage() {
   return (
     <div className="grid gap-10">
       {pages.some(isWaiting) && <AutoRefresh everyMs={5000} />}
+      <AfterStopping heading="followed-title" />
       <Head intro={t("intro")} />
       {problem && <RetryProblem error={problem} />}
       {pages.length === 0 && (
@@ -53,7 +54,9 @@ export default async function CompetitorsPage() {
       )}
       {pages.length > 0 && (
         <section aria-labelledby="followed-title" className="grid max-w-work gap-3">
-          <FollowedTitle>{t("list", { count: pages.length, max: MAX_FOLLOWED })}</FollowedTitle>
+          <h2 id="followed-title" tabIndex={-1} className="text-base font-medium tabular-nums outline-none">
+            {t("list", { count: pages.length, max: MAX_FOLLOWED })}
+          </h2>
           <ul className="grid border-t border-border">
             {pages.map((page) => (
               <li key={page.id} className="relative grid gap-x-8 gap-y-3 border-b border-border px-2 py-4 hover:bg-accent @3xl/main:grid-cols-[minmax(0,1fr)_auto]">

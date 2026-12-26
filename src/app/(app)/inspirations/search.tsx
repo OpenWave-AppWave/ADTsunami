@@ -152,7 +152,8 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
               value={typed.q}
               onChange={(e) => set({ q: e.target.value })}
             />
-            <Button type="submit" size="lg" pending={busy} className="mt-[1.625rem]">
+            {/* Not `pending`: it holds on for half a second and would swallow an Enter for the next words. The water below says it. */}
+            <Button type="submit" size="lg" className="mt-[1.625rem]">
               {t("submit")}
             </Button>
           </div>

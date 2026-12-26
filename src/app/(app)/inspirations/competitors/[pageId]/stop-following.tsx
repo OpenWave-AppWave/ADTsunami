@@ -10,7 +10,7 @@ import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { unfollowPageAction } from "../../actions";
 import { answered } from "../../browser";
-import { cameFromStopping } from "../followed-title";
+import { cameFromStopping } from "../after-stopping";
 
 export function StopFollowing({ id, name }: { id: string; name: string }) {
   const t = useTranslations("inspirations.page");
