@@ -20,7 +20,7 @@ import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
 import { cleanUpOauth } from "@/lib/oauth-grants";
-import { pendingRecordings, processRecording, sweepRecordings } from "@/lib/recordings";
+import { pendingRecordings, processRecording, removeOrphans, sweepRecordings } from "@/lib/recordings";
 import { expireReports, makeReport, pendingReports } from "@/lib/reports";
 import { beat, beating, withTimeout } from "@/worker/job";
 import { notificationsRound } from "@/worker/notifications";
@@ -234,6 +234,14 @@ await boss.work("recordings-sweep", beating(async () => {
   await requeueRecordings();
 }));
 await requeueRecordings();
+// Every 5 minutes: files of the last hour whose recording was erased while the server stopped at writing them. Older ones
+// wait for the sweep above, so that a worker on a database not restored yet does not empty the volume at once.
+await boss.createQueue("recordings-orphans", { policy: "stately", expireInSeconds: 60 });
+await boss.schedule("recordings-orphans", "*/5 * * * *", null, { tz: "UTC" });
+await boss.work("recordings-orphans", beating(async () => {
+  const orphans = await withoutQueryValues(removeOrphans(Date.now() - 3_600_000));
+  if (orphans) console.log(`recordings-orphans: ${orphans} orphaned files removed`);
+}));
 // AI assistants signed in with OAuth: expired tokens and sign-ins nothing works for any more. Daily.
 await boss.createQueue("oauth-cleanup", { policy: "stately", expireInSeconds: 600 });
 await boss.schedule("oauth-cleanup", "37 3 * * *", null, { tz: "UTC" });

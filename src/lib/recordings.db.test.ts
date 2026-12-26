@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray, like } from "drizzle-orm";
@@ -19,6 +19,7 @@ import {
   pendingRecordings,
   processRecording,
   removeOpenRouterKey,
+  removeOrphans,
   retryRecording,
   saveOpenRouterKey,
   setOpenRouterModels,
@@ -26,6 +27,17 @@ import {
   sweepRecordings,
   testOpenRouterKey,
 } from "./recordings";
+
+// Lets a test do something at the moment a file is about to be renamed or created.
+const before = vi.hoisted(() => ({ rename: null as ((from: string) => Promise<void>) | null, writeFile: null as (() => Promise<void>) | null }));
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    rename: async (from: string, to: string) => (await before.rename?.(from), fs.rename(from, to)),
+    writeFile: async (...args: Parameters<typeof fs.writeFile>) => (await before.writeFile?.(), fs.writeFile(...args)),
+  };
+});
 
 // These tests own the lead_recording table and the `openrouter` setting; stop the compose worker first (it would
 // transcribe the recordings made here). Files go to a temporary RECORDINGS_DIR; the audio is a 2 s sine made by ffmpeg.
@@ -226,6 +238,79 @@ describe("recording lifecycle", () => {
     expect(files(id)).toEqual([]);
   });
 
+  describe("a file written while the lead is erased goes at once", () => {
+    const erase = async () => expect(await eraseLead(leadId, memberId)).toEqual({ ok: true });
+    const start = async (size: number) => {
+      const started = await startUpload({ leadId, memberId, fileName: "e.ogg", size, type: "audio/ogg" }, plenty);
+      if (!started.ok) throw new Error(started.error);
+      return started.id;
+    };
+    afterEach(() => Object.assign(before, { rename: null, writeFile: null }));
+
+    it("as an upload starts", async () => {
+      const all = () => readdirSync(dir).sort();
+      const had = all();
+      before.writeFile = erase;
+      expect(await startUpload({ leadId, memberId, fileName: "e.ogg", size: 100, type: "audio/ogg" }, plenty)).toEqual({ ok: false, error: "erased" });
+      expect(all()).toEqual(had);
+    });
+
+    it("as a part arrives", async () => {
+      const id = await start(100);
+      // `freeBytes` is asked right before the part's file is opened, which creates it anew.
+      expect(await appendChunk(id, memberId, 0, body(Buffer.from("OggS".padEnd(60, "x"))), async () => {}, async () => (await erase(), plenty()))).toEqual({ ok: false, error: "not_found" });
+      expect(files(id)).toEqual([]);
+    });
+
+    it("as the last part gives the file its name", async () => {
+      const bytes = readFileSync(sine);
+      const id = await start(bytes.length);
+      // The erasure looked for the named file before the renaming, and for the part after it.
+      before.rename = async (from) => {
+        await erase();
+        writeFileSync(from, bytes);
+      };
+      const queue = vi.fn(async () => {});
+      expect(await appendChunk(id, memberId, 0, body(bytes), queue, plenty)).toEqual({ ok: false, error: "not_found" });
+      expect(queue).not.toHaveBeenCalled();
+      expect(files(id)).toEqual([]);
+    });
+
+    it("as ffmpeg makes the copy, which is not sent any more", async () => {
+      const { id } = await upload(readFileSync(sine));
+      const transcribe = vi.fn(async () => ({ ok: false as const, error: { code: "openrouter_unavailable" } }));
+      const transcode = async (_input: string, output: string) => {
+        await erase();
+        writeFileSync(output, "OggS");
+      };
+      expect(await processRecording(id, { transcode, transcribe, summarize: summary })).toBe("skipped");
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(files(id)).toEqual([]);
+    });
+
+    it("or within minutes when the server stopped right after the writing; what has a recording stays, and so do older files until the daily sweep", async () => {
+      const [gone, older] = [randomUUID(), randomUUID()];
+      for (const name of [`${gone}.part`, `${gone}.ogg`, gone, older]) writeFileSync(join(dir, name), "x");
+      const old = new Date(Date.now() - 2 * 3_600_000);
+      utimesSync(join(dir, older), old, old);
+      const open = await start(100);
+      const kept = await upload(readFileSync(sine));
+      expect(await removeOrphans(Date.now() - 3_600_000)).toBe(3);
+      expect([files(gone), files(open), files(kept.id), files(older)]).toEqual([[], [".part"], [""], [""]]);
+    });
+  });
+
+  it("two requests that finish the same upload keep its file", async () => {
+    const bytes = readFileSync(sine);
+    const started = await startUpload({ leadId, memberId, fileName: "f.ogg", size: bytes.length, type: "audio/ogg" }, plenty);
+    if (!started.ok) throw new Error(started.error);
+    // The sweep finished it at the same moment.
+    before.rename = async () => void (await db.update(leadRecording).set({ status: "uploaded" }).where(eq(leadRecording.id, started.id)));
+    expect(await appendChunk(started.id, memberId, 0, body(bytes), async () => {}, plenty)).toEqual({ ok: false, error: "not_found" });
+    before.rename = null;
+    expect(files(started.id)).toEqual([""]);
+  });
+
   it("the sweep finishes an upload whose file is whole, because the server failed at its very end", async () => {
     const bytes = readFileSync(sine);
     const ids = [];
@@ -243,11 +328,10 @@ describe("recording lifecycle", () => {
     for (const id of ids) expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("done");
   });
 
-  it("the sweep removes hour-old files without a recording and day-old unfinished uploads, and keeps the rest", async () => {
+  it("the sweep removes files without a recording and day-old unfinished uploads, and keeps the rest", async () => {
     const kept = await upload(readFileSync(sine));
     const orphan = "0b7e4d4c-9a8e-4c1f-8e3a-6f1d2c3b4a5e";
-    const fresh = "1c8f5e5d-0b9f-4d20-9f4b-7a2e3d4c5b6f";
-    for (const name of [orphan, `${orphan}.ogg`, fresh, "notes.txt"]) writeFileSync(join(dir, name), "x");
+    for (const name of [orphan, `${orphan}.ogg`, "notes.txt"]) writeFileSync(join(dir, name), "x");
     const old = new Date(Date.now() - 2 * 3_600_000);
     for (const name of [orphan, `${orphan}.ogg`, "notes.txt"]) utimesSync(join(dir, name), old, old);
     utimesSync(join(dir, kept.id), old, old);
@@ -263,7 +347,6 @@ describe("recording lifecycle", () => {
     expect(swept.orphans).toBeGreaterThanOrEqual(2);
     expect(swept.abandoned).toBeGreaterThanOrEqual(1);
     expect(files(orphan)).toEqual([]);
-    expect(files(fresh)).toEqual([""]);
     expect([files(kept.id), files(done.id)]).toEqual([["", ".ogg"], [""]]);
     expect(files(started.id)).toEqual([]);
     expect(existsSync(join(dir, "notes.txt"))).toBe(true);
