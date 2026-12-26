@@ -7,6 +7,7 @@ import type { WritingParts } from "../lib/ad-generator/parts";
 import type { Progress, PublishPlan } from "../lib/ad-publish-plan";
 import type { AdCreative, AdStatus } from "../lib/ad-preview";
 import { AD_BADGES, type AdBadge, type ScoreReason } from "../lib/ad-score-rules";
+import type { LibraryContent, LibraryIdea } from "../lib/ad-library-rows";
 import type { Locale } from "../lib/locale";
 import type { Proposed, Snapshot } from "../lib/manager/engine";
 import type { Frozen } from "../lib/report/figures";
@@ -104,6 +105,11 @@ export const ACCOUNT_EVENT_TYPES = [
   "report_color_set",
   "report_approved",
   "report_deleted",
+  "library_page_followed",
+  "library_page_unfollowed",
+  "library_ad_saved",
+  "library_ad_forgotten",
+  "library_news_set",
 ] as const;
 export type AccountEventType = (typeof ACCOUNT_EVENT_TYPES)[number];
 
@@ -166,6 +172,7 @@ export const SETTING_NAMES = [
   "manager_autopilot_global",
   "report_brand",
   "worker_beat",
+  "library_news",
 ] as const;
 
 /**
@@ -182,7 +189,8 @@ export const SETTING_NAMES = [
  * `openrouter` (team API key, encrypted, with the speech-to-text and summary model ids, feature 018, and the monthly AI
  * budget, feature 019), `ai_text` (the manager's AI provider and model), `manager_rules` (the plan's thresholds),
  * `manager_autopilot_global` (the team's autopilot switch, default on), `report_brand` (the colour and the logo, in base64,
- * of PDF reports, feature 028), `worker_beat` (no setting: its `updated_at` is the worker's last sign of life).
+ * of PDF reports, feature 028), `worker_beat` (no setting: its `updated_at` is the worker's last sign of life),
+ * `library_news` (news of followed Pages to Slack on/off, and up to when the news went out, feature 031).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -396,7 +404,7 @@ export const zernioDelivery = pgTable(
   (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
 );
 
-export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "lead_meeting", "alert_opened", "ad_change"] as const;
+export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "lead_meeting", "alert_opened", "ad_change", "library_news"] as const;
 export const NOTIFICATION_CHANNELS = ["email", "slack"] as const;
 
 /**
@@ -410,9 +418,9 @@ export const notification = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     kind: text("kind", { enum: NOTIFICATION_KINDS }).notNull(),
     channel: text("channel", { enum: NOTIFICATION_CHANNELS }).notNull().default("email"),
-    // Connection uuid, ad account id, lead uuid or alert uuid.
+    // Connection uuid, ad account id, lead uuid, alert uuid, or the member a mail with news of followed Pages is for.
     subjectId: text("subject_id").notNull(),
-    // Problem code, Meta's disable reason, or the follow-up time a reminder is about.
+    // Problem code, Meta's disable reason, the follow-up time a reminder is about, or the time the news are from and to.
     detail: text("detail"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     sentAt: timestamp("sent_at"),
@@ -659,7 +667,8 @@ export const DIGEST_PREFERENCES = ["off", "daily", "weekly"] as const;
 /**
  * A member's own notification settings (feature 009); no row means the defaults. `lead_alerts`: `mine` (leads assigned
  * to me, or every lead nobody is assigned to), `all`, `off`. `digest` (feature 010): the email report `off`, `daily` or
- * `weekly`; `alerts`: emails about opened alerts.
+ * `weekly`; `alerts`: emails about opened alerts; `library_news`: the
+ * daily email about the Pages the member follows (feature 031).
  */
 export const memberPreference = pgTable(
   "member_preference",
@@ -670,6 +679,7 @@ export const memberPreference = pgTable(
     leadAlerts: text("lead_alerts", { enum: LEAD_ALERT_PREFERENCES }).notNull().default("mine"),
     digest: text("digest", { enum: DIGEST_PREFERENCES }).notNull().default("weekly"),
     alerts: boolean("alerts").notNull().default(true),
+    libraryNews: boolean("library_news").notNull().default(true),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
@@ -1136,6 +1146,84 @@ export const changePreview = pgTable(
   (table) => [primaryKey({ columns: [table.key, table.field] }), index("change_preview_expires_idx").on(table.expiresAt)],
 );
 
+// ---- Meta's Ad Library (feature 031): ads of other advertisers, never a part of ours
+
+export const LIBRARY_PICTURES = ["due", "done", "none"] as const;
+
+/** An ad of Meta's Ad Library, found by a search or read with a followed Page. Everything in it is foreign input. */
+export const libraryAd = pgTable(
+  "library_ad",
+  {
+    id: text("id").primaryKey(),
+    pageId: text("page_id").notNull(),
+    pageName: text("page_name").notNull(),
+    content: jsonb("content").$type<LibraryContent>().notNull(),
+    startedOn: date("started_on"),
+    stoppedOn: date("stopped_on"),
+    active: boolean("active").notNull(),
+    euReach: integer("eu_reach"),
+    // Meta's signed address, on the server only, gone once the picture is kept or cannot be had.
+    pictureUrl: text("picture_url"),
+    picture: bytea("picture"),
+    pictureState: text("picture_state", { enum: LIBRARY_PICTURES }).notNull().default("none"),
+    idea: jsonb("idea").$type<LibraryIdea>(),
+    firstSeenAt: timestamp("first_seen_at").defaultNow().notNull(),
+    lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+    // The daily reading of its Page: when it met the ad first and when it noticed the end; null when only a search found it.
+    followedSeenAt: timestamp("followed_seen_at"),
+    followedEndedAt: timestamp("followed_ended_at"),
+    // Until then it stays without being saved or its Page followed: 7 days after a search, 30 after the Page is let go.
+    keepUntil: timestamp("keep_until").notNull(),
+  },
+  (table) => [
+    check("library_ad_picture_check", sql`${table.pictureState} in (${inList(LIBRARY_PICTURES)}) and (${table.pictureState} = 'done') = (${table.picture} is not null) and (${table.pictureState} = 'due') = (${table.pictureUrl} is not null)`),
+    index("library_ad_page_idx").on(table.pageId),
+    index("library_ad_keep_idx").on(table.keepUntil),
+  ],
+);
+
+/** A Page the team follows, for as long as the row is there. */
+export const libraryPage = pgTable("library_page", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  followedById: text("followed_by_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  // The last good reading, and the first one, whose ads are no news.
+  readAt: timestamp("read_at"),
+  firstReadAt: timestamp("first_read_at"),
+  // Whether the last reading saw every running ad.
+  whole: boolean("whole").notNull().default(true),
+  retryAt: timestamp("retry_at"),
+  failures: integer("failures").notNull().default(0),
+  error: text("error"),
+});
+
+/** The team's saved ads: one row an ad, whoever saved it first. */
+export const librarySaved = pgTable("library_saved", {
+  adId: text("ad_id")
+    .primaryKey()
+    .references(() => libraryAd.id, { onDelete: "restrict" }),
+  note: text("note").notNull().default(""),
+  savedById: text("saved_by_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const LIBRARY_CALLERS = ["member", "worker"] as const;
+
+/** Every search of the library, of web and worker, for the limits of the hour; `wait_until`: Zernio said to wait, which holds for all. */
+export const libraryCall = pgTable(
+  "library_call",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at").defaultNow().notNull(),
+    by: text("by", { enum: LIBRARY_CALLERS }).notNull(),
+    memberId: text("member_id"),
+    waitUntil: timestamp("wait_until"),
+  },
+  (table) => [check("library_call_by_check", sql`${table.by} in (${inList(LIBRARY_CALLERS)})`), index("library_call_at_idx").on(table.at)],
+);
+
 // ---- Ad generator (feature 006)
 
 /** A brief (Value Equation fields) with an optional reference: a known winning ad or an uploaded image, plus pasted copy. */
@@ -1149,6 +1237,8 @@ export const adBrief = pgTable("ad_brief", {
   referenceCopy: text("reference_copy"),
   // Feature 024: what was chosen at each step of "New ad"; null for an ad made before it (its step is worked out).
   flow: jsonb("flow").$type<Partial<Flow>>(),
+  // Feature 031: another advertiser's ad whose idea this one takes up; its words and picture never come along.
+  inspirationId: text("inspiration_id").references(() => libraryAd.id, { onDelete: "set null" }),
   createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
   updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -1288,13 +1378,13 @@ export const adImage = pgTable(
   ],
 );
 
-export const GENERATION_KINDS = ["copy", "image", "manager", "audit", "builder", "form", "report"] as const;
+export const GENERATION_KINDS = ["copy", "image", "manager", "audit", "builder", "form", "report", "idea"] as const;
 export const AI_PROVIDERS = ["runware", "openrouter"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /**
  * Every AI task's cost (feature 006; feature 019 adds the manager, offer audit and builder kinds and OpenRouter,
- * feature 022 the form builder, feature 028 a report's comment; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key;
+ * feature 022 the form builder, feature 028 a report's comment, feature 031 another ad's idea; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key;
  * `task_uuid`: Runware's task of a picture, or the `ad_writing` run):
  * reserved with the estimate before the task is sent, settled when the provider reports it. Each provider's monthly
  * budget counts its own rows. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
