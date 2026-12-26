@@ -49,14 +49,15 @@ export function verdict(f: { spend: number; leads: number; qualified: number; ot
 
 /**
  * Segments of a breakdown (feature 027), judged by Meta's cost per result against the average of all of them, under the
- * same floors and ratios as an ad's cost per lead.
+ * same floors and ratios as an ad's cost per lead. One whose results are not known (`unnamed`) is no part of either.
  */
-export function judgeSegments<S extends { spend: number; results: number | null }>(segments: S[], rules: ScoreRules) {
-  const [spend, results] = [segments.reduce((all, s) => all + s.spend, 0), segments.reduce((all, s) => all + (s.results ?? 0), 0)];
+export function judgeSegments<S extends { spend: number; results: number | null; unnamed?: boolean }>(segments: S[], rules: ScoreRules) {
+  const known = segments.filter((s) => !s.unnamed);
+  const [spend, results] = [known.reduce((all, s) => all + s.spend, 0), known.reduce((all, s) => all + (s.results ?? 0), 0)];
   const average = results > 0 ? spend / results : null;
   return segments.map((s) => {
     const costPerResult = s.results ? s.spend / s.results : null;
-    return { ...s, costPerResult, change: costPerResult === null || average === null ? null : costPerResult / average - 1, lane: verdict({ spend: s.spend, leads: s.results ?? 0, qualified: 0 }, { kind: "average", cpl: average }, null, rules).lane };
+    return { ...s, costPerResult, change: costPerResult === null || average === null ? null : costPerResult / average - 1, lane: s.unnamed ? ("unknown" as const) : verdict({ spend: s.spend, leads: s.results ?? 0, qualified: 0 }, { kind: "average", cpl: average }, null, rules).lane };
   });
 }
 

@@ -808,8 +808,8 @@ export const adBackfill = pgTable(
   (table) => [check("ad_backfill_status_check", sql`${table.status} in (${inList(BACKFILL_STATUSES)})`)],
 );
 
-/** One segment of a breakdown: Meta's figures only (CRM leads cannot be split). */
-export type BreakdownSegment = { key: string; spend: number; impressions: number; linkClicks: number | null; results: number | null };
+/** One segment of a breakdown: Meta's figures only (CRM leads cannot be split). `unnamed`: it had results Meta gave no kind, so they are not known and it is judged by nothing. */
+export type BreakdownSegment = { key: string; spend: number; impressions: number; linkClicks: number | null; results: number | null; unnamed?: boolean };
 
 /** A breakdown read live from Meta (placement, age or gender of one object and period), kept 6 hours. */
 export const breakdownCache = pgTable(

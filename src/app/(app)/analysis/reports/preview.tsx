@@ -100,13 +100,13 @@ export async function ReportLists({ shown, frozen }: { shown: ShownReport; froze
       {part(
         all("report.sections.segments"),
         <div className="grid gap-4">
-          {shown.resultsMixed && <p className="max-w-prose text-sm text-text-secondary">{all("compare.kpi.resultKinds")}</p>}
           {DIMENSIONS.map((dimension) => {
             const rows = shown.segments[dimension];
             const title = all(`ads.breakdown.dimensions.${dimension}`);
             if (rows?.length === 0) return null;
             return (
               <div key={dimension} className="grid gap-2">
+                {shown.resultsMixed.includes(dimension) && <p className="max-w-prose text-sm text-text-secondary">{all("compare.kpi.resultKinds")}</p>}
                 {rows ? (
                   list(title, rows, MAX_ROWS.segments, [title, cost("spend"), word("results"), cost("costPerResult")], (s) => [segmentLabel(dimension, s.key, known, name), amount(s.spend), count(s.results), s.enough ? amount(s.costPerResult) : all("report.notEnough")])
                 ) : (

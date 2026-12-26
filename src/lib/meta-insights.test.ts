@@ -139,14 +139,16 @@ describe("parseBreakdownRows", () => {
     });
   });
 
-  it("counts no results where the rows hold more than one kind, as with a kind Meta did not name", () => {
+  it("counts no results where the rows hold more than one kind, and none of a segment alone whose results have no kind", () => {
     const row = (age: string, indicator: string | undefined, value: string) => ({ age, spend: "500", impressions: "1", results: [{ ...(indicator && { indicator }), values: [{ value }] }] });
     const read = (...rows: object[]) => {
       const parsed = parseBreakdownRows(rows, "age");
       return [parsed?.resultType, parsed?.segments.map((s) => s.results)];
     };
     expect(read(row("25-34", "actions:lead", "20"), row("35-44", "actions:link_click", "400"))).toEqual([MIXED, [null, null]]);
-    expect(read(row("25-34", "actions:lead", "20"), row("35-44", undefined, "300"))).toEqual([MIXED, [null, null]]);
+    expect(read(row("25-34", "actions:lead", "20"), row("35-44", undefined, "300"))).toEqual(["lead", [20, null]]);
+    expect(parseBreakdownRows([row("25-34", "actions:lead", "20"), row("35-44", "actions:lead", "5"), row("35-44", undefined, "1")], "age")?.segments).toMatchObject([{ key: "35-44", results: null, unnamed: true }, { key: "25-34", results: 20 }]);
+    expect(read(row("25-34", undefined, "20"), row("35-44", undefined, "5"))).toEqual([null, [20, 5]]);
     expect(read(row("25-34", "actions:lead", "20"), row("35-44", undefined, "0"))).toEqual(["lead", [20, 0]]);
     // Meta's names of the same thing.
     expect(read(row("25-34", "actions:purchase", "2"), row("35-44", "actions:offsite_conversion.fb_pixel_purchase", "3"))).toEqual(["purchase", [2, 3]]);

@@ -228,7 +228,14 @@ function Segments({ k, report }: { k: Kit; report: ShownReport }) {
     return (
       <Fragment key={dimension}>
         <View wrap={false}>
-          {i === 0 && <Heading title={k.t("report.sections.segments")} notes={[k.t("report.segmentsNote"), report.resultsMixed ? k.t("compare.kpi.resultKinds") : report.otherSpend > 0 && k.t("report.segmentsMixed")]} ahead={0} />}
+          {i === 0 && <Heading title={k.t("report.sections.segments")} notes={[k.t("report.segmentsNote"), report.otherSpend > 0 && k.t("report.segmentsMixed")]} ahead={0} />}
+          {report.resultsMixed.includes(dimension) && (
+            <View style={{ marginBottom: 6 }}>
+              <Lines width={PROSE} style={text(SIZE.table, COLOR.secondary)}>
+                {k.t("compare.kpi.resultKinds")}
+              </Lines>
+            </View>
+          )}
           {report.segments[dimension] ? <Table k={k} columns={columns} rows={rows} most={MAX_ROWS.segments} /> : <Text style={text(SIZE.table, COLOR.secondary)}>{k.t("report.segmentsUnread", { dimension: k.t(`ads.breakdown.dimensions.${dimension}`) })}</Text>}
         </View>
         <Gap />

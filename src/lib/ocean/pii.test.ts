@@ -27,12 +27,14 @@ const kindsOnly = (value: unknown) => String(value).replace(/\[([A-Z]+)_[0-9A-Z]
 const subject: Subject = fixture.subject;
 
 /**
- * How many times longer `run` takes for the whole input than for a quarter of it, by the fastest of 5 tries each, so that a
- * busy machine does not matter: about 4 when the time grows with the length, 16 when it grows with its square.
+ * How many times longer `run` takes for the whole input than for a quarter of it, by the fastest of 5 tries each, or
+ * up to 15 while it looks like a square, so that a busy machine does not matter: about 4 when the time grows with the length, 16 when it grows with its square.
+ * No new try after 3 seconds: runs that long are not at the mercy of an interruption.
  */
 async function growth(run: (share: number) => Promise<unknown>) {
   const fastest = { 0.25: Infinity, 1: Infinity };
-  for (let i = 0; i < 5; i++)
+  const begun = performance.now();
+  for (let i = 0; i < 2 || (performance.now() - begun < 3_000 && (i < 5 || (i < 15 && fastest[1] / fastest[0.25] >= SQUARE))); i++)
     for (const share of [0.25, 1] as const) {
       const started = performance.now();
       await run(share);
@@ -156,8 +158,13 @@ describe("masking text", () => {
     const { store, calls } = memoryStore();
     const ten = Array.from({ length: 10 }, (_, i) => text(addresses(i * 1000, 4_000), people));
     await expect(mask(ten, { store, hmacKey })).rejects.toThrow(TooManyValues);
-    const refused = (share: number) => expect(mask(text(addresses(0, 100_000 * share), people, 100_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
+    // About a few of them: finding hundreds takes as long in any text, which would hide how the rest grows.
+    const refused = (share: number) => expect(mask(text(addresses(0, 100_000 * share), people.slice(0, 5), 100_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
     expect(await growth(refused)).toBeLessThan(SQUARE);
+    // A square may hide here behind what every text takes: some 50 ms, so the limit holds on a busy machine too.
+    const started = performance.now();
+    await refused(1);
+    expect(performance.now() - started).toBeLessThan(1_500);
     // Nothing is stored for an answer that is refused.
     expect(calls).toEqual([]);
     const masked = await mask(text("Drugi kontakt: ktos@inny.example", people), { store, hmacKey });

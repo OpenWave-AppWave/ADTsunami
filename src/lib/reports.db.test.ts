@@ -450,10 +450,10 @@ it("keeps no large picture in a draft when no small copy can be made", async () 
 }, 60_000);
 
 it("keeps no result of a split whose results are of different kinds, and says so", async () => {
-  const mixed: Breakdown = async () => ({ ok: true, fetchedAt: new Date(), breakdown: { resultType: "mixed", segments: [{ key: "35-44", spend: 300, impressions: 9, linkClicks: null, results: null }] } });
+  const mixed: Breakdown = async (_, asked) => asked.dimension !== "age" ? breakdown!(_, asked) : ({ ok: true, fetchedAt: new Date(), breakdown: { resultType: "mixed", segments: [{ key: "35-44", spend: 300, impressions: 9, linkClicks: null, results: null }] } });
   const made = await createReport(member, request, { read, breakdown: mixed });
   if (!made.ok) throw new Error(made.error);
-  expect((await row(made.id)).frozen).toMatchObject({ resultsMixed: true, segments: { age: [{ results: null, costPerResult: null, enough: true }] } });
+  expect((await row(made.id)).frozen).toMatchObject({ resultsMixed: ["age"], segments: { age: [{ results: null, costPerResult: null, enough: true }], gender: [{ results: 6, costPerResult: 50 }] } });
 });
 
 it("lists every member's reports, keeps the name of one who is gone, and deletes the file with the report", async () => {

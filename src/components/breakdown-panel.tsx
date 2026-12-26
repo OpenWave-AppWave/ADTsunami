@@ -131,7 +131,7 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
                   <TableCell className="hidden text-right tabular-nums @sm:table-cell">{ratio(s.spend, s.results ?? 0, money)}</TableCell>
                   {judged && (
                     <TableCell className={cn("text-right tabular-nums", s.lane === "scale" ? "text-success" : s.lane === "stop" ? "text-destructive" : "text-muted-foreground")}>
-                      {s.lane === "unknown" ? t("notEnough") : s.change === null ? (s.spend > 0 && !s.results ? t("noResults") : "—") : t("versus", { direction: unchanged(s.change) ? "same" : s.change > 0 ? "over" : "under", change: format.number(Math.abs(s.change), { style: "percent", maximumFractionDigits: Math.abs(s.change) < 0.01 ? 1 : 0 }) })}
+                      {s.unnamed ? "—" : s.lane === "unknown" ? t("notEnough") : s.change === null ? (s.spend > 0 && !s.results ? t("noResults") : "—") : t("versus", { direction: unchanged(s.change) ? "same" : s.change > 0 ? "over" : "under", change: format.number(Math.abs(s.change), { style: "percent", maximumFractionDigits: Math.abs(s.change) < 0.01 ? 1 : 0 }) })}
                     </TableCell>
                   )}
                 </TableRow>

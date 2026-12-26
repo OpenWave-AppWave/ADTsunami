@@ -166,13 +166,14 @@ type PartKey = "publisher_platform" | "platform_position" | "age" | "gender";
 /**
  * Breakdown rows as segments (`facebook:feed`, `25-34`, `female`), repeated segments summed, most spend first; null
  * when a row has another shape or lacks the dimension (the source did not split by it). Results of more than one kind do
- * not add up: none has any then, and `resultType` is `MIXED`.
+ * not add up: none has any then, and `resultType` is `MIXED`. Where one kind is named, only segments with unnamed results have none.
  */
 export function parseBreakdownRows(rows: unknown[], dimension: Dimension): { segments: BreakdownSegment[]; resultType: string | null } | null {
   const keys = BREAKDOWNS[dimension].split(",") as PartKey[];
   const segments = new Map<string, BreakdownSegment>();
   let resultType: string | null = null;
   const kinds = new Set<string>();
+  const unnamed = new Set<string>();
   for (const raw of rows) {
     const r = breakdownRow.safeParse(raw);
     if (!r.success) return null;
@@ -190,11 +191,12 @@ export function parseBreakdownRows(rows: unknown[], dimension: Dimension): { seg
       results: value === null ? sum.results : (sum.results ?? 0) + Number(value),
     });
     resultType ??= type;
-    if (type !== null || Number(value) > 0) kinds.add(kindOf(type));
+    if (type !== null) kinds.add(kindOf(type));
+    else if (Number(value) > 0) unnamed.add(key);
   }
   if (kinds.size > 1) {
     resultType = MIXED;
     for (const s of segments.values()) s.results = null;
-  }
+  } else if (kinds.size) for (const key of unnamed) Object.assign(segments.get(key) as BreakdownSegment, { results: null, unnamed: true });
   return { segments: [...segments.values()].sort((a, b) => b.spend - a.spend), resultType };
 }

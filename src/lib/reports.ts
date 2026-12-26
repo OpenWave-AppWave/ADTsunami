@@ -76,7 +76,7 @@ export async function freeze(memberId: string, account: { id: string; name: stri
     if (await read(memberId, account.id, period, ["account"], { again })) return void missing.push("reach");
     if (compared && (await read(memberId, account.id, panel.previous, ["account"], { again }))) missing.push("reachBefore");
   };
-  let resultsMixed = false;
+  const resultsMixed: NonNullable<Frozen["resultsMixed"]> = [];
   const [, ...splits] = await Promise.all([
     reach(),
     ...DIMENSIONS.map(async (dimension) => {
@@ -84,7 +84,7 @@ export async function freeze(memberId: string, account: { id: string; name: stri
       if (!answer.ok) missing.push(dimension);
       if (!answer.ok) return null;
       const mixed = answer.breakdown.resultType === MIXED;
-      resultsMixed ||= mixed;
+      if (mixed) resultsMixed.push(dimension);
       return frozenSegments(answer.breakdown.segments, rules, mixed);
     }),
   ]);
