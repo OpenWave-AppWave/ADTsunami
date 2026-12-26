@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPeriodRows, parseBreakdownRows, parseInsightRows, periodRow } from "./meta-insights";
+import { MIXED, addPeriodRows, parseBreakdownRows, parseInsightRows, periodRow } from "./meta-insights";
 
 const base = { campaign_id: "120001", campaign_name: "Black Friday", adset_id: "120002", adset_name: "Women 25-44", ad_id: "120003", ad_name: "Carousel", spend: "12.345678", impressions: "1500", clicks: "40", date_start: "2026-12-01" };
 
@@ -137,6 +137,21 @@ describe("parseBreakdownRows", () => {
         { key: "instagram:instagram_stories", spend: 35, impressions: 3000, linkClicks: 40, results: 2 },
       ],
     });
+  });
+
+  it("counts no results where the rows hold more than one kind, and none of a segment alone whose results have no kind", () => {
+    const row = (age: string, indicator: string | undefined, value: string) => ({ age, spend: "500", impressions: "1", results: [{ ...(indicator && { indicator }), values: [{ value }] }] });
+    const read = (...rows: object[]) => {
+      const parsed = parseBreakdownRows(rows, "age");
+      return [parsed?.resultType, parsed?.segments.map((s) => s.results)];
+    };
+    expect(read(row("25-34", "actions:lead", "20"), row("35-44", "actions:link_click", "400"))).toEqual([MIXED, [null, null]]);
+    expect(read(row("25-34", "actions:lead", "20"), row("35-44", undefined, "300"))).toEqual(["lead", [20, null]]);
+    expect(parseBreakdownRows([row("25-34", "actions:lead", "20"), row("35-44", "actions:lead", "5"), row("35-44", undefined, "1")], "age")?.segments).toMatchObject([{ key: "35-44", results: null, unnamed: true }, { key: "25-34", results: 20 }]);
+    expect(read(row("25-34", undefined, "20"), row("35-44", undefined, "5"))).toEqual([null, [20, 5]]);
+    expect(read(row("25-34", "actions:lead", "20"), row("35-44", undefined, "0"))).toEqual(["lead", [20, 0]]);
+    // Meta's names of the same thing.
+    expect(read(row("25-34", "actions:purchase", "2"), row("35-44", "actions:offsite_conversion.fb_pixel_purchase", "3"))).toEqual(["purchase", [2, 3]]);
   });
 
   it("keeps segments without results unknown and a link count in an unknown shape null", () => {

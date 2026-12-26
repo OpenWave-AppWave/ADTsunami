@@ -97,6 +97,8 @@ export const clientReport = z.object({
   bestAds: z.array(ad),
   /** `null`: Meta did not say, which the report says too. */
   segments: z.object({ placement: z.array(segment).nullable(), age: z.array(segment).nullable(), gender: z.array(segment).nullable() }),
+  /** The splits whose results are of different kinds: none is printed, and the report says why. */
+  resultsMixed: z.array(z.enum(["placement", "age", "gender"])),
   /** Spent on something else than leads of forms: no part of the cost per lead, and Meta's results are then of several kinds. */
   otherSpend: z.number(),
   /** The team's look; the logo as stored by `report-brand.ts`. */

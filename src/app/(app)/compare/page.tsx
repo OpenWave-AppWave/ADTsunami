@@ -30,6 +30,7 @@ import {
   COMPARE_KINDS,
   COMPARE_PRESETS,
   compareMetric,
+  differentResults,
   compareQuery,
   type CompareParams,
   METRICS,
@@ -253,6 +254,7 @@ async function Comparison({ view, today, a, b, memberId, t, format, range }: { v
 
       <Panel variant="plain" aria-label={t("kpi.title")} title={t("kpi.title")} bodyClassName="grid gap-3">
         {!same && <p className="text-sm text-text-secondary">{t("kpi.currencies", { a: a.currency, b: b.currency })}</p>}
+        {differentResults([fa.totals, fb.totals]) && <p className="text-sm text-text-secondary">{t("kpi.resultKinds")}</p>}
         {(fa.totals.leadsUnknown || fb.totals.leadsUnknown) && <p className="text-sm text-warning">{t("kpi.leadsUnknown")}</p>}
         {([[a, fa], [b, fb]] as const)
           .filter(([, side], i) => side.totals.partial && !(i === 1 && fa.totals.partial && a.accountId === b.accountId))
@@ -408,8 +410,8 @@ function MetricRows({
             <TableCell className="text-right tabular-nums">{loading ? t("reach.loading") : shown(metric.unit, va[key], ca, ctx)}</TableCell>
             <TableCell className="text-right tabular-nums">{loading ? t("reach.loading") : shown(metric.unit, vb[key], cb, ctx)}</TableCell>
             <TableCell className="hidden @sm:table-cell">
-              {loading ? null : diff === "currency" ? (
-                <span className="text-xs text-text-secondary">{t("kpi.differentCurrencies")}</span>
+              {loading ? null : diff === "currency" || diff === "results" ? (
+                <span className="text-xs text-text-secondary">{t(diff === "currency" ? "kpi.differentCurrencies" : "kpi.differentResults")}</span>
               ) : (
                 <DeltaChange d={diff} better={metric.better} words={words} format={format} />
               )}

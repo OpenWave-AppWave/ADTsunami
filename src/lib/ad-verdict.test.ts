@@ -72,6 +72,13 @@ describe("judgeSegments", () => {
     expect(judged.map((s) => [s.key, s.lane, s.change === null ? null : Number(s.change.toFixed(2))])).toEqual([["cheap", "scale", -0.52], ["dear", "stop", 0.67], ["close", "watch", 0], ["little", "unknown", null]]);
   });
 
+  it("leaves one whose results are not known out of the average and unjudged", () => {
+    const named = [{ spend: 200, results: 14 }, { spend: 500, results: 10 }];
+    const judged = judgeSegments([...named, { spend: 5000, results: null, unnamed: true }], rules);
+    expect(judged.slice(0, 2)).toEqual(judgeSegments(named, rules));
+    expect(judged[2]).toMatchObject({ costPerResult: null, change: null, lane: "unknown" });
+  });
+
   it("judges nothing without a result", () => {
     expect(judgeSegments([{ spend: 900, results: null }], rules)[0]).toMatchObject({ costPerResult: null, change: null, lane: "unknown" });
   });

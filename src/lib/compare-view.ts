@@ -84,8 +84,10 @@ export type SideTotals = {
   spend: number;
   impressions: number;
   clicks: number;
-  /** Meta's results; null when Meta reported none. */
+  /** Meta's results; null when Meta reported none, or results of more than one kind, which do not add up. */
   results: number | null;
+  /** What Meta counted as results over the period (`kindOf` of `ad_day.result_type`). */
+  resultKinds?: string[];
   /** Meta's read of the whole period; null when it is not known. */
   reach: number | null;
   /** Of the same read: what is stored now is of another moment. */
@@ -180,15 +182,19 @@ export function metricValues(t: SideTotals, perDay = false): Record<MetricKey, n
 }
 
 export type Winner = "a" | "b" | "tie" | null;
-export type RowDiff = { diff: number | "new" | "currency" | null; winner: Winner };
+export type RowDiff = { diff: number | "new" | "currency" | "results" | null; winner: Winner };
+
+/** Whether Meta counted different things as the results of these sides, or of one of them (leads and link clicks): no number of them is more than another. */
+export const differentResults = (sides: Pick<SideTotals, "resultKinds">[]) => new Set(sides.flatMap((s) => s.resultKinds ?? [])).size > 1;
 
 /**
  * B against A for one key number: the relative change (`delta`) and the better side by the metric's direction. Money
- * in two currencies is not compared ("currency"); ratios (CTR, ROAS) still are. While leads of a side are not known
+ * in two currencies is not compared ("currency"), nor are results of different kinds ("results"); ratios (CTR, ROAS) still are. While leads of a side are not known
  * (`leadsUnknown`), nothing that rests on them is; with days of a side missing (`partial`), nothing its days add up to.
  */
-export function compareMetric(metric: (typeof METRICS)[number], a: number | null, b: number | null, sameCurrency: boolean, sides: Pick<SideTotals, "leadsUnknown" | "partial">[] = []): RowDiff {
+export function compareMetric(metric: (typeof METRICS)[number], a: number | null, b: number | null, sameCurrency: boolean, sides: Pick<SideTotals, "leadsUnknown" | "partial" | "resultKinds">[] = []): RowDiff {
   if (sides.some((s) => (s.leadsUnknown && OF_LEADS.has(metric.key)) || (s.partial && OF_DAYS.has(metric.key)))) return { diff: null, winner: null };
+  if (metric.key === "results" && differentResults(sides)) return { diff: "results", winner: null };
   if (metric.unit === "money" && !sameCurrency) return { diff: "currency", winner: null };
   const diff = delta(b, a);
   if (a === null || b === null || metric.better === null) return { diff, winner: null };
@@ -258,7 +264,7 @@ const VERDICT_CODES: Record<Verdict, string> = { "95": "significant_95", "90": "
 
 /**
  * The export: who and when first (name, account, currency, period), then one row per key number with A, B, B's change
- * against A (a fraction; `different_currencies` for money in two currencies) and the significance where a test applies.
+ * against A (a fraction; `different_currencies` for money in two currencies, `different_results` for results of different kinds) and the significance where a test applies.
  */
 export function compareCsvRows(a: CsvSide, b: CsvSide, perDay: boolean): (string | number | null)[][] {
   const same = a.currency === b.currency;
@@ -277,7 +283,7 @@ export function compareCsvRows(a: CsvSide, b: CsvSide, perDay: boolean): (string
     ...shownMetrics(a.totals, b.totals).map((m) => {
       const { diff } = compareMetric(m, va[m.key], vb[m.key], same, [a.totals, b.totals]);
       const test = (SIGNIFICANCE_KEYS as readonly string[]).includes(m.key) ? tests[m.key as SignificanceKey] : null;
-      return [m.key, round(va[m.key]), round(vb[m.key]), diff === "currency" ? "different_currencies" : typeof diff === "number" ? round(diff) : diff, test ? VERDICT_CODES[test.verdict] : null];
+      return [m.key, round(va[m.key]), round(vb[m.key]), diff === "currency" ? "different_currencies" : diff === "results" ? "different_results" : typeof diff === "number" ? round(diff) : diff, test ? VERDICT_CODES[test.verdict] : null];
     }),
   ];
 }

@@ -26,6 +26,24 @@ function memoryStore() {
 const kindsOnly = (value: unknown) => String(value).replace(/\[([A-Z]+)_[0-9A-Z]{6}\]/g, "[$1]");
 const subject: Subject = fixture.subject;
 
+/**
+ * How many times longer `run` takes for the whole input than for a quarter of it, by the fastest of 5 tries each, or
+ * up to 15 while it looks like a square, so that a busy machine does not matter: about 4 when the time grows with the length, 16 when it grows with its square.
+ * No new try after 3 seconds: runs that long are not at the mercy of an interruption.
+ */
+async function growth(run: (share: number) => Promise<unknown>) {
+  const fastest = { 0.25: Infinity, 1: Infinity };
+  const begun = performance.now();
+  for (let i = 0; i < 2 || (performance.now() - begun < 3_000 && (i < 5 || (i < 15 && fastest[1] / fastest[0.25] >= SQUARE))); i++)
+    for (const share of [0.25, 1] as const) {
+      const started = performance.now();
+      await run(share);
+      fastest[share] = Math.min(fastest[share], performance.now() - started);
+    }
+  return fastest[1] / fastest[0.25];
+}
+const SQUARE = 10;
+
 describe("masking text", () => {
   it.each(fixture.masked)("%s", async (_name, input, expected) => {
     expect(kindsOnly(await mask(text(input, subject), { store: memoryStore().store, hmacKey }))).toBe(expected);
@@ -114,12 +132,11 @@ describe("masking text", () => {
   it("stays fast for many people and a text with Polish letters", async () => {
     const people = Array.from({ length: 20 }, (_, i) => ({ id: `${i}`, name: `Łucja Nowak${"abcdefghijklmnoprstu"[i]}`, phone: `+48 60${i % 10} 1${i + 10} 2${i + 10}` }));
     const deps = { store: memoryStore().store, hmacKey };
-    const started = performance.now();
     const masked = String(await mask(text(`Zażółć ą, tel. ${people[7].phone}`, people), deps));
     expect(kindsOnly(masked)).toBe("Zażółć ą, tel. [TELEFON]");
     expect(await unmaskFor(masked, people, deps.store)).toMatchObject({ ok: true });
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+    expect(await growth((share) => mask(text("Zażółć ą, tel. +48 607 117 217 ".repeat(120 * share), people), deps))).toBeLessThan(SQUARE);
+  }, 30_000);
 
   it("finds the case forms of short names in another alphabet", async () => {
     for (const [name, forms] of [["Иван Петров", ["Иван Петров", "Ивану Петрову", "Ивана", "Иваном"]], ["Олег", ["Олега", "Олегу"]], ["Анна Ли", ["Анной", "Анне", "Анны"]]] as const)
@@ -129,39 +146,47 @@ describe("masking text", () => {
   it("stays fast on long names in another alphabet, each written by a stranger", async () => {
     const word = (n: number) => [...n.toString(8).padStart(5, "0")].map((d) => "бвгджзкл"[Number(d)]).join("");
     const people = Array.from({ length: 40 }, (_, p) => ({ id: `${p}`, name: Array.from({ length: 16 }, (_, i) => word(p * 16 + i + 1)).join(" ") }));
-    const started = performance.now();
-    const masked = String(await mask(text(people.map((p) => p.name).join(", "), people, 10_000), { store: memoryStore().store, hmacKey }));
-    expect(masked).not.toMatch(/[а-я]/);
-    // Some 60 ms; a pattern with `\p{L}` for each person took 1.1 s.
-    expect(performance.now() - started).toBeLessThan(500);
-  });
+    const hide = (some: typeof people) => mask(text(some.map((p) => p.name).join(", "), some, 10_000), { store: memoryStore().store, hmacKey });
+    expect(String(await hide(people))).not.toMatch(/[а-я]/);
+    // A pattern with `\p{L}` for each person read the whole text for each.
+    expect(await growth((share) => hide(people.slice(0, 40 * share)))).toBeLessThan(SQUARE);
+  }, 30_000);
 
   it("stays fast on texts full of addresses about hundreds of people", async () => {
     const people = Array.from({ length: 600 }, (_, i) => ({ id: `${i}`, name: `Osoba${i} Nazwisko${i}`, email: `osoba${i}@klient.example`, phone: `+48 ${600_000_000 + i * 7919}` }));
     const addresses = (from: number, length: number) => Array.from({ length: length / 4 }, (_, i) => `a${from + i}@`).join(" ").slice(0, length);
     const { store, calls } = memoryStore();
-    const started = performance.now();
     const ten = Array.from({ length: 10 }, (_, i) => text(addresses(i * 1000, 4_000), people));
     await expect(mask(ten, { store, hmacKey })).rejects.toThrow(TooManyValues);
-    await expect(mask(text(addresses(0, 100_000), people, 100_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
+    // About a few of them: finding hundreds takes as long in any text, which would hide how the rest grows.
+    const refused = (share: number) => expect(mask(text(addresses(0, 100_000 * share), people.slice(0, 5), 100_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
+    expect(await growth(refused)).toBeLessThan(SQUARE);
+    // A square may hide here behind what every text takes: some 50 ms, so the limit holds on a busy machine too.
+    const started = performance.now();
+    await refused(1);
+    expect(performance.now() - started).toBeLessThan(1_500);
     // Nothing is stored for an answer that is refused.
     expect(calls).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(3000);
     const masked = await mask(text("Drugi kontakt: ktos@inny.example", people), { store, hmacKey });
     expect(kindsOnly(masked)).toBe("Drugi kontakt: [EMAIL]");
     expect(calls[0].map((v) => v.subject)).toEqual(people.slice(0, 30).map((p) => p.id));
-  });
+  }, 30_000);
 
   it("stays fast on hostile text", async () => {
-    const started = performance.now();
-    const marks = "a" + "\u0301\u0316".repeat(100_000);
-    await mask({ a: marks, b: text(marks, { id: "1", name: marks, email: marks }, 200_000) }, { store: memoryStore().store, hmacKey });
-    for (const input of ["a".repeat(20_000), "1 ".repeat(10_000), "a.".repeat(10_000), "@a.".repeat(6_000), "PL00 ".repeat(4_000), "Kowalsk ".repeat(2_500), "+4".repeat(10_000), "kowalski".repeat(2_500), "ul. a ".repeat(3_300), "ul. " + "a1 ".repeat(6_600), "12-345 ".repeat(2_800), "12 ".repeat(6_600), "x.com/a ".repeat(240), "facebook.com/".repeat(1_500), "12-345 a".repeat(240), `${"a".repeat(40)} `.repeat(480)]) await mask({ a: input, b: text(input, subject, 20_000) }, { store: memoryStore().store, hmacKey });
+    const grows = async (hide: (share: number) => unknown) => growth((share) => mask(hide(share), { store: memoryStore().store, hmacKey }));
+    const marks = (share: number) => "a" + "\u0301\u0316".repeat(100_000 * share);
+    expect(await grows((share) => ({ a: marks(share), b: text(marks(share), { id: "1", name: marks(share), email: marks(share) }, 200_000) }))).toBeLessThan(SQUARE);
+    for (const [part, times] of [["a", 20_000], ["1 ", 10_000], ["a.", 10_000], ["@a.", 6_000], ["PL00 ", 4_000], ["Kowalsk ", 2_500], ["+4", 10_000], ["kowalski", 2_500], ["ul. a ", 3_300], ["a1 ", 6_600], ["12-345 ", 2_800], ["12 ", 6_600], ["x.com/a ", 240], ["facebook.com/", 1_500], ["12-345 a", 240], [`${"a".repeat(40)} `, 480]] as const) {
+      const input = (share: number) => (part === "a1 " ? "ul. " : "") + part.repeat(times * share);
+      expect([part, await grows((share) => ({ a: input(share), b: text(input(share), subject, 20_000) }))]).toEqual([part, expect.toSatisfy((times: number) => times < SQUARE)]);
+    }
     // What a form's answer may put into the lead itself.
-    const long = "a".repeat(2_000);
-    for (const value of [long, "a ".repeat(1_000), "1 ".repeat(1_000), "a1 ".repeat(660), "kowalski ".repeat(220)]) await mask(text(`${long} ${value} 5`, { id: "1", name: value, email: value, phone: value, address: value, company: value, ids: [value] }), { store: memoryStore().store, hmacKey });
-    expect(performance.now() - started).toBeLessThan(5000);
-  });
+    for (const [part, times] of [["a", 2_000], ["a ", 1_000], ["1 ", 1_000], ["a1 ", 660], ["kowalski ", 220]] as const) {
+      const value = (share: number) => part.repeat(times * share);
+      const about = (written: string): Subject => ({ id: "1", name: written, email: written, phone: written, address: written, company: written, ids: [written] });
+      expect([part, await grows((share) => text(`${"a".repeat(2_000 * share)} ${value(share)} 5`, about(value(share))))]).toEqual([part, expect.toSatisfy((times: number) => times < SQUARE)]);
+    }
+  }, 30_000);
 });
 
 describe("the gaps found in review", () => {
@@ -188,10 +213,10 @@ describe("the gaps found in review", () => {
   it("stays fast on a text full of a name a hundred people share", async () => {
     const people = Array.from({ length: 100 }, (_, i) => ({ id: `${i}`, name: `Anna Nazwisko${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}` }));
     const deps = { store: memoryStore().store, hmacKey };
-    const started = performance.now();
-    expect(kindsOnly(await mask(text("Anna ".repeat(4_000), people, 20_000), deps)).startsWith("[OSOBA]")).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+    const hide = (share: number) => mask(text("Anna ".repeat(4_000 * share), people, 20_000), deps);
+    expect(kindsOnly(await hide(1)).startsWith("[OSOBA]")).toBe(true);
+    expect(await growth(hide)).toBeLessThan(SQUARE);
+  }, 30_000);
 
   it("a first name two people share is neither of them, and goes when either is erased", async () => {
     const people = [{ id: "a", name: "Anna Nowak" }, { id: "b", name: "Anna Kowalska" }];

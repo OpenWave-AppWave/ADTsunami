@@ -102,7 +102,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
                   {shown.compared && !shown.leadsMissing && shown.headline.leads.previous !== 0 && <p>{all("report.sameAge")}</p>}
                 </div>
               </div>
-              <ReportLists shown={shown} panel={row.frozen.panel} />
+              <ReportLists shown={shown} frozen={row.frozen} />
               <p className="text-xs text-muted-foreground">{t("drafted", { name: row.author, date: format.dateTime(row.createdAt, { dateStyle: "medium", timeStyle: "short" }) })}</p>
             </Panel>
             <Panel variant="plain" aria-labelledby="report-comment-title" title={<span id="report-comment-title">{t("comment.title")}</span>}>
@@ -138,7 +138,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
               {(state === "failed" || state === "expired") && (
                 <>
                   <Remake id={row.id} failed={state === "failed"} />
-                  <p className="text-xs text-pretty text-muted-foreground">{t("againHelp")}</p>
+                  <p className="text-xs text-pretty text-muted-foreground">{t("againHelp", { pictures: row.frozen.pictures ? "kept" : "now" })}</p>
                 </>
               )}
             </Panel>

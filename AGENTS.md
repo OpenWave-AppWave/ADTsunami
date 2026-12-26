@@ -75,7 +75,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   limit; only that bundle may import the library, `document.tsx` or the fonts. Pictures come as bytes, never as an
   address. Text is broken into lines by `Lines`, and the space between sections is a `Gap`, never a margin. The team's
   logo and colour: `report-brand.ts`, set in Integrations. `reports.ts` keeps the reports of `/analysis/reports`: `freeze` reads
-  the figures once (`report.frozen`: numbers in no language and names of campaigns and ads, never a person), `figures.ts`
+  the figures once (`report.frozen`: numbers in no language, names of campaigns and ads and the ads' pictures, never a person), `figures.ts`
   (pure) turns them into either template and language, `comment.ts` asks the AI for a comment from what the reader will see.
 - `src/lib/ocean`: Ocean Connect, code shared by the three Ocean apps (events and their schemas, signatures, the client
   for another app's address, retries, API keys, REST and OpenAPI, tokens for personal data). The same files live in
@@ -259,7 +259,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   never of a request: `startWriting` inserts an `ad_writing` row and queues it, `runWriting` claims it once, streams the
   provider's answer (`onText`, `src/lib/sse.ts`) and keeps `parts` every 0.4 s. One run per ad and kind (unique index); its
   cost is the `generation_cost` row with its id as `task_uuid` (unique), reserved before the provider is asked, so a
-  repeated job never pays. No run is tried again by itself. A run without a sign of life for 30 s, or never begun for 5
+  repeated job never pays. A run that waited is not begun once the access of whoever asked was ended (`stillStands` with the kept `access_ends`). No run is tried again by itself. A run without a sign of life for 30 s, or never begun for 5
   minutes, is ended by whoever looks (`endDead`). `parts` is only for the screen: a text of it can be picked once it is
   whole, valid and within Meta's limits (`TextPart.ad`), and becomes an `ad_copy_version` with the whole set or, from a
   run that stopped, when the member goes on with it.
@@ -476,6 +476,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - CI runs lint, types, unit tests and the build (`check`), and `pnpm test:db` on a Postgres of its own (`data`).
 - After every change: `pnpm lint && pnpm typecheck && pnpm test`, plus `pnpm test:db` when `src/lib/team.ts`,
   `src/lib/system-mail.ts` or the schema changes, plus smoke.
+- Made-up secrets in tests are written so that they do not look like one (`"a".repeat(32)`), and the branch is scanned
+  with gitleaks (the version of `secret-scan.yml`) before it is pushed: `.gitleaksignore` should not grow.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own
   `X-Forwarded-For`, because locally there is no proxy and the sign-in limit (3 per 10 s) would otherwise be shared.
 - Meta/Zernio/Runware/Slack e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`):

@@ -2837,6 +2837,8 @@
       "better": "Better",
       "tie": "Same",
       "differentCurrencies": "Different currencies",
+      "differentResults": "Different results",
+      "resultKinds": "Meta counts different things as results here, such as leads and link clicks, so they are neither added up nor compared.",
       "metrics": {
         "spend": "Spend",
         "impressions": "Impressions",
@@ -5788,7 +5790,7 @@
     "download": "Download PDF",
     "downloadNamed": "Download PDF: {name}",
     "again": "Make it again",
-    "againHelp": "The figures and words will be the approved ones. The ads’ pictures, the logo and the colour will be the current ones.",
+    "againHelp": "{pictures, select, kept {The figures, words and ads’ pictures will be the approved ones. The logo and the colour will be the current ones.} other {The figures and words will be the approved ones. The ads’ pictures, the logo and the colour will be the current ones.}}",
     "retry": "Try again",
     "preview": {
       "title": "What the report will say",

@@ -57,10 +57,10 @@ export async function deleteBriefAction(briefId: string) {
 const writingRequest = z.object({ briefId: id, kind: z.enum(WRITING_KINDS), options: z.strictObject({ hint: z.string().trim().max(500).optional(), first: z.boolean().optional() }).optional() });
 /** Asks the worker for an offer's details or new texts (`hint`: what they should be like); `first`: only when nobody has yet. */
 export async function startWritingAction(briefId: string, kind: WritingKind, options?: { hint?: string; first?: boolean }): ReturnType<typeof startWriting> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = writingRequest.safeParse({ briefId, kind, options });
   if (!parsed.success) return invalid;
-  return withoutQueryValues(startWriting(parsed.data.briefId, parsed.data.kind, user.id, parsed.data.options));
+  return withoutQueryValues(startWriting(parsed.data.briefId, parsed.data.kind, user.id, (tx) => stillSignedIn(tx, user.id, session.id), parsed.data.options));
 }
 
 /** "Przerwij" while texts are written. */

@@ -5,7 +5,7 @@ import { adBrief, adImage, adWriting, appSetting, generationCost } from "@/db/sc
 import type { AiJsonInput, aiJson } from "@/lib/ai-text";
 import { db } from "@/lib/db";
 import type { textInference } from "@/lib/runware";
-import { createMember } from "@/lib/team";
+import { createMember, deactivateMember, reactivateMember } from "@/lib/team";
 import { signedIn } from "@/test/signed-in";
 import { writeNow } from "@/test/written";
 import { chooseText, keepText } from "./flow";
@@ -43,8 +43,8 @@ const seen = async (id: string) => {
 const texts = async (id: string) => (await seen(id)).texts!;
 const queued: string[] = [];
 const queue = async (id: string) => void queued.push(id);
-async function start(id: string, options: Parameters<typeof startWriting>[3] = {}, kind: "texts" | "details" = "texts") {
-  const started = await startWriting(id, kind, memberId, options, queue);
+async function start(id: string, options: Parameters<typeof startWriting>[4] = {}, kind: "texts" | "details" = "texts") {
+  const started = await startWriting(id, kind, memberId, async () => true, options, queue);
   if (!started.ok || !started.id) throw new Error("not started");
   return started.id;
 }
@@ -179,6 +179,25 @@ describe("a run of texts", () => {
     expect(ai.calls).toEqual([]);
   });
 
+  it.each(["texts", "details"] as const)("of %s that waits is not begun once its member's access was ended, costs nothing and says why", async (kind) => {
+    const id = await newAd();
+    const run = await start(id, {}, kind);
+    const colleague = await createMember(`writing.${randomBytes(4).toString("hex")}@db-test.example`, "Colleague", "db-test-password-1234");
+    if (!colleague.ok) throw new Error("member");
+    expect(await deactivateMember(colleague.userId, memberId)).toEqual({ ok: true });
+    // Back since: what they asked for before stays ended.
+    expect(await reactivateMember(colleague.userId, memberId)).toMatchObject({ ok: true });
+    const ai = provider();
+    ai.end(whole);
+    const ask = vi.fn();
+    expect(await runWriting(run, { text: ai.text, ask: ask as never })).toBe("failed");
+    expect([ai.calls.length, ask.mock.calls.length, await spent(run)]).toEqual([0, 0, []]);
+    expect((await seen(id))[kind]).toMatchObject({ state: "failed", error: "access_ended", settled: true, costUsd: 0 });
+    // Whoever is signed in now asks anew.
+    expect(await start(id, {}, kind)).not.toBe(run);
+    expect(await startWriting(await newAd(), kind, memberId, async () => false, {}, queue)).toEqual({ ok: false, error: "unauthorized" });
+  });
+
   it("whose worker died ends by itself, with its reservation counted, and cannot finish later", async () => {
     const id = await newAd();
     const run = await start(id);
@@ -237,9 +256,9 @@ describe("a run of texts", () => {
       await start(id);
       await cancelTexts(id);
     }
-    expect(await startWriting(id, "texts", memberId, {}, queue)).toEqual({ ok: false, error: "rate_limited" });
+    expect(await startWriting(id, "texts", memberId, async () => true, {}, queue)).toEqual({ ok: false, error: "rate_limited" });
     const filled = async () => {
-      const started = await startWriting(id, "details", memberId, {}, queue);
+      const started = await startWriting(id, "details", memberId, async () => true, {}, queue);
       if (started.ok) await db.update(adWriting).set({ state: "done", finishedAt: new Date() }).where(eq(adWriting.id, started.id ?? ""));
       return started.ok;
     };
@@ -403,7 +422,7 @@ describe("a run of texts", () => {
     it("never start by themselves, and leave it a choice while and after they are written", async () => {
       const id = await newAd();
       await keepText(id, memberId, { versionId: null, adIndex: null, text: own, knownText: null });
-      expect(await startWriting(id, "texts", memberId, { first: true }, queue)).toEqual({ ok: true, id: null });
+      expect(await startWriting(id, "texts", memberId, async () => true, { first: true }, queue)).toEqual({ ok: true, id: null });
       const { ai, working } = await halfWritten(id);
       expect((await seen(id)).own).toEqual(own);
       ai.end(whole);
@@ -469,10 +488,10 @@ describe("a run of texts", () => {
     const id = await newAd();
     const run = await start(id, { first: true });
     await cancelTexts(id);
-    expect(await startWriting(id, "texts", memberId, { first: true }, queue)).toEqual({ ok: true, id: run });
+    expect(await startWriting(id, "texts", memberId, async () => true, { first: true }, queue)).toEqual({ ok: true, id: run });
     const own = await newAd();
     await chooseText(own, memberId, { versionId: null, adIndex: null, text: words(1) });
-    expect(await startWriting(own, "texts", memberId, { first: true }, queue)).toEqual({ ok: true, id: null });
+    expect(await startWriting(own, "texts", memberId, async () => true, { first: true }, queue)).toEqual({ ok: true, id: null });
     expect(queued).toEqual([run]);
   });
 
@@ -583,9 +602,9 @@ describe("an offer's details", () => {
   it("need the AI the team chose", async () => {
     const id = await newAd();
     await db.insert(appSetting).values({ name: "ai_text", value: JSON.stringify({ provider: "openrouter", model: "google/x" }) });
-    expect(await startWriting(id, "details", memberId, {}, queue)).toEqual({ ok: false, error: "ai_not_configured" });
+    expect(await startWriting(id, "details", memberId, async () => true, {}, queue)).toEqual({ ok: false, error: "ai_not_configured" });
     await db.delete(appSetting).where(eq(appSetting.name, "runware"));
-    expect(await startWriting(id, "texts", memberId, {}, queue)).toEqual({ ok: false, error: "ai_not_configured" });
+    expect(await startWriting(id, "texts", memberId, async () => true, {}, queue)).toEqual({ ok: false, error: "ai_not_configured" });
   });
 });
 
