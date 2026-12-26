@@ -476,6 +476,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - CI runs lint, types, unit tests and the build (`check`), and `pnpm test:db` on a Postgres of its own (`data`).
 - After every change: `pnpm lint && pnpm typecheck && pnpm test`, plus `pnpm test:db` when `src/lib/team.ts`,
   `src/lib/system-mail.ts` or the schema changes, plus smoke.
+- Made-up secrets in tests are written so that they do not look like one (`"a".repeat(32)`), and the branch is scanned
+  with gitleaks (the version of `secret-scan.yml`) before it is pushed: `.gitleaksignore` should not grow.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own
   `X-Forwarded-For`, because locally there is no proxy and the sign-in limit (3 per 10 s) would otherwise be shared.
 - Meta/Zernio/Runware/Slack e2e runs against the fake server (`e2e/fake-ads/server.mjs`, compose service `fake-ads`):
