@@ -141,6 +141,9 @@ const accountItem = z.object({
   spend_cap: z.string().regex(/^\d{1,20}$/).optional(),
 });
 const MAX_PAGES = 100;
+const INSIGHT_ROWS = 500;
+/** Rows of days that one range may have: from about here on `campaignDays` has to be asked in parts. */
+export const MANY_DAYS = 0.9 * MAX_PAGES * INSIGHT_ROWS;
 
 /** Every ad account the token reaches (cursor paging against the fixed host, never Meta's `next` URL). */
 export async function listAdAccounts(credentials: NativeCredentials, options: Options = {}): Promise<Outcome<AdAccountInfo[]>> {
@@ -293,8 +296,8 @@ export function splitRange(since: string, until: string): [string, string][] {
   return parts;
 }
 
-/** Campaign results per day for an inclusive day range; the whole range or an error, never part of it. */
-export async function campaignDays(credentials: NativeCredentials, accountId: string, since: string, until: string, options: Options = {}): Promise<Outcome<Window>> {
+/** Campaign results per day for an inclusive day range; the whole range or an error, never part of it. `many`: it is known to have more than fit (`MANY_DAYS`). */
+export async function campaignDays(credentials: NativeCredentials, accountId: string, since: string, until: string, { many = false, ...options }: Options & { many?: boolean } = {}): Promise<Outcome<Window>> {
   const rows: CampaignDayRow[] = [];
   let pressure: Window["pressure"] = null;
   let after: string | undefined;
@@ -309,6 +312,8 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
     }
     return { ok: true, value: { rows: all, pressure } };
   };
+  // Not only once the pages have run out: those would be read for nothing, and the time for them is short.
+  if (many && parts.length > 1) return inParts();
   for (let n = 0; n < MAX_PAGES; n++) {
     if (options.deadline && Date.now() > options.deadline) return { ok: false, error: { kind: "transient", code: "deadline" } };
     const result = await adsRequest("meta", "GET", `/act_${accountId}/insights`, {
@@ -319,7 +324,7 @@ export async function campaignDays(credentials: NativeCredentials, accountId: st
         time_range: JSON.stringify({ since, until }),
         fields: INSIGHTS_FIELDS.join(","),
         filtering: ALL_CAMPAIGN_STATUSES,
-        limit: "500",
+        limit: String(INSIGHT_ROWS),
         appsecret_proof: appsecretProof(credentials.token, credentials.appSecret),
         ...(after && { after }),
       },

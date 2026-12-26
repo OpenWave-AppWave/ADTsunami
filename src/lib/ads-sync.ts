@@ -59,6 +59,12 @@ async function periodOf(provider: Provider | null, connection: Connection, level
   return result.value.objects;
 }
 
+/** Whether what is stored of a range is near what one read of it may bring: then it is read in parts from the start. */
+async function manyDays(accountId: string, since: string, until: string): Promise<boolean> {
+  const rows = await db.select({ day: adDay.day }).from(adDay).where(and(eq(adDay.adAccountId, accountId), sql`${adDay.day} between ${since} and ${until}`)).offset(graph.MANY_DAYS).limit(1);
+  return rows.length > 0;
+}
+
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */
 export async function providerFor(connection: Connection, timeoutMs = WORKER_TIMEOUT_MS): Promise<Provider | null> {
   // However many pages: done before the lease of the job that asks ends.
@@ -67,7 +73,7 @@ export async function providerFor(connection: Connection, timeoutMs = WORKER_TIM
     const credentials = nativeCredentials(connection);
     return {
       list: () => graph.listAdAccounts(credentials, options()),
-      days: (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, options(deadline)),
+      days: async (id, since, until, deadline) => graph.campaignDays(credentials, id, since, until, { ...options(deadline), many: await manyDays(id, since, until) }),
       campaigns: (id, currency, deadline) => graph.campaigns(credentials, id, currency, options(deadline)),
       adsets: (id, currency, deadline) => graph.adsets(credentials, id, currency, options(deadline)),
       ads: (id, deadline) => graph.ads(credentials, id, options(deadline)),

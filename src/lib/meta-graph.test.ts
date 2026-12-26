@@ -122,6 +122,11 @@ describe("campaignDays", () => {
     // Nothing of the range that was given up is kept: its rows come again with the parts.
     expect(result.ok && result.value.rows.map((r) => r.day)).toEqual(["2026-11-17", "2026-11-27", "2026-12-07"]);
     expect(ranges).toHaveLength(103);
+    // Known to be too long: nothing is read for nothing.
+    ranges.length = 0;
+    const again = await campaignDays(credentials, "42", "2026-11-17", "2026-12-16", { many: true });
+    expect(again.ok && again.value.rows).toHaveLength(3);
+    expect(ranges).toHaveLength(3);
   });
 
   it("returns the error, not part of the window, when a later page fails", async () => {
