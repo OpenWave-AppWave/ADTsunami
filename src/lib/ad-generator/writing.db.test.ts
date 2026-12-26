@@ -92,7 +92,11 @@ beforeEach(async () => {
   memberId = member.userId;
   expect(await saveRunwareKey("runware-test-key-0001", 20, await signedIn(memberId), async () => ({ ok: true, value: null }))).toEqual({ ok: true });
 });
-afterAll(() => db.$client.end());
+afterAll(async () => {
+  // Files share the run's database, in an order that changes: other tests count these rows.
+  await db.delete(appSetting).where(inArray(appSetting.name, ["runware", "openrouter", "ai_text"]));
+  await db.$client.end();
+});
 
 describe("a run of texts", () => {
   it("goes on once however often it is asked for, and a repeated job neither writes nor pays again", async () => {
