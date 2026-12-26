@@ -162,7 +162,9 @@
     "approvals": "To confirm",
     "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}",
     "forms": "Forms",
-    "analysis": "Analysis"
+    "analysis": "Analysis",
+    "analysisDetails": "Analysis: details",
+    "reports": "PDF reports"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -538,7 +540,7 @@
       "removed": "Meta connection removed.",
       "changes": {
         "title": "Changes to campaigns",
-        "ok": "The token can pause and resume campaigns and change budgets, each after a member confirms it here.",
+        "ok": "The token can pause and turn on campaigns and change budgets, each after a member confirms it here.",
         "readOnly": "The token is read-only. To pause campaigns and change budgets, generate a token with the ads_management permission and save it here again."
       },
       "leads": {
@@ -549,7 +551,8 @@
         "pagesTitle": "Facebook Pages",
         "noPages": "The token manages no Facebook Pages, so no leads can be read natively. Give the system user access to the Pages that run lead ads and save the connection again.",
         "readable": "Leads readable",
-        "notReadable": "No access to leads"
+        "notReadable": "No access to leads",
+        "checkingPages": "Checking the Facebook Pages. This takes a few minutes."
       }
     },
     "runware": {
@@ -699,6 +702,10 @@
       "colorTooLight": "This colour is too light to be seen on white paper. Only the strip on the cover will have it, and charts will be dark grey.",
       "saveColor": "Save colour",
       "colorSaved": "Colour saved."
+    },
+    "pickAccounts": {
+      "body": "No account of this connection is tracked yet. Choose the ones to see here.",
+      "action": "Choose accounts to track"
     }
   },
   "connection": {
@@ -1174,6 +1181,7 @@
     },
     "place": {
       "label": "Place and budget",
+      "changedElsewhere": "Someone changed this step or created this ad meanwhile, maybe you in another window. Whose settings should stay?",
       "account": "Ad account: {name}",
       "page": "Facebook Page",
       "noPages": "This account reaches no Facebook Page. Grant it access in Meta and refresh this page.",
@@ -1356,7 +1364,7 @@
       "saved": "Saved",
       "failed": "Not saved",
       "short": "Not saved yet",
-      "conflict": "Not saved, decide below",
+      "conflict": "Not saved, decide",
       "theirs": "Show their changes",
       "mine": "Keep mine",
       "counting": "Checking what it cost.",
@@ -1485,7 +1493,7 @@
     "budget_not_here": "The budget is not set at this level. Change it on the campaign or on its ad sets.",
     "budget_refused": "Meta did not accept this budget, for example below its minimum. Enter a higher amount.",
     "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
-    "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
+    "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or turned on.",
     "interrupted": "Interrupted before the result was known. Check the current state on the object’s page or in Meta.",
     "change_unknown": "Meta did not answer, so we do not know whether this was done. Check the current state.",
     "change_settling": "Meta did not answer the last change of this budget, so it may still arrive. Nothing was sent now. Check the amount again in a few minutes.",
@@ -1583,8 +1591,8 @@
     "ended_active": "This ad set is still switched on and stopped only because its end date passed. With another end date it would start spending again at once. Pause it, change the date, then switch it on: you will see its budget first.",
     "copy_unchecked": "The copy was made, but we do not know whether it is paused. Check it in Meta now.",
     "copy_currency_unknown": "Zernio did not confirm this account's currency, and a copy carries a budget. Nothing was copied. Refresh the connection in Integrations and try again.",
-    "resume_budget_unknown": "We could not read how much it would spend, so it was not resumed.",
-    "resume_budget_changed": "The budget changed since you saw it, so nothing was resumed. Check the new amount and confirm again.",
+    "resume_budget_unknown": "We could not read how much it would spend, so it was not turned on.",
+    "resume_budget_changed": "The budget changed since you saw it, so nothing was turned on. Check the new amount and confirm again.",
     "publish_parts_left": "Meta did not accept this ad, and part of it may have stayed there. It is not sent again, so that nothing is made twice. Check Ads Manager, then confirm a new summary.",
     "plan_outdated": "The budget at Meta is no longer the one this proposal was made for. Close this and click “Refresh” in the plan to get a new proposal.",
     "daily_cap": "With this raise the account’s daily budgets would go over its daily spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
@@ -1773,7 +1781,7 @@
     },
     "analysis": {
       "title": "Ad analysis",
-      "intro": "What worked and what did not in {range}: Meta's figures with the leads in the CRM.",
+      "intro": "What worked and what did not in {range}: Meta's figures with your leads.",
       "levelWord": "{level, select, ad {{count, plural, one {# ad} other {# ads}}} adset {{count, plural, one {# ad set} other {# ad sets}}} other {{count, plural, one {# campaign} other {# campaigns}}}}",
       "filters": {
         "label": "Analysis filters",
@@ -1844,7 +1852,7 @@
       "shortcuts": {
         "label": "Shortcuts",
         "toScale": "To scale",
-        "toStop": "To stop",
+        "toStop": "To pause",
         "tired": "Tired",
         "video": "Video only",
         "noLeads": "No leads"
@@ -1881,11 +1889,16 @@
       "lanes": {
         "scale": "Scale",
         "watch": "Watch",
-        "stop": "Stop",
+        "stop": "Pause",
         "unknown": "Not enough data",
         "otherGoal": "Other goal",
         "leadsUnread": "Not judged",
-        "changed": "Changed {date}. Pick a period from the next day on."
+        "changed": "Changed {date}. Pick a period from the next day on.",
+        "past": {
+          "scale": "Did well",
+          "watch": "Did all right",
+          "stop": "Did poorly"
+        }
       },
       "laneHelp": {
         "scale": "Cheaper than the basis: give them more budget.",
@@ -1905,7 +1918,8 @@
         "spend": "spent {value}",
         "showAll": "Show all {count} in {lane}",
         "basisCampaign": "Judged against the max CPL of this campaign: {value}.",
-        "ownLimits": "Campaigns with their own max CPL, and what is in them, are judged by it."
+        "ownLimits": "Campaigns with their own max CPL, and what is in them, are judged by it.",
+        "off": "Paused now"
       },
       "reasons": {
         "cpl": "CPL {value} vs {base} ({change})",
@@ -1965,7 +1979,7 @@
           "hookRate": "Hook rate",
           "holdRate": "Hold rate",
           "results": "Results",
-          "leads": "CRM leads",
+          "leads": "Leads",
           "cpl": "CPL",
           "qualified": "Qualified",
           "costPerQualified": "Cost per qualified lead",
@@ -1983,36 +1997,36 @@
       },
       "bulk": {
         "objects": "{type, select, campaign {{count, plural, one {# campaign} other {# campaigns}}} adset {{count, plural, one {# ad set} other {# ad sets}}} other {{count, plural, one {# ad} other {# ads}}}}",
-        "title": "{after, select, paused {Pause} other {Resume}} {objects}?",
+        "title": "{after, select, paused {Pause} other {Turn on}} {objects}?",
         "reading": "Reading what you selected from Meta…",
-        "description": "{after, select, paused {Each one is paused on its own, checked against Meta again right before, and gets its own line in the change history.} other {They start showing ads and spending their budget again. Each one is resumed on its own, checked against Meta again right before, and gets its own line in the change history.}}",
+        "description": "{after, select, paused {Each one is paused on its own, checked against Meta again right before, and gets its own line in the change history.} other {They start showing ads and spending their budget again. Each one is turned on separately, checked against Meta again right before, and gets its own line in the change history.}}",
         "resultsIntro": "What happened to each one:",
         "results": "Result for each one",
         "toPause": "Will be paused",
-        "toResume": "Will be resumed",
+        "toResume": "Will be turned on",
         "now": "{after, select, paused {Active → Paused} other {Paused → Active}}",
         "alreadyPaused": "Already paused, left out",
         "alreadyActive": "Already active, left out",
         "notChangeable": "Archived or deleted, left out",
         "unreadable": "Could not be read, left out",
         "noBudget": "We do not know what they would spend, left out",
-        "nothing": "{after, select, paused {Nothing to pause: nothing you selected is active right now.} other {Nothing to resume: nothing you selected is paused right now.}}",
-        "confirm": "{after, select, paused {Pause} other {Resume}} {objects}",
+        "nothing": "{after, select, paused {Nothing to pause: nothing you selected is active right now.} other {Nothing to turn on: nothing you selected is paused right now.}}",
+        "confirm": "{after, select, paused {Pause} other {Turn on}} {objects}",
         "paused": "Paused",
-        "resumed": "Resumed",
-        "done": "{after, select, paused {Paused} other {Resumed}} {objects}.",
-        "partial": "{after, select, paused {Paused} other {Resumed}} {done} of {count}: the dialog says what stopped the rest.",
+        "resumed": "Turned on",
+        "done": "{after, select, paused {Paused} other {Turned on}} {objects}.",
+        "partial": "{after, select, paused {Paused} other {Turned on}} {done} of {count}: the dialog says what stopped the rest.",
         "close": "Close",
         "errors": {
           "too_many_ads": "Select at most 20 at a time."
         },
         "readingExpect": "Usually a few seconds. Nothing changes yet: first you see what would change.",
-        "changing": "{after, select, paused {Pausing} other {Resuming}} {objects} in Meta…",
+        "changing": "{after, select, paused {Pausing} other {Turning on}} {objects} in Meta…",
         "changingExpect": "One at a time, each checked in Meta right before. Keep this window open until it finishes.",
         "stages": {
           "read": "Read from Meta",
           "confirm": "Your confirmation",
-          "change": "{after, select, paused {Pausing} other {Resuming}}"
+          "change": "{after, select, paused {Pausing} other {Turning on}}"
         },
         "next": "Close this window to see the new states in the table."
       },
@@ -2027,12 +2041,25 @@
     }
   },
   "palette": {
-    "open": "Search…",
+    "open": "Go to a page…",
     "title": "Command palette",
     "label": "Search pages",
     "placeholder": "Go to a page…",
     "pages": "Pages",
-    "empty": "Nothing found."
+    "empty": "Nothing found.",
+    "words": {
+      "reports": "report, for clients",
+      "account": "password, language, theme, notifications, email",
+      "leadSettings": "slack, notifications, routing, scoring",
+      "integrations": "meta, zernio, mail, smtp, api key, openrouter, runware, logo",
+      "campaigns": "budget, ad sets, list of ads",
+      "manager": "budget, autopilot, target cost per lead, plan",
+      "stats": "cost per lead, cpl, roas, funnel, csv",
+      "alerts": "rules, threshold",
+      "team": "invites, members, access",
+      "accounts": "tracking, sync, older data",
+      "analysisDetails": "ad verdicts, placement, age, gender"
+    }
   },
   "shell": {
     "banner": {
@@ -2816,7 +2843,8 @@
         "95": "Significant (95%)",
         "none": "No clear difference",
         "low": "Too little data"
-      }
+      },
+      "leadsUnknown": "Not all leads are known"
     },
     "trend": {
       "title": "Day by day",
@@ -3286,7 +3314,7 @@
       "loading": "Reading the breakdown from Meta…",
       "empty": "Meta reported nothing for this period.",
       "retry": "Try again",
-      "crmNote": "Leads from the CRM cannot be split by placement, age or gender: Meta does not say which segment a lead came from, so only Meta's own figures are split.",
+      "crmNote": "Leads cannot be split by placement, age or gender: Meta does not say which segment a lead came from, so only Meta's own figures are split.",
       "resultType": "Results: {type}.",
       "fetchedAt": "Read from Meta {time}.",
       "platforms": {
@@ -3371,7 +3399,7 @@
   },
   "changes": {
     "title": "Change history",
-    "description": "Every ad created, copied, edited, paused, resumed or deleted and every budget change made from ADTsunami: who, what, when, and the value before and after.",
+    "description": "Every ad created, copied, edited, paused, turned on or deleted and every budget change made from ADTsunami: who, what, when, and the value before and after.",
     "objects": {
       "campaign": "Campaign",
       "adset": "Ad set",
@@ -3426,27 +3454,27 @@
       "ofAdset": "It may spend the ad set's budget: {budget}. All ads in the ad set share it.",
       "ofCampaign": "It may spend the campaign's budget: {budget}. The whole campaign shares it.",
       "none": "No ad set in this campaign can run now: each one is paused or has ended. Nothing is spent until you switch one on.",
-      "blocked": "It cannot be resumed, because we do not know how much it would spend. {reason}",
+      "blocked": "It cannot be turned on, because we do not know how much it would spend. {reason}",
       "again": "Read again",
       "total": "All of them together may spend {budget}.",
       "errors": {
         "currency_unknown": "Zernio did not confirm this account's currency.",
         "budget_missing": "Meta shows no budget for it, neither on the campaign nor on the ad set.",
-        "too_many_adsets": "This campaign has too many ad sets to add up their budgets here. Resume it in Ads Manager.",
+        "too_many_adsets": "This campaign has too many ad sets to add up their budgets here. Turn it on in Ads Manager.",
         "change_read_failed": "The budget could not be read from Meta."
       }
     },
     "controls": {
       "pause": "Pause",
-      "resume": "Resume",
+      "resume": "Turn on",
       "budget": "Change budget",
       "readOnly": "This connection is read-only. To change campaigns and budgets, add the ads_management permission.",
       "unavailable": "This ad account's connection is not working. Fix it in Integrations to make changes again.",
-      "activate": "Activate"
+      "activate": "Turn on"
     },
     "dialog": {
       "pauseTitle": "Pause “{name}”?",
-      "resumeTitle": "Resume “{name}”?",
+      "resumeTitle": "Turn on “{name}”?",
       "budgetTitle": "Change the budget of “{name}”?",
       "reading": "Reading the current state from Meta…",
       "object": "What",
@@ -3455,7 +3483,7 @@
       "differs": "Meta shows a different value than this page ({shown}). The preview uses Meta's.",
       "alreadyPaused": "Meta already has it paused. Nothing to change.",
       "alreadyActive": "Meta already has it active. Nothing to change.",
-      "notChangeable": "At Meta this is archived or deleted, so it cannot be paused or resumed.",
+      "notChangeable": "At Meta this is archived or deleted, so it cannot be paused or turned on.",
       "noBudget": "There is no budget at this level. Change it on the campaign or on its ad sets.",
       "currencyChanged": "The account's currency was corrected after this page was opened. Reload the page and try again.",
       "amount": "New {field, select, daily_budget {daily budget} other {lifetime budget}} ({currency})",
@@ -3463,11 +3491,11 @@
       "confirmName": "Type “{name}” to confirm",
       "confirmNameHelp": "This change is large: more than 50% up, or down to less than half.",
       "confirmPause": "Pause {type, select, campaign {campaign} adset {ad set} other {ad}}",
-      "confirmResume": "Resume {type, select, campaign {campaign} adset {ad set} other {ad}}",
+      "confirmResume": "Turn on {type, select, campaign {campaign} adset {ad set} other {ad}}",
       "confirmBudget": "Change budget",
       "close": "Close",
       "paused": "Paused: {name}.",
-      "resumed": "Resumed: {name}.",
+      "resumed": "Turned on: {name}.",
       "budgetChanged": "Budget changed: {name}."
     },
     "filters": {
@@ -3650,18 +3678,18 @@
     "filters": {
       "label": "Campaign filters",
       "search": "Search by name",
-      "state": "State",
+      "state": "Status",
       "states": {
         "any": "All except archived",
         "on": "On",
         "off": "Paused",
         "archived": "Archived and deleted"
       },
-      "chip": "State: {value}",
+      "chip": "Status: {value}",
       "clear": "Clear filters"
     },
     "columns": {
-      "state": "State",
+      "state": "Status",
       "name": "Name",
       "budget": "Budget",
       "spend": "Spend",
@@ -3711,7 +3739,7 @@
       "desc": "Highest first, switch to lowest first"
     },
     "stats": {
-      "open": "Statistics",
+      "open": "Columns",
       "sets": {
         "label": "Ready sets",
         "basic": "Basic",
@@ -3727,7 +3755,7 @@
         "sales": "Sales"
       },
       "help": {
-        "verdict": "What to do: scale, watch or stop. Based on the cost per lead.",
+        "verdict": "What to do: scale, watch or pause. Based on the cost per lead.",
         "qualified": "Leads the team found to be good.",
         "cac": "Spend divided by won leads.",
         "results": "What the campaign is set up for, as Meta counts it: leads or link clicks, for example.",
@@ -3761,7 +3789,7 @@
       "issues": "Delivery issues",
       "archived": "Archived",
       "deleted": "Deleted",
-      "unknown": "State not read yet"
+      "unknown": "Status not read yet"
     },
     "budget": {
       "inAdsets": "In ad sets",
@@ -3874,14 +3902,15 @@
       "budget": "Budget",
       "actions": "Actions"
     },
-    "edit": "Edit"
+    "edit": "Edit",
+    "reading": "Reading from Meta. Until then you see the last sync."
   },
   "leadSettings": {
     "title": "Lead handling",
     "description": "Who gets new leads, how long the first contact may take and where alerts go.",
     "changes": {
       "title": "Changes to campaigns",
-      "intro": "Who hears about paused and resumed campaigns, ad sets and ads and changed budgets.",
+      "intro": "Who hears about paused and turned on campaigns, ad sets and ads and changed budgets.",
       "enabled": "Notify about changes to campaigns",
       "help": "An email to every active member after each change, and a Slack message when Slack is set up.",
       "save": "Save notifications",
@@ -4159,7 +4188,7 @@
   },
   "manager": {
     "title": "AI manager",
-    "description": "A daily plan for every tracked account: what to stop, what to scale, what to test. Code computes the numbers, the AI only explains.",
+    "description": "A daily plan for every tracked account: what to pause, what to scale, what to test. Code computes the numbers, the AI only explains.",
     "noAccounts": {
       "title": "No tracked accounts",
       "body": "The manager works on the ad accounts you track. Track an account to see its plan.",
@@ -4466,7 +4495,7 @@
         "confirmCooldown": "The same object at most once every {days} days",
         "confirmPerDay": "At most {count} changes a day",
         "confirmCaps": "Target CPL {target}, daily cap {daily}, weekly cap {weekly}",
-        "confirmNever": "It never resumes, creates or deletes anything.",
+        "confirmNever": "It never turns on, creates or deletes anything.",
         "confirm": "Turn autopilot on",
         "offHint": "The actions and caps are saved when you switch it on.",
         "confirmAdset": "When the plan proposes pausing a whole ad set, autopilot leaves its ads and its own budget alone and waits for you. In other ad sets it can pause single ads, but never the last one that is showing."
@@ -4481,26 +4510,26 @@
         "saved": "Saved."
       },
       "rules": {
-        "title": "Plan thresholds",
-        "body": "Multipliers apply to the account’s target cost per lead, or to its 30-day average without a target. Raising budgets and adding ads is proposed only with a target set.",
+        "title": "Advanced: when the plan proposes something",
+        "body": "“Target” is the account’s target cost per lead, or its 30-day average without one. Raising budgets and adding ads is proposed only with a target set.",
         "fields": {
-          "pauseNoLeadsSpend": "Pause without leads: spend ≥ × target CPL",
-          "pauseHighSpend": "Pause on dear leads: spend ≥ × target CPL",
-          "pauseHighCpl": "…when CPL ≥ × target CPL",
-          "minDeliveryDays": "Ad delivering for at least (days)",
-          "quietDays": "Object unchanged for (days)",
-          "cutCpl": "Cut: 7-day CPL ≥ × target",
-          "cutSpend": "Cut: 7-day spend ≥ × target CPL",
-          "scaleCpl": "Scale: 7-day CPL ≤ × target",
-          "scaleMinLeads": "Scale: at least leads in 7 days",
-          "scaleSpentShare": "Scale: a day spends ≥ share of the budget (0–1)",
-          "scaleDays": "…on this many days of 7",
-          "stepPct": "Budget step (%)",
-          "nurtureMedianMinutes": "Lead handling: median first contact above (min)",
-          "nurtureUncontacted": "Lead handling: leads uncontacted over 24 h",
-          "moreAdsMin": "More ads when active ads with spend are fewer than",
-          "ceilingShare": "Weekly cap: warn from this share (0–1)",
-          "ctrDrop": "Hook test when 7-day CTR < × 30-day CTR"
+          "pauseNoLeadsSpend": "Pause when there is no lead and the spend is at least this many × the target",
+          "pauseHighSpend": "With expensive leads, wait until the spend is at least this many × the target",
+          "pauseHighCpl": "Then pause when a lead costs at least this many × the target",
+          "minDeliveryDays": "Do not judge an ad that has spent on fewer days than this",
+          "quietDays": "Leave alone what was changed within this many days",
+          "cutCpl": "Lower the budget when a lead over 7 days costs at least this many × the target",
+          "cutSpend": "But only when the spend over 7 days is at least this many × the target",
+          "scaleCpl": "Raise the budget when a lead over 7 days costs at most this many × the target",
+          "scaleMinLeads": "But only with at least this many leads in 7 days",
+          "scaleSpentShare": "And when a day spends at least this part of the budget (0.8 is 80%)",
+          "scaleDays": "On at least this many of the last 7 days",
+          "stepPct": "Change a budget by this many percent at a time",
+          "nurtureMedianMinutes": "Point to lead handling when the first contact usually takes longer than this many minutes",
+          "nurtureUncontacted": "Or when at least this many leads have waited over 24 hours",
+          "moreAdsMin": "Propose more ads when fewer than this many ads are spending",
+          "ceilingShare": "Warn when the week's spend reaches this part of the cap (0.9 is 90%)",
+          "ctrDrop": "Propose testing the ad's opening when the 7-day CTR falls below this many × the 30-day CTR"
         },
         "save": "Save thresholds",
         "saved": "Thresholds saved."
@@ -4769,7 +4798,7 @@
     },
     "copy": {
       "title": "Duplicate “{name}”?",
-      "paused": "{type, select, ad {The copy goes to the same ad set and starts paused. It spends nothing until you resume it.} other {The copy starts paused and spends nothing until you resume it.}}",
+      "paused": "{type, select, ad {The copy goes to the same ad set and starts paused. It spends nothing until you turn it on.} other {The copy starts paused and spends nothing until you turn it on.}}",
       "contents": "The copy will contain: {type, select, campaign {{adsets, plural, one {# ad set} other {# ad sets}}, {ads, plural, one {# ad} other {# ads}}} other {{ads, plural, one {# ad} other {# ads}}}}.",
       "name": "Name of the copy",
       "defaultName": "{name} – copy",
@@ -4990,7 +5019,7 @@
     "columns": {
       "name": "Name",
       "page": "Page",
-      "state": "State",
+      "state": "Status",
       "created": "Created",
       "leads": "Leads",
       "qualified": "Qualified",
@@ -5001,7 +5030,7 @@
       "draft": "Draft",
       "archived": "Archived",
       "deleted": "Deleted",
-      "unknown": "State not read"
+      "unknown": "Status not read"
     },
     "filters": {
       "label": "Form filters",
@@ -5400,7 +5429,7 @@
       "changed": "{count, plural, one {# ad is not judged, because it was changed in this period. To judge it, pick a period from the day after the change on.} other {# ads are not judged, because they were changed in this period. To judge them, pick a period from the day after the change on.}}",
       "notEnough": "{count, plural, =0 {There were no ads collecting leads from forms in this period.} one {Not enough data: # ad has spent too little and has too few leads to judge.} other {Not enough data: none of the # ads has enough spend or leads to judge.}}",
       "allBest": "All to scale",
-      "allWeakest": "All to stop",
+      "allWeakest": "All to pause",
       "unread": "Ads whose leads we do not know are not judged."
     },
     "segments": {
@@ -5657,7 +5686,7 @@
       "template": "Who it is for",
       "author": "Author",
       "created": "Created",
-      "state": "State",
+      "state": "Status",
       "actions": "Actions"
     },
     "remove": "Delete",
@@ -5681,5 +5710,15 @@
     "noBefore": "The previous period has no complete data, so these numbers have nothing to compare with.",
     "empty": "The previous period has no data, so there is nothing to compare these numbers with.",
     "withoutLeads": "The changes of leads and costs leave out: {accounts}. We do not know all the leads there."
+  },
+  "mailOff": {
+    "text": "No mail server is set up, so emails do not go out.",
+    "fix": "Set up mail"
+  },
+  "leave": {
+    "title": "Leave without saving?",
+    "body": "What you changed here is not saved and will be lost.",
+    "stay": "Stay",
+    "leave": "Leave without saving"
   }
 }

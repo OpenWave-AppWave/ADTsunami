@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, 
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { ad, adAccount, appConnection, campaign, CONTACT_KINDS, type ContactKind, erasureRequest, externalRef, lead, type LeadAnswer, LEAD_STAGES, leadEvent, leadRecording, oceanInbox, oceanProposal, type LeadStage, type ORIGIN_KINDS, piiToken, piiTokenRef, user } from "@/db/schema";
-import { db } from "@/lib/db";
+import { db, foldedLike } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
 import { queueErasures } from "@/lib/connect/erasure-out";
@@ -147,7 +147,7 @@ function leadWhere(f: LeadFilters, withStage = true, withView = true): SQL | und
     f.exact?.email ? sql`lower(trim(${lead.email})) = ${f.exact.email.trim().toLowerCase()}` : undefined,
     f.exact?.phone && !/\d{6}/.test(f.exact.phone.replace(/\D/g, "")) ? sql`false` : undefined,
     f.exact?.phone ? sql`regexp_replace(regexp_replace(${lead.phone}, '\\D', '', 'g'), '^(00)?(48(?=\\d{9}$))?', '') = ${f.exact.phone.replace(/\D/g, "").replace(/^(00)?(48(?=\d{9}$))?/, "")}` : undefined,
-    like ? or(ilike(lead.fullName, like), ilike(lead.email, like), ilike(lead.phone, like), sql`${lead.answers}::text ilike ${like}`) : undefined,
+    like && f.q ? or(foldedLike(lead.fullName, f.q), ilike(lead.email, like), ilike(lead.phone, like), sql`${lead.answers}::text ilike ${like}`) : undefined,
   );
 }
 

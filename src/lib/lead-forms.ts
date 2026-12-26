@@ -212,8 +212,11 @@ export const newForm = z.strictObject({ pageId: isId, form: leadForm });
 type ShownForm = { source: Source["kind"]; pageId: string; body: Record<string, unknown> };
 const formObject = (key: string) => `form:${key}`;
 const createdId = (body: unknown) => z.object({ id: isId }).safeParse(body).data?.id ?? null;
-// Meta refuses a second form of the same name on a Page.
-const named = (forms: ListedForm[], name: string) => forms.find((f) => sameName(f.name, name));
+// Meta refuses a second form of the same name on a Page; with another dash it is another name.
+const named = (forms: ListedForm[], name: string) => {
+  const plain = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  return forms.find((f) => plain(f.name) === plain(name));
+};
 
 /**
  * Closes the creates whose server stopped before Meta answered, by what their Page has now: nothing else would, and the

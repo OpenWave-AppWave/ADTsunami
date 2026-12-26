@@ -57,9 +57,10 @@ export const needsPeriod = (keys: readonly string[]) => keys.some((key) => PERIO
 export const EXPLAINED = ["maxCpl", "verdict", "qualified", "cac", "results", "cpm", "ctr", "linkCtr", "landingPageViews", "hookRate", "holdRate", "reach", "frequency", "outboundClicks", "uniqueOutboundClicks", "uniqueOutboundCtr", "costPerUniqueOutboundClick", "purchases", "purchaseValue", "roasMeta", "revenue", "roasLeads"] as const satisfies Stat[];
 export const isExplained = (key: Stat): key is (typeof EXPLAINED)[number] => (EXPLAINED as readonly Stat[]).includes(key);
 
+/** The basic set answers "how is it doing" in a few lines, so that a phone shows more than one campaign at a time. */
 export const STAT_SETS = {
-  basic: ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "roasLeads", "roasMeta", "results", "impressions", "reach", "frequency", "cpm", "linkClicks", "linkCtr", "costPerLinkClick", "uniqueOutboundCtr"],
-  clicks: ["spend", "leads", "cpl", "clicks", "ctr", "cpc", "linkClicks", "linkCtr", "costPerLinkClick", "landingPageViews", "costPerLandingPageView"],
+  basic: ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified"],
+  clicks: ["spend", "leads", "cpl", "results", "impressions", "reach", "frequency", "cpm", "clicks", "ctr", "cpc", "linkClicks", "linkCtr", "costPerLinkClick", "landingPageViews", "costPerLandingPageView", "uniqueOutboundCtr"],
   video: ["spend", "leads", "cpl", "verdict", "impressions", "cpm", "linkClicks", "linkCtr", "hookRate", "holdRate"],
   sales: ["spend", "leads", "cpl", "qualified", "costPerQualified", "won", "cac", "revenue", "roasLeads", "purchases", "purchaseValue", "roasMeta"],
 } as const satisfies Record<string, Stat[]>;

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { expect, it, vi } from "vitest";
-import { db } from "@/lib/db";
+import { db, foldedLike } from "@/lib/db";
 
 // Without a listener either of these ends the process (here: the test run).
 it("outlives connections the database ends, idle ones and one held by a transaction", async () => {
@@ -28,4 +28,15 @@ it("outlives connections the database ends, idle ones and one held by a transact
     spy.mockRestore();
     await admin.end();
   }
+});
+
+it("searches text without regard to accents, letter case and the kind of dash", async () => {
+  const finds = async (name: string, typed: string) => (await db.execute<{ found: boolean }>(sql`select ${foldedLike(sql`${name}::text`, typed)} as found`)).rows[0].found;
+  const name = "Pompy ciepła – Łódź i „Kujawy”";
+  for (const typed of ["ciepla", "CIEPŁA", "pompy ciepła -", "lodz", 'i "kuj', "Łódź"]) expect(await finds(name, typed), typed).toBe(true);
+  expect(await finds(name.normalize("NFD"), "ciepla - lodz")).toBe(true);
+  expect(await finds(name, "ciepły")).toBe(false);
+  // What means something to LIKE is a letter like any other.
+  expect(await finds("Rabat 100%_x", "100%_")).toBe(true);
+  for (const typed of ["1%0", "R_bat", "\\"]) expect(await finds("Rabat 100", typed), typed).toBe(false);
 });

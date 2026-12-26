@@ -1,5 +1,6 @@
 import type { NumberFormatOptions } from "next-intl";
 import type { AdChangeField, AdObject } from "@/db/schema";
+import { plainMarks } from "@/lib/fold";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 
 // Feature 014: how a change to a campaign, ad set or ad reads, in the dialog, the history and the team's email/Slack.
@@ -98,11 +99,11 @@ export function needsNameConfirmation(before: bigint, after: bigint) {
   return after * BigInt(2) > before * BigInt(3) || after * BigInt(2) < before;
 }
 
-/** Whether a typed name confirms the object's name (spaces and letter case aside). */
-export function sameName(typed: string | undefined, name: string) {
-  const plain = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-  return plain(typed ?? "") === plain(name);
-}
+const typedAs = (value: string) => plainMarks(value).trim().replace(/\s+/g, " ").toLocaleLowerCase();
+/** Whether a typed name confirms the object's name (spaces, letter case and the kind of dash or quotation mark aside). */
+export const sameName = (typed: string | undefined, name: string) => typedAs(typed ?? "") === typedAs(name);
+/** Whether what is typed so far can no longer become the name: said at once, not only by a button that stays off. */
+export const strayName = (typed: string, name: string) => !typedAs(name).startsWith(typedAs(typed));
 
 /**
  * Whether a lifetime budget is spent, or so nearly (1 % left) that Meta may have stopped the object already: a higher

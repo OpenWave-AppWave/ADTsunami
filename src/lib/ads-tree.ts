@@ -6,7 +6,7 @@ import type { ScoreRules } from "@/lib/ad-score-rules";
 import { renewedIn } from "@/lib/ad-scores";
 import { ownBasis, verdict, type Verdict } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
-import { db } from "@/lib/db";
+import { db, foldedLike } from "@/lib/db";
 import { leadsOf as knowledgeOf, type LeadsUnread } from "@/lib/lead-access";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { type PeriodReads, periodSums } from "@/lib/period-figures";
@@ -178,7 +178,6 @@ type Scope = { campaign: Named | null; adset: Named | null; maxCpl: number | nul
 
 /** The level's objects inside the scope, the search and the state, with their delivery and switch (`on` in SQL is `is_on`). */
 function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeFilters, "q" | "state">): SQL {
-  const like = f.q && `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const state = f.state === "archived" ? sql`delivery in ('archived', 'deleted')` : f.state ? sql`is_on = ${f.state === "on"}` : sql`delivery not in ('archived', 'deleted')`;
   return sql`select * from (
       select r.*, case when r.delivery not in ('archived', 'deleted') then r.own = 'active' end is_on from (
@@ -186,7 +185,7 @@ function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeF
         where o.account_id = ${accountId}
           ${scope.campaign ? sql`and o.scope_c = ${scope.campaign.id}` : sql``}
           ${scope.adset && level !== "campaign" ? sql`and o.scope_s = ${scope.adset.id}` : sql``}
-          ${like ? sql`and o.name ilike ${like}` : sql``}
+          ${f.q ? sql`and ${foldedLike(sql`o.name`, f.q)}` : sql``}
       ) r
     ) t where ${state}`;
 }

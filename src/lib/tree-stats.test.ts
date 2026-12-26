@@ -18,15 +18,18 @@ describe("the remembered statistics", () => {
     for (const set of Object.values(STAT_SETS)) expect(parseStats(statsCookie(set))).toEqual(set);
   });
 
-  it("leaves a pick from before as it is, while the basic set has the new figures", () => {
-    const before = ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "results", "impressions", "cpm", "linkClicks", "linkCtr", "costPerLinkClick"] as const;
+  it("leaves a pick from before as it is, also the former basic set, and starts with six", () => {
+    const before = ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "roasLeads", "roasMeta", "results", "impressions", "reach", "frequency", "cpm", "linkClicks", "linkCtr", "costPerLinkClick", "uniqueOutboundCtr"] as const;
     expect(parseStats(before.join("."))).toEqual(before);
-    expect(parseStats(undefined)).toEqual(expect.arrayContaining(["reach", "frequency", "uniqueOutboundCtr", "roasMeta", "roasLeads"]));
+    expect(parseStats(undefined)).toEqual(["spend", "leads", "cpl", "maxCpl", "verdict", "qualified"]);
+    // Everything the basic set gave up is one press away.
+    const sets = [...STAT_SETS.clicks, ...STAT_SETS.video, ...STAT_SETS.sales, ...STAT_SETS.basic] as string[];
+    for (const key of before) expect(sets, key).toContain(key);
   });
 });
 
 it("needs Meta's figures of a period only when one of them is shown", () => {
-  expect([STAT_SETS.basic, STAT_SETS.clicks, STAT_SETS.video, STAT_SETS.sales].map((set) => needsPeriod(set))).toEqual([true, false, false, false]);
+  expect([STAT_SETS.basic, STAT_SETS.clicks, STAT_SETS.video, STAT_SETS.sales].map((set) => needsPeriod(set))).toEqual([false, true, false, false]);
   expect(needsPeriod(["spend", "frequency"])).toBe(true);
 });
 

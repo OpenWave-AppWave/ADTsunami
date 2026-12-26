@@ -9,7 +9,8 @@ import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Radio } from "@/components/ui/checkbox";
-import { sameName } from "@/lib/ad-change-text";
+import { sameName, strayName } from "@/lib/ad-change-text";
+import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { ChangeControls } from "./change-controls";
@@ -22,6 +23,7 @@ export function RemoveDialog({ type, id, name, accountId, currency, open, onClos
   const t = useTranslations("adActions.remove");
   const common = useTranslations("common");
   const controls = useTranslations("changes.controls");
+  const errorText = useErrorText("adActions");
   const toast = useToast();
   const router = useRouter();
   const [preview, again] = usePreview("previewRemove", type, id);
@@ -109,7 +111,7 @@ export function RemoveDialog({ type, id, name, accountId, currency, open, onClos
               )}
             </>
           )}
-          {!closing && <Field id={`remove-name-${id}`} label={t("confirmName", { name: shownName })} autoComplete="off" maxLength={500} value={typed} disabled={pending} onChange={(e) => setTyped(e.target.value)} />}
+          {!closing && <Field id={`remove-name-${id}`} label={t("confirmName", { name: shownName })} autoComplete="off" maxLength={500} value={typed} error={strayName(typed, shownName) ? errorText("name_mismatch") : undefined} disabled={pending} onChange={(e) => setTyped(e.target.value)} />}
           <TideProgress active={preview === null || pending} label={pending ? t("removing", { how }) : t("reading")} />
           <Refusal refused={active ? null : (refused ?? (preview && !preview.ok ? preview : null))} />
           <AlertDialogFooter>

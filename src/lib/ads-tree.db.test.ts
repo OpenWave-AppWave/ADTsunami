@@ -206,6 +206,7 @@ describe("adsTree", () => {
     const found = await tree({ level: "ad", q: "100% żó" });
     expect(found.rows.map((r) => r.id)).toEqual(["32"]);
     expect(found.counts).toEqual({ campaign: 0, adset: 0, ad: 1 });
+    expect((await tree({ level: "ad", q: "100% zolta" })).rows.map((r) => r.id)).toEqual(["32"]);
     expect((await tree({ level: "ad", q: "%" })).total).toBe(1);
     expect((await tree({ level: "ad", q: "_" })).total).toBe(0);
   });

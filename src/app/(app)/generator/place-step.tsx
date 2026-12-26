@@ -2,11 +2,13 @@
 
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Facts } from "@/components/facts";
 import { DateField } from "@/components/date-field";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
+import { useLeaveGuard } from "@/components/leave-guard";
 import { Control } from "@/components/picture-choice";
 import { Textarea } from "@/components/textarea";
 import { Button } from "@/components/ui/button";
@@ -19,17 +21,34 @@ import { builtForm, CHAT_APPS, CHAT_LIMITS, type ChatApp, MAX_CUSTOM_QUESTIONS, 
 import { useErrorText } from "@/lib/error-text";
 import { FORM_LIMITS, isHttpsUrl } from "@/lib/lead-form";
 import { majorToMetaAmount } from "@/lib/meta-currency";
-import { runLong } from "@/lib/run-long";
+import { runLeaving, runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { savePlaceAction } from "./actions";
 import { useAdsetFacts } from "./adset-facts";
 import { FormLook } from "./form-look";
-import { Fold, Line, StepBar, useGo } from "./parts";
+import { type Saved, unanswered, useAutosave } from "./live";
+import { Elsewhere, Fold, Line, SaveNote, StepBar, useGo } from "./parts";
 
 const codesOf = (typed: string) => [...new Set(typed.split(/[\s,;]+/).filter(Boolean).map((c) => c.toUpperCase()))];
 
-/** Step 4: the Page, the campaign, the daily budget and the site an ad sends people to; the audience and the form, the pixel or the chat are chosen already and stand as one line each. */
+// What the server drew before this tab saved something else: browser Back brings that page out of the router's memory.
+const outdated = new WeakSet<PlaceStart>();
+
+/** The fourth step, opened anew when the member takes what somebody else kept there. */
 export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
+  const router = useRouter();
+  const [round, setRound] = useState(0);
+  const [reloading, startReload] = useTransition();
+  const reload = () =>
+    startReload(() => {
+      router.refresh();
+      setRound((n) => n + 1);
+    });
+  return <PlaceForm key={round} id={id} start={start} reloading={reloading} onReload={reload} />;
+}
+
+/** Step 4: the Page, the campaign, the daily budget and the site an ad sends people to; the audience and the form, the pixel or the chat are chosen already and stand as one line each. */
+function PlaceForm({ id, start, reloading, onReload }: { id: string; start: PlaceStart; reloading: boolean; onReload: () => void }) {
   const { goal, account, campaigns, pixels, draft, suggestion, language, proposal } = start;
   const leads = goal === "leads";
   const opensSite = goal === "traffic" || goal === "sales";
@@ -72,6 +91,13 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
   const [reading, startReading] = useLongTask();
   const [saving, startSaving] = useLongTask();
   const [going, go] = useGo();
+  const router = useRouter();
+  const [old] = useState(() => (outdated.has(start) ? start : null));
+  /** The step as it was: asked for again, and nothing is typed over it meanwhile. */
+  const stale = old === start || reloading;
+  useEffect(() => {
+    if (old === start) router.refresh();
+  }, [old, start, router]);
   const toggle = (what: NonNullable<typeof opened>) => setOpened(opened === what ? null : what);
 
   const page = pages.find((p) => p.id === pageId);
@@ -152,29 +178,85 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
     goal === "messages" && ready.some((q) => q.length > CHAT_LIMITS.question[account.kind]) && t("chat.tooLong", { max: CHAT_LIMITS.question[account.kind] }),
   ].filter((m): m is string => Boolean(m));
 
+  const chosen = (): Place | null => {
+    if (missing.length || !page || (adsetId && !joined)) return null;
+    return {
+      pageId: page.id,
+      pageName: page.name,
+      instagramId: (instagram || (goal === "messages" && app === "instagram")) && page.instagram ? page.instagram.id : null,
+      websiteUrl: goal === "messages" ? CHAT_APPS.messenger.link(page.id) : website.trim(),
+      campaign: campaignId ? { kind: "existing", id: campaignId, ...(adsetId && { adsetId }) } : { kind: "new", name: campaignName.trim() },
+      // Of no use in an existing ad set: what the step started with is kept as it was.
+      ...(adsetId
+        ? { dailyBudget: "", startDate: draft.startDate, countries: draft.countries, ageMin: draft.ageMin, ageMax: draft.ageMax }
+        : { dailyBudget: budget.trim(), startDate, countries: codes, ageMin, ageMax }),
+      ...(leads && { form: formId ? { kind: "existing", id: formId } : { kind: "new", name: formName.trim(), privacyUrl: privacy.trim(), questions } }),
+      ...(goal === "sales" && !adsetId && { pixel }),
+      ...(goal === "messages" && { chat: { app, greeting: greeting.trim(), questions: ready } }),
+    };
+  };
+  const choiceOf = (place: Place) => ({ accountId: account.id, place, words: leads && !formId ? words : null });
+
+  // ---- Keeping what is chosen
+
+  // Everything the member can change here, and what the page reads for them after it.
+  const typed = JSON.stringify([pageId, instagram, website, campaignId, adsetId, campaignName, budget, startDate, countries, ages, formId, formName, privacy, questions, words, pixel, app, greeting, asks, joined?.id, refused, reading]);
+  // What the step was when this page read or saved it last; without it, whatever is there gives way.
+  const known = useRef<string | undefined>(start.mark);
+  const onTheWay = useRef<ReturnType<typeof choiceOf>>(undefined);
+  const [conflict, setConflict] = useState(false);
+  const keep = async (place: Place, auto: boolean): Promise<Saved> => {
+    const before = onTheWay.current;
+    const choice = choiceOf(place);
+    onTheWay.current = choice;
+    const sent = { ...choice, auto, known: known.current, sent: before };
+    const result = auto ? await runLeaving("savePlace", id, sent) : await savePlaceAction(id, sent);
+    if (onTheWay.current === choice && !unanswered(result)) onTheWay.current = undefined;
+    const elsewhere = !result.ok && result.error === "changed_elsewhere";
+    setConflict(elsewhere);
+    if (!result.ok) {
+      setError(elsewhere ? null : errorText(result.error));
+      return elsewhere ? "conflict" : "failed";
+    }
+    known.current = result.mark;
+    outdated.add(start);
+    setError(null);
+    return "saved";
+  };
+  // A campaign that is gone is given up only by the member: with another one, or with "Next".
+  const unfit = reading || refused !== null || chosen() === null;
+  const save = async (): Promise<Saved> => {
+    const place = chosen();
+    return unfit || !place ? "short" : keep(place, true);
+  };
+  const { state, later, flush, drop } = useAutosave(save);
+  const seen = useRef(typed);
+  useEffect(() => {
+    if (seen.current === typed) return;
+    seen.current = typed;
+    later();
+  }, [typed, later]);
+  const guard = useLeaveGuard((conflict || state === "short" || state === "failed" || (state === "saving" && unfit)) && !going);
+  const theirs = () => {
+    drop();
+    onReload();
+  };
+  const mine = () => {
+    known.current = undefined;
+    setConflict(false);
+    later();
+    void flush();
+  };
+
   const next = () => {
     // Why it cannot go there stands above the fields already.
     if (adsetId && !joined) return document.getElementById("ad-adset")?.focus();
     startSaving(async () => {
-      if (missing.length || !page) return setError(t("missing", { fields: missing.join(", ") }));
+      const place = chosen();
+      if (!place) return setError(t("missing", { fields: missing.join(", ") }));
       setError(null);
-      const place: Place = {
-        pageId: page.id,
-        pageName: page.name,
-        instagramId: (instagram || (goal === "messages" && app === "instagram")) && page.instagram ? page.instagram.id : null,
-        websiteUrl: goal === "messages" ? CHAT_APPS.messenger.link(page.id) : website.trim(),
-        campaign: campaignId ? { kind: "existing", id: campaignId, ...(adsetId && { adsetId }) } : { kind: "new", name: campaignName.trim() },
-        // Of no use in an existing ad set: what the step started with is kept as it was.
-        ...(adsetId
-          ? { dailyBudget: "", startDate: draft.startDate, countries: draft.countries, ageMin: draft.ageMin, ageMax: draft.ageMax }
-          : { dailyBudget: budget.trim(), startDate, countries: codes, ageMin, ageMax }),
-        ...(leads && { form: formId ? { kind: "existing", id: formId } : { kind: "new", name: formName.trim(), privacyUrl: privacy.trim(), questions } }),
-        ...(goal === "sales" && !adsetId && { pixel }),
-        ...(goal === "messages" && { chat: { app, greeting: greeting.trim(), questions: ready } }),
-      };
-      const result = await savePlaceAction(id, { accountId: account.id, place, words: leads && !formId ? words : null });
-      if (!result.ok) return setError(errorText(result.error));
-      go(`/generator/${id}?step=check`);
+      if ((await flush()) === "conflict") return;
+      if ((await keep(place, false)) === "saved") go(`/generator/${id}?step=check`);
     });
   };
 
@@ -202,7 +284,7 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
         if (!saving && !going && !reading) next();
       }}
     >
-      <div inert={saving} className="grid content-start gap-8">
+      <div inert={saving || stale} className="grid content-start gap-8">
         <p className="-mb-3 text-sm text-text-secondary">{t("account", { name: account.name })}</p>
         <div className="grid items-start gap-5 @xl/main:grid-cols-2">
           {pages.length === 0 && <p className="text-sm text-warning">{t("noPages")}</p>}
@@ -421,13 +503,22 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
             </label>
           )}
         </Fold>
+        {conflict && (
+          <Elsewhere onTheirs={theirs} onMine={mine}>
+            {t("changedElsewhere")}
+          </Elsewhere>
+        )}
         <FormMessage error={error} />
       </div>
       <StepBar back={`/generator/${id}?step=image`}>
-        <Button type="submit" size="lg" pending={saving || going || reading}>
-          {t("next")}
-        </Button>
+        <span className="flex items-center gap-4">
+          <SaveNote state={state} />
+          <Button type="submit" size="lg" pending={saving || going || reading || stale}>
+            {t("next")}
+          </Button>
+        </span>
       </StepBar>
+      {guard}
     </form>
   );
 }

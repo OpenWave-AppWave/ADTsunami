@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { AdPreview } from "@/components/ad-preview";
 import { clock } from "@/components/audio-player";
 import { Field } from "@/components/field";
+import { useLeaveGuard } from "@/components/leave-guard";
 import { useOwnVideos, VideoCell, VideoUpload } from "@/components/own-videos";
 import { Panel } from "@/components/panel";
 import { PhotoUpload } from "@/components/photo-upload";
@@ -71,6 +72,10 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
   const [refused, setRefused] = useState<Refused | null>(null);
   const [checking, startChecking] = useLongTask();
   const [saving, startSaving] = useLongTask();
+  const [done, setDone] = useState(false);
+  const typed = JSON.stringify([name, values, button, formId, picture, video]);
+  const [first] = useState(typed);
+  const guard = useLeaveGuard(typed !== first && !done);
 
   const set = (change: Partial<typeof values>) => setValues((v) => ({ ...v, ...change }));
   const link = values.link.trim();
@@ -96,6 +101,7 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
       setRefused(null);
       const result = await runLong("applyAdEdit", { key: review.key, id });
       if (result.ok) {
+        setDone(true);
         if (review.content) await freshImages(id);
         toast({ title: edit("saved", { name: name.trim() }) });
         router.push(back);
@@ -300,6 +306,7 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
         }}
         opener={submit}
       />
+      {guard}
     </div>
   );
 }

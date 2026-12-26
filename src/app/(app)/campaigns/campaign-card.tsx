@@ -9,7 +9,7 @@ import { FigureValue } from "@/components/figure";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { FigureKey } from "@/lib/tree-stats";
 import { LaneBadge } from "../analysis/analysis-parts";
-import { Budget, DeliveryBadge, type ItemProps, type ListRow, MainChange, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, switchable, useFigure } from "./row-parts";
+import { Budget, DeliveryBadge, isOff, type ItemProps, type ListRow, MainChange, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, switchable, useFigure } from "./row-parts";
 
 const MAIN = ["spend", "leads", "cpl"] as const;
 
@@ -83,7 +83,7 @@ export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey
           <div className="grid min-w-0 content-start justify-items-start gap-1.5">
             <dt className="text-xs text-text-secondary">{t("columns.verdict")}</dt>
             <dd>
-              <LaneBadge verdict={row.verdict} />
+              <LaneBadge verdict={row.verdict} off={isOff(row)} />
             </dd>
           </div>
         </dl>

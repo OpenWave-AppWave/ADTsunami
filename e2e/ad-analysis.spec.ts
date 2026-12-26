@@ -212,7 +212,7 @@ test.describe("phase B", () => {
     await audit();
 
     // A lane is a filter link; its chip removes it again.
-    await analysis().getByRole("link", { name: /^Stop\s*1 ad$/ }).click();
+    await analysis().getByRole("link", { name: new RegExp(`^${ta.lanes.stop}\\s*1 ad$`) }).click();
     await expect(page).toHaveURL(/[?&]lane=stop/);
     await expect.poll(listed).toEqual(["Zima - wideo"]);
     await analysis().getByRole("link", { name: `Remove filter: Verdict: ${ta.lanes.stop}` }).click();

@@ -63,6 +63,7 @@ export async function connectionStatus() {
       zernioMode: metaConnection.zernioMode,
       leadPages: metaConnection.leadPages,
       accounts: sql<number>`(select count(*)::int from ad_account_reach where "ad_account_reach"."connection_id" = "meta_connection"."id")`,
+      tracked: sql<number>`(select count(*)::int from ad_account where ad_account.connection_id = "meta_connection"."id" and ad_account.tracked)`,
     })
     .from(metaConnection)
     .leftJoin(user, eq(user.id, metaConnection.updatedById))

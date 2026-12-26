@@ -3,7 +3,7 @@ import { GOAL_CTAS } from "@/lib/ad-goals";
 import { CHAT_LIMITS, LEAD_CTAS, LINK_CTAS, type Place, placeInput, type PublishPlan } from "@/lib/ad-publish-plan";
 import type { Cta } from "./schema";
 import { briefSchema } from "./schema";
-import { addressesOf, adoptOffer, autoName, CHAT_WORDS, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, offerToKeep, openStep, outcomeOf, placeAfter, reachedStep, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
+import { addressesOf, adoptOffer, autoName, CHAT_WORDS, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, offerToKeep, openStep, outcomeOf, placeAfter, reachedStep, restoredOffer, sameOffer, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
 
 const pick = { versionId: "2a5e1d3c-3b1f-4b55-8f0a-5d7c9e0b1a22", adIndex: 1 };
 const imageId = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e44";
@@ -71,6 +71,31 @@ describe("what the first step saves by itself", () => {
     expect(offerToKeep(usual, usual, none, none).accountId).toBeNull();
     expect(offerToKeep(usual, usual, none, offer({ accountId: "2" })).accountId).toBe("3");
     expect(offerToKeep(offer({ accountId: "1" }), kept, kept, kept).join).toBeNull();
+  });
+});
+
+describe("a first step nobody saved yet", () => {
+  const offer = (change: Partial<Offer> = {}): Offer => ({ name: "", goal: "leads", brief: { ...briefSchema.parse({ offer: "---" }), offer: "" }, accountId: "1", referenceAdId: null, referenceCopy: "", join: null, ...change });
+  const join = { campaignId: "7", adsetId: null };
+
+  it("comes back as it was typed", () => {
+    const typed = offer({ name: "Ogród", goal: "traffic", accountId: "2", brief: { ...offer().brief, offer: "Ogrody w jeden dzień", proof: "120 ogrodów" } });
+    expect(restoredOffer(JSON.stringify(typed), offer(), ["1", "2"])).toEqual(typed);
+  });
+
+  it("does not bring back an account or a campaign that takes no ads now, nor what is no offer", () => {
+    const kept = JSON.stringify(offer({ accountId: "2", join }));
+    expect(restoredOffer(kept, offer(), ["1"])).toMatchObject({ accountId: "1", join: null });
+    expect(restoredOffer(kept, offer({ join }), ["1"])).toMatchObject({ join });
+    for (const rubbish of ["", "{", "null", "[]", '{"name":1}']) expect(restoredOffer(rubbish, offer(), ["1"]), rubbish).toBeNull();
+  });
+
+  it("keeps only the offer's own fields, whatever else came along", () => {
+    const strange = offer({ brief: { ...offer().brief, offer: "Ogrody", budget: "100" } as Offer["brief"] });
+    const { offer: merged } = mergeOffer(offer(), strange, offer(), null);
+    expect(Object.keys(merged.brief).sort()).toEqual(Object.keys(briefSchema.shape).sort());
+    expect(merged.brief.offer).toBe("Ogrody");
+    expect(sameOffer(merged, restoredOffer(JSON.stringify(strange), offer(), ["1"]) as Offer)).toBe(true);
   });
 });
 

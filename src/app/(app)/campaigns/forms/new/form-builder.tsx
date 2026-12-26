@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Facts } from "@/components/facts";
 import { Field } from "@/components/field";
+import { useLeaveGuard } from "@/components/leave-guard";
 import { Panel } from "@/components/panel";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Textarea } from "@/components/textarea";
@@ -119,6 +120,11 @@ export function FormBuilder({ pages, copy, locale, aiReady }: Props) {
   }, [draft]);
 
   const form = toForm(draft);
+  // Without the policy and the site, which fill themselves from the Page's newest form.
+  const typed = JSON.stringify([{ ...form, privacy: null, thankYou: { ...form.thankYou, website: "" } }, offer]);
+  const [first] = useState(typed);
+  const [done, setDone] = useState(false);
+  const guard = useLeaveGuard(typed !== first && !done);
   const checked = checkForm(form);
   const problems = tries > 0 && !checked.ok ? checked.problems : {};
   const problem = (path: string) => {
@@ -240,6 +246,7 @@ export function FormBuilder({ pages, copy, locale, aiReady }: Props) {
       setRefused(null);
       const result = await runLong("applyForm", review.key);
       if (result.ok) {
+        setDone(true);
         toast({ title: t("done", { name: review.form.name }) });
         router.push("/campaigns/forms");
         return;
@@ -589,6 +596,7 @@ export function FormBuilder({ pages, copy, locale, aiReady }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {guard}
     </div>
   );
 }

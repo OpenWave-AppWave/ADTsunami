@@ -46,7 +46,7 @@ import { syncWindow } from "@/lib/ads-sync";
 import { listViews } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
 import type { LeadsUnread } from "@/lib/lead-access";
-import { chip, LaneBadge } from "../analysis-parts";
+import { chip, LaneBadge, standsStill } from "../analysis-parts";
 import { detailsHref } from "../links";
 import { AnalysisTable } from "./analysis-table";
 import { SavedViews } from "./saved-views";
@@ -470,6 +470,7 @@ async function Decision({
                             {r.cpl !== null && (r.maxCpl ?? basis.cpl) !== null && <span>{t("decision.vsBasis", { change: change(r.cpl, (r.maxCpl ?? basis.cpl) as number) })}</span>}
                             <span>{t("decision.spend", { value: money(r.spend) })}</span>
                           </span>
+                          {lane !== "unknown" && standsStill(r.status) && <span className="text-muted-foreground">{t("decision.off")}</span>}
                           {reason && <span className="line-clamp-2 text-muted-foreground">{reason}</span>}
                         </span>
                       </li>
@@ -639,7 +640,7 @@ function AdCard({
         </span>
       </Link>
       <span className="flex flex-wrap gap-1.5">
-        <LaneBadge verdict={r.verdict} />
+        <LaneBadge verdict={r.verdict} off={standsStill(r.status)} />
         <AdStatusBadge status={r.status as AdStatus | null} />
         {/* The lane already says "not enough data" for this period; the 012 badge would repeat the same words. */}
         <AdScoreBadges score={score?.badge === "learning" ? { ...score, badge: "neutral" } : score} className="contents" />

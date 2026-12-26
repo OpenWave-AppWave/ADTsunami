@@ -8,6 +8,7 @@ import { type Basis, LANES, type Lane, ownBasis, verdict, type Verdict, verdictB
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
+import { fold } from "@/lib/fold";
 import { type LeadKnowledge, leadsOf } from "@/lib/lead-access";
 import { type Period, presetPeriod } from "@/lib/stats";
 
@@ -417,7 +418,7 @@ export function matchesRow(r: AnalysisRow, f: Pick<AnalysisFilters, "leads" | "m
   if (f.leads === "no" && r.leads > 0) return false;
   if (f.minSpend !== null && r.spend < f.minSpend) return false;
   if (f.maxCpl !== null && (r.cpl === null || r.cpl > f.maxCpl)) return false;
-  return !f.q || r.name.toLocaleLowerCase().includes(f.q.toLocaleLowerCase());
+  return !f.q || fold(r.name).includes(fold(f.q));
 }
 
 /** Sorted by `sort`; rows without the figure ("—") stay last either way, then by spend and key so the order is stable. */

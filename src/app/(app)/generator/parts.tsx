@@ -17,14 +17,16 @@ export type AiBlock = { text: string; href: string } | null;
 
 // The first page of a visit keeps the browser's own focus; every step opened after it starts at its question.
 let visited = false;
-let staying = false;
+/** `filling`: the AI was asked for the details; `error`: what went wrong after the ad was saved. */
+export type Staying = { filling: boolean; error: string | null };
+let staying: Staying | null = null;
 
 /** The page that opens next is the same step under its own address: the focus stays with what the member did last. */
-export const stayHere = () => void (staying = true);
-/** Whether this page is opening that way. */
+export const stayHere = (how: Staying) => void (staying = how);
+/** How this page is opening, when it opens that way. */
 export const isStaying = () => staying;
 /** It has opened; every effect of its first render still knows. */
-export const stayed = () => void setTimeout(() => (staying = false));
+export const stayed = () => void setTimeout(() => (staying = null));
 
 /** The step's question; it takes the focus when the member comes from another step. */
 export function StepTitle({ children }: { children: ReactNode }) {
@@ -40,11 +42,25 @@ export function StepTitle({ children }: { children: ReactNode }) {
   );
 }
 
+let onward: string | null = null;
+/** Once the step saved first is open under its own address, the one after it opens: browser Back then finds the step, not an empty new ad. */
+export const goOnTo = (href: string) => void (onward = href);
+/** Where the page of ad `id` was only passed on the way to. */
+export function takeOnward(id: string) {
+  const href = onward;
+  onward = null;
+  return href?.startsWith(`/generator/${id}?`) ? href : null;
+}
+/** The empty new ad has closed: unless the ad it became is open now, nothing is on its way any more. */
+export function dropOnward() {
+  if (onward?.split("?")[0] !== location.pathname) onward = null;
+}
+
 /** Opens another step; the first value is true until it is on screen, so that the button that opened it stays busy. */
-export function useGo(): [boolean, (href: string) => void] {
+export function useGo(): [boolean, (href: string, how?: "push" | "replace") => void] {
   const router = useRouter();
   const [going, start] = useTransition();
-  return [going, useCallback((href: string) => start(() => router.push(href)), [router])];
+  return [going, useCallback((href, how = "push") => start(() => router[how](href)), [router])];
 }
 
 /** The end of every step: back on the left, the one main button on the right, always at the bottom of the screen. */
@@ -73,6 +89,9 @@ export function Unknown() {
   );
 }
 
+/** The question `Elsewhere` asks; the bar at the bottom leads to it. */
+const CONFLICT = "ad-conflict";
+
 /** Whether what was typed is kept. Not announced: it changes with every pause. */
 export function SaveNote({ state, className }: { state: SaveState; className?: string }) {
   const t = useTranslations("newAd.saving");
@@ -84,15 +103,27 @@ export function SaveNote({ state, className }: { state: SaveState; className?: s
       </span>
     );
   }
-  // The question itself stands under the fields, maybe out of sight.
-  return <span className={cn("text-xs", state === "conflict" ? "text-warning" : "text-muted-foreground", className)}>{t(state)}</span>;
+  if (state === "conflict") {
+    // The question itself stands under the fields, maybe out of sight.
+    const show = () => {
+      const question = document.getElementById(CONFLICT);
+      question?.scrollIntoView({ block: "center" });
+      question?.focus({ preventScroll: true });
+    };
+    return (
+      <Button type="button" variant="link" className={cn("px-0 text-xs text-warning", className)} onClick={show}>
+        {t(state)}
+      </Button>
+    );
+  }
+  return <span className={cn("text-xs text-muted-foreground", className)}>{t(state)}</span>;
 }
 
 /** Somebody saved other words meanwhile: the member decides whose stay. */
 export function Elsewhere({ children, onTheirs, onMine }: { children: ReactNode; onTheirs: () => void; onMine: () => void }) {
   const t = useTranslations("newAd.saving");
   return (
-    <div role="alert" className="grid max-w-prose justify-items-start gap-2 text-sm">
+    <div id={CONFLICT} role="alert" tabIndex={-1} className="grid max-w-prose justify-items-start gap-2 text-sm">
       <p className="text-warning">{children}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={onTheirs}>

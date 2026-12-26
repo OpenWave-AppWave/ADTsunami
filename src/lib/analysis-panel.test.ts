@@ -193,7 +193,7 @@ describe("the sentences", () => {
     expect(plain(summaryText(polish, worse))).toBe("Gorzej: lead kosztuje 3000 JPY, o 50% więcej, a leadów z formularzy jest 10, prawie tyle samo.");
     expect(plain(summaryText(english, worse))).toBe("Worse: a lead costs ¥3,000, 50% more, and there are 10 leads from forms, about as many as before.");
     expect(plain(summaryText(polish, summary({ spend: 30000, leads: 0 }, { spend: 24000, leads: 12 })))).toBe("Gorzej: wydaliśmy 30 000 JPY i nie przyszedł ani jeden lead z formularza. Poprzednio było ich 12.");
-    expect(plain(attentionText(polish, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 6000, base: 4000, basis: "campaign", stake: 1 }))).toBe("Lead za 6000 JPY, o 50% powyżej maks. CPL kampanii (4000 JPY)");
+    expect(plain(attentionText(polish, { kind: "over", type: "campaign", id: "1", name: "Zima", campaign: null, cpl: 6000, base: 4000, basis: "campaign", stake: 1 }))).toBe("Lead za 6000 JPY, o 50% powyżej maks. kosztu leada kampanii (4000 JPY)");
     expect(plain(adText(english, { id: "1", name: "Ad", campaign: null, image: null, spend: 1, leads: 1, cpl: 2000, base: 4000, basis: "average", verdict: "scale", reason: { kind: "cpl", value: 2000, base: 4000 } }))).toBe("A lead for ¥2,000, 50% under the account's average (¥4,000)");
   });
 

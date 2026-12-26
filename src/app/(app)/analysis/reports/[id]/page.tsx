@@ -122,7 +122,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
               {state === "ready" && row.madeAt && (
                 <>
                   <p>{t("status.ready")}</p>
-                  <a href={`/api/reports/${row.id}/file`} className={buttonVariants()}>
+                  <a href={`/api/reports/${row.id}/file`} download className={buttonVariants()}>
                     {t("download")}
                   </a>
                   <p className="text-xs text-pretty text-muted-foreground">{t("status.until", { date: format.dateTime(new Date(row.madeAt.getTime() + WEEK), { dateStyle: "medium" }) })}</p>

@@ -111,7 +111,7 @@ test("natively, pausing a campaign shows its live state and effect, then writes 
   await expect(page.getByText("Paused: Zimowa wyprzedaż.", { exact: true })).toBeVisible();
   await expect(dialog()).toBeHidden();
   await expect(row).toContainText(en.adAccount.campaignStatus.paused);
-  await expect(row.getByRole("button", { name: control("Resume", "Zimowa wyprzedaż") })).toBeVisible();
+  await expect(row.getByRole("button", { name: control(en.changes.controls.resume, "Zimowa wyprzedaż") })).toBeVisible();
 
   const proof = createHmac("sha256", APP_SECRET).update(GOOD_TOKEN).digest("hex");
   expect(adWrites(await fake("/__log"))).toEqual([{ method: "POST", path: "/meta/9001", query: [], body: { status: "PAUSED", appsecret_proof: proof }, contentType: "application/x-www-form-urlencoded" }]);

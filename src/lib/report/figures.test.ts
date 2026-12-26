@@ -62,7 +62,7 @@ describe("frozen figures as a report", () => {
       funnel: [{ step: "leads", of: "linkClicks", worst: true }],
     });
     expect(pl.summary.replaceAll("\u00a0", " ")).toBe("Gorzej: lead kosztuje 50,00 zł, o 25% więcej, a leadów z formularzy jest 10, o 2 mniej. Koszt leada na koncie wzrósł o 10,00 zł. Najwięcej dołożyła kampania „Zima”: 8,00 zł. Jej lead kosztuje teraz 55,00 zł, poprzednio 30,00 zł.");
-    expect(pl.template === "team" && pl.attention.map((a) => a.why.replaceAll("\u00a0", " "))).toEqual([expect.stringContaining("maks. CPL kampanii (987,65 zł)"), "Częstotliwość z 7 dni: 5,8"]);
+    expect(pl.template === "team" && pl.attention.map((a) => a.why.replaceAll("\u00a0", " "))).toEqual([expect.stringContaining("maks. kosztu leada kampanii (987,65 zł)"), "Częstotliwość z 7 dni: 5,8"]);
     expect(shownIn(reportData(frozen(), { ...choice, locale: "en" })).summary).toMatch(/^Worse: a lead costs/);
   });
 

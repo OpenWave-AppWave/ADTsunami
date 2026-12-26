@@ -19,15 +19,16 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { COPY_ESTIMATE_USD } from "@/lib/ad-generator/constants";
 import type { Brief } from "@/lib/ad-generator/schema";
-import { adoptOffer, type Detail, DETAILS, isAiDetail, type Offer, type OfferKey, offerToKeep, sameOffer, settleOffer } from "@/lib/ad-generator/steps";
+import { adoptOffer, type Detail, DETAILS, isAiDetail, type Offer, type OfferKey, offerToKeep, restoredOffer, sameOffer, settleOffer } from "@/lib/ad-generator/steps";
 import type { Writing } from "@/lib/ad-generator/writing";
 import { type Goal, GOALS } from "@/lib/ad-goals";
 import { useErrorText } from "@/lib/error-text";
 import { runLeaving, runLong } from "@/lib/run-long";
+import { unsavedAdKey } from "@/lib/unsaved-ad";
 import { useLongTask } from "@/lib/use-long-task";
 import { saveBriefAction } from "./actions";
 import { isActive, type Saved, unanswered, useAutosave, useWriting } from "./live";
-import { type AiBlock, AiNotice, Elsewhere, Fold, isStaying, RunCost, SaveNote, stayed, stayHere, StepBar, Unknown, useGo } from "./parts";
+import { type AiBlock, AiNotice, dropOnward, Elsewhere, Fold, goOnTo, isStaying, RunCost, SaveNote, stayed, stayHere, type Staying, StepBar, takeOnward, Unknown, useGo } from "./parts";
 
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const MIN_OFFER = 3;
@@ -36,8 +37,19 @@ const maxOf = (key: Detail) => SHORT[key] ?? (key === "proof" ? 2000 : 1000);
 /** The fields a member can be in with the keyboard, by the end of their element's id. */
 const FIELDS: Partial<Record<string, OfferKey>> = { offer: "offer", name: "name", "reference-copy": "referenceCopy", ...Object.fromEntries(DETAILS.map((key) => [key, key])) };
 
+/** Where this tab keeps a step that has no ad yet. A browser that keeps nothing for a page refuses the access itself. */
+const unsaved = (memberId: string | undefined, work: (store: Storage, key: string) => void) => {
+  try {
+    if (memberId) work(sessionStorage, unsavedAdKey(memberId, location.search));
+  } catch {
+    // Then nothing is kept, as before.
+  }
+};
+
 type Props = {
   id?: string;
+  /** Who is typing an ad that is not saved yet. */
+  memberId?: string;
   start: Offer;
   /** What is kept of the step, and what the AI writes for it; none for an ad that is not saved yet. */
   kept?: Writing;
@@ -65,7 +77,7 @@ type Props = {
 };
 
 /** Step 1: the offer in the member's own words, the account, and what the ad should bring. Everything else has a value and sits folded. */
-export function OfferStep({ id, start, kept, hint, accounts, unavailable, target, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, hasOwn = false, blocked }: Props) {
+export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailable, target, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, hasOwn = false, blocked }: Props) {
   const t = useTranslations("newAd.offer");
   const tg = useTranslations("generator");
   const tt = useTranslations("newAd.target");
@@ -81,7 +93,7 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
   const [conflicts, setConflicts] = useState<OfferKey[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [dropUpload, setDropUpload] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(() => isStaying()?.error ?? null);
   const [saving, startSaving] = useLongTask();
   const [asked, startAsking] = useLongTask();
   const [going, go] = useGo();
@@ -147,6 +159,24 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
     setConflicts(left);
   };
   const autosave = useAutosave(save);
+  // Without an ad to save it in, the step stays in this tab until there is one.
+  const [begun] = useState({ id, memberId, start, accounts });
+  useEffect(() => {
+    if (begun.id) return;
+    unsaved(begun.memberId, (store, key) => {
+      const kept = store.getItem(key);
+      const typed = kept && restoredOffer(kept, begun.start, begun.accounts.map((a) => a.id));
+      if (typed) setBoth(({ base }) => ({ typed, base }));
+    });
+    return dropOnward;
+  }, [begun]);
+  useEffect(() => {
+    if (!id && !saved.current && values !== first.typed) unsaved(memberId, (store, key) => store.setItem(key, JSON.stringify(values)));
+  }, [id, memberId, values, first]);
+  useEffect(() => {
+    const onward = id && takeOnward(id);
+    if (onward) go(onward);
+  }, [id, go]);
   const setValues = (update: (v: Offer) => Offer) => {
     setBoth((both) => ({ ...both, typed: update(both.typed) }));
     if (id) autosave.later();
@@ -184,22 +214,29 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
   // ---- The details by the AI
 
   const fillButton = useRef<HTMLButtonElement>(null);
+  const goOn = useRef<HTMLButtonElement>(null);
   // Opened where they are written, also when that began before this page, and may be over already.
-  const [detailsOpen, setDetailsOpen] = useState(() => filling || isStaying());
+  const [detailsOpen, setDetailsOpen] = useState(() => filling || (isStaying()?.filling ?? false));
   useEffect(() => {
-    if (!isStaying()) return;
-    fillButton.current?.focus();
+    const how = isStaying();
+    if (!how) return;
+    (how.filling ? fillButton : goOn).current?.focus();
     stayed();
   }, []);
-  const upload = async (briefId: string, file: File | null): Promise<boolean> => {
-    if (!file) return true;
-    if (file.size > MAX_UPLOAD) return (setError(errorText("image_too_large")), false);
+  /** Why the picture could not be kept; null when it was, or there is none. */
+  const upload = async (briefId: string, file: File | null): Promise<string | null> => {
+    if (!file) return null;
+    if (file.size > MAX_UPLOAD) return errorText("image_too_large");
     const body = new FormData();
     body.set("image", file);
     const response = await fetch(`/api/generator/briefs/${briefId}/reference`, { method: "POST", body }).catch(() => null);
     const uploaded = (await response?.json().catch(() => null)) ?? { ok: false, error: "network" };
-    if (!uploaded.ok) setError(errorText(uploaded.error));
-    return uploaded.ok;
+    return uploaded.ok ? null : errorText(uploaded.error);
+  };
+  /** The ad just saved opens at its own address, whatever went wrong after that: opened again, this page would make another one. */
+  const stayAt = (briefId: string, how: Staying) => {
+    stayHere(how);
+    router.replace(`/generator/${briefId}?step=offer`, { scroll: false });
   };
   const fill = () =>
     startAsking(async () => {
@@ -214,15 +251,17 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
       }
       // Kept first: from now on it has an address of its own, to come back to.
       if (!(await keepNew()) || !saved.current) return;
-      if (!(await upload(saved.current, file))) return;
-      const started = await runLong("startWriting", saved.current, "details");
-      if (!started.ok) return setError(errorText(started.error));
+      let failed = await upload(saved.current, file);
+      if (!failed) {
+        const started = await runLong("startWriting", saved.current, "details");
+        if (!started.ok) failed = errorText(started.error);
+      }
       // What was typed or added meanwhile goes along; from here on nothing more is.
       flushSync(() => setLeaving(true));
       const more = latestFile.current;
-      if (!(await keepNew()) || (more !== file && !(await upload(saved.current, more)))) return setLeaving(false);
-      stayHere();
-      router.replace(`/generator/${saved.current}?step=offer`, { scroll: false });
+      if (!(await keepNew())) return setLeaving(false);
+      if (more !== file) failed = (await upload(saved.current, more)) ?? failed;
+      stayAt(saved.current, { filling: true, error: failed });
     });
   /** Keeps an ad that has no address yet as it stands now: once made, only what changed since. */
   const keepNew = async (): Promise<boolean> => {
@@ -232,6 +271,7 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
     const result = await saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...(!saved.current && hint && { hint }) }, before);
     if (!result.ok) return (setError(errorText(result.error)), false);
     saved.current = result.id;
+    unsaved(memberId, (store, key) => store.removeItem(key));
     // Against what this page sent: a name the ad got by itself is not one the member cleared.
     made.current = sent;
     return true;
@@ -263,12 +303,21 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
       const result = await change(() => saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...(!saved.current && hint && { hint }) }, id ? from : made.current, onTheWay.current));
       if (!result.ok) return setError(errorText(result.error));
       saved.current = result.id;
+      unsaved(memberId, (store, key) => store.removeItem(key));
       if (id) taken(result.kept, result.conflicts, sent);
       if (result.conflicts.length) return;
-      if (!(await upload(result.id, file))) return;
+      const refused = await upload(result.id, file);
+      if (refused && id) return setError(refused);
+      if (refused) {
+        setLeaving(true);
+        return stayAt(result.id, { filling: false, error: refused });
+      }
       // The text step says what is wrong when they cannot be written.
       if (needsTexts(result.kept.stale || file !== null)) await runLong("startWriting", result.id, "texts");
-      go(`/generator/${result.id}?step=text`);
+      const next = `/generator/${result.id}?step=text`;
+      if (id) return go(next);
+      goOnTo(next);
+      go(`/generator/${result.id}?step=offer`, "replace");
     });
   const { flush, state } = autosave;
 
@@ -466,7 +515,7 @@ export function OfferStep({ id, start, kept, hint, accounts, unavailable, target
         <span className="flex items-center gap-4">
           <SaveNote state={state} />
           {writes && <span className="text-xs text-muted-foreground tabular-nums max-sm:hidden">{t("cost", { cost: format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" }) })}</span>}
-          <Button type="submit" size="lg" pending={saving || going}>
+          <Button ref={goOn} type="submit" size="lg" pending={saving || going}>
             {t(writes ? "write" : "next")}
           </Button>
         </span>

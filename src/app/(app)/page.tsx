@@ -107,10 +107,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const base = dates.since === today ? t("compare.today") : t("compare.previous", { days: daysBetween(dates.since, dates.until) + 1 });
   const words: DeltaWords = (key, values) => (key === "up" || key === "down" ? t(`delta.${key}`, { value: values?.value ?? "", base }) : t(`delta.${key}`));
   const date = (iso: string) => new Date(`${iso}T00:00:00Z`);
-  const range =
-    dates.since === dates.until
-      ? format.dateTime(date(dates.since), { dateStyle: "medium", timeZone: "UTC" })
-      : format.dateTimeRange(date(dates.since), date(dates.until), { dateStyle: "medium", timeZone: "UTC" });
+  const rangeOf = (since: string, until: string) =>
+    since === until ? format.dateTime(date(since), { dateStyle: "medium", timeZone: "UTC" }) : format.dateTimeRange(date(since), date(until), { dateStyle: "medium", timeZone: "UTC" });
+  const range = rangeOf(dates.since, dates.until);
   // Statistics has every preset but today, which it shows as a one-day custom range.
   const statsQuery = new URLSearchParams({ scope: scopeParam(scope) });
   if (period === "today" || period === "custom") {
@@ -153,6 +152,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const broken = connections.some((c) => c.status === "needs_reconnect");
   const firstAge = LEAD_AGES[0];
   const lastDay = figures.days.length - 1;
+  // The chart shows at least 14 days, so it may be of a longer period than the figures above it: then its title says which.
+  const shownRange = rangeOf(figures.days[0]?.day ?? dates.since, dates.until);
+  const trendTitle = t(shownRange === range ? "trend.title" : "trend.label", { range: shownRange });
   const scopeGroups = [
     { label: ts("filters.currencies"), options: scopes.currencies.map((c) => ({ value: `currency:${c.currency}`, label: ts("filters.allIn", { currency: c.currency }) })) },
     { label: ts("filters.accounts"), options: scopes.accounts.map((a) => ({ value: `account:${a.id}`, label: ts("filters.account", { name: a.name, currency: a.currency }) })) },
@@ -239,10 +241,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className="grid gap-x-8 gap-y-10 @5xl/main:grid-cols-6">
           <div className="grid min-w-0 content-start gap-10 @5xl/main:col-span-4">
             {figures.days.length > 0 && (
-              <Panel variant="plain" aria-label={t("trend.title")} title={t("trend.title")}>
+              <Panel variant="plain" aria-label={trendTitle} title={trendTitle}>
                 <DayBars
                   points={figures.days.map((d) => ({ label: format.dateTime(date(d.day), { day: "numeric", month: "short", timeZone: "UTC" }), value: d.spend }))}
-                  label={t("trend.label", { range })}
+                  label={t("trend.label", { range: shownRange })}
                   currency={currency}
                   todayIndex={figures.days[lastDay]?.day === today ? lastDay : undefined}
                 />

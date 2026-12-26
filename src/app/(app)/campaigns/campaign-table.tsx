@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
 import { type FigureKey, isExplained, type Stat } from "@/lib/tree-stats";
 import { LaneBadge } from "../analysis/analysis-parts";
-import { Budget, DeliveryBadge, type ItemProps, type ListContext, type ListRow, MainChange, MaxCpl, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
+import { Budget, DeliveryBadge, isOff, type ItemProps, type ListContext, type ListRow, MainChange, MaxCpl, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
 import { stickyActionCell, stickyActionHead, stickyNameCell } from "./sticky-actions";
 
 type Sort = TreeFilters["sort"];
@@ -187,7 +187,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
             <DeliveryBadge delivery={row.delivery} level={level} />
             <div className="grid w-full justify-items-start gap-1 text-xs @2xl:hidden">
               {level !== "ad" && <Budget {...props} />}
-              {picked.includes("verdict") && <LaneBadge verdict={row.verdict} />}
+              {picked.includes("verdict") && <LaneBadge verdict={row.verdict} off={isOff(row)} />}
               <StatList of={row} stats={picked.filter((key): key is FigureKey => key !== "verdict")} level={level} currency={currency} target={target} />
             </div>
           </div>
@@ -201,7 +201,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
       {picked.map((key) =>
         key === "verdict" ? (
           <TableCell key={key} className={wide}>
-            <LaneBadge verdict={row.verdict} />
+            <LaneBadge verdict={row.verdict} off={isOff(row)} />
           </TableCell>
         ) : (
           <TableCell key={key} className={number}>

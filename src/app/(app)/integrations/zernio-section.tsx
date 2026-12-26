@@ -12,7 +12,7 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { removeConnectionAction } from "./actions";
 import { KeyFacts, KeyForm } from "./key-form";
-import { ConfirmRemove, ConnectionProblem, ConnectionStatus, type ConnectionView, RefreshAccountsButton } from "./meta-form";
+import { ConfirmRemove, ConnectionProblem, ConnectionStatus, type ConnectionView, PickAccounts, RefreshAccountsButton } from "./meta-form";
 import { useErrorText } from "@/lib/error-text";
 
 type KeyView = { last4: string; updatedAt: Date; updatedBy: string | null; readable: boolean } | null;
@@ -144,6 +144,7 @@ export function ZernioSection({
                   </ul>
                 </div>
                 <LeadPages connection={c} />
+                <PickAccounts connection={c} />
                 <div className="flex flex-wrap items-center gap-2">
                   {/* A personal login opens Meta's dialog again, where a missing Page can be granted. */}
                   {(c.status === "needs_reconnect" || (c.zernioMode === "personal" && c.leadPages?.some((p) => !p.readable))) && (

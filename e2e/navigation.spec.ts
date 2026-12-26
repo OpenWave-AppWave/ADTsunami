@@ -24,7 +24,7 @@ test("Ctrl+K opens the command palette, filters pages, Enter goes there and Esca
   await page.keyboard.press("Escape");
   await expect(palette).toBeHidden();
 
-  await page.getByRole("button", { name: "Search…" }).click();
+  await page.getByRole("button", { name: "Go to a page…" }).click();
   await expect(input).toHaveValue("");
   await input.fill("integrations");
   await page.keyboard.press("Enter");

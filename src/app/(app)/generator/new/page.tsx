@@ -61,6 +61,7 @@ export default async function NewAdPage({ searchParams }: Props) {
     >
       <OfferStep
         key={`${winner?.id ?? ""}${refresh}${offer?.id ?? ""}${accountId}${JSON.stringify(into?.join)}`}
+        memberId={user.id}
         accounts={accounts}
         unavailable={unavailable}
         target={into}

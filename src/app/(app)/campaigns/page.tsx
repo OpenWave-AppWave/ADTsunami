@@ -141,6 +141,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
       <CampaignTabs />
 
       <section aria-label={t("totals")} className="max-w-3xl transition-opacity group-has-[[data-pending]]/live:opacity-60">
+        {synced && (
         <FigureRow primary className="grid-cols-2 justify-start gap-x-6 @min-[28rem]/main:grid-cols-[repeat(3,auto)] @xl/main:gap-x-12">
           <Figure label={t("columns.spend")} value={money(spend)} note={<MainChange of={tree.totals} figure="spend" />} />
           <Figure label={t("columns.leads")} value={format.number(leads)} note={<MainChange of={tree.totals} figure="leads" />} />
@@ -156,7 +157,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             }
           />
         </FigureRow>
-        {tree.gap ? (
+        )}
+        {synced && (tree.gap ? (
           <p className="mt-3 max-w-prose text-sm text-text-secondary">
             {t.rich(tree.gap === "end" ? "ended" : "partial", {
               time: detail?.lastSyncedAt ? format.dateTime(detail.lastSyncedAt, { dateStyle: "medium", timeStyle: "short" }) : "",
@@ -169,7 +171,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           </p>
         ) : (
           tree.total > 0 && note && <p className="text-xs text-muted-foreground">{all(note === "sameHour" || note === "sameHourLeads" ? `analysis.${note}` : `periodNotes.${note}`)}</p>
-        )}
+        ))}
         {tree.unread && (
           <div className="mt-3">
             <LeadsUnreadNote unread={tree.unread} />

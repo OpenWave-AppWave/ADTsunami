@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field } from "@/components/field";
@@ -16,6 +16,7 @@ import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import type { ManagerAccount } from "@/lib/manager/view";
 import { dismissRecommendationAction, saveGoalAction } from "./actions";
+import { amount, typedNumber } from "./typed";
 
 /**
  * One account's target cost per lead right on the plan, prefilled with its 30-day average when there is one. Sends the
@@ -27,7 +28,8 @@ export function TargetForm({ account: a, body }: { account: Pick<ManagerAccount,
   const errorText = useErrorText("manager");
   const toast = useToast();
   const router = useRouter();
-  const [value, setValue] = useState(a.average30 === null ? "" : String(a.average30));
+  const locale = useLocale();
+  const [value, setValue] = useState(a.average30 === null ? "" : typedNumber(a.average30, locale));
   const [error, setError] = useState<string>();
   const [pending, start] = useLongTask();
   return (
@@ -38,7 +40,7 @@ export function TargetForm({ account: a, body }: { account: Pick<ManagerAccount,
         e.preventDefault();
         start(async () => {
           setError(undefined);
-          const result = await answered(saveGoalAction(a.id, { targetCpl: Number(value.replace(/[\s\u00a0]/g, "").replace(",", ".")) }));
+          const result = await answered(saveGoalAction(a.id, { targetCpl: amount(value) ?? Number.NaN }));
           if (!result.ok) {
             readAgain(result.error, router.refresh);
             return setError(errorText(result.error));

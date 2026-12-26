@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cn } from "cn";
 import { Field } from "@/components/field";
+import { MailOff } from "@/components/mail-off";
 import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -130,6 +131,7 @@ export function MaxCplDialog({ id, name, currency, open, onClose, opener }: Dial
                   <span className="text-xs text-muted-foreground">{t("notifyHelp")}</span>
                 </span>
               </label>
+              {ready.mailOff && notify && <MailOff />}
             </>
           )}
           {error && (

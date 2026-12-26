@@ -255,7 +255,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   only into empty details and its own (`keepDetails`). Its details for an offer that changed since (`filledFor`) stay on
   screen but not in the texts' prompt (`briefOf`). Texts know what they were written from (`sourceOf`, `flow.textsFor`): a new
   thing the prompt uses belongs into it, or nobody is told that the texts are for an earlier offer.
-- The first two steps save by themselves (`useAutosave`, through `runLeaving`, never as a Server Action, which would render
+- The first, second and fourth steps save by themselves (`useAutosave`, through `runLeaving`, never as a Server Action, which would render
   the page under the member's hands). A save says what the page knew before (`base` of `saveBrief`, `knownPick` and `knownText`
   of `keepText`; `sent`: what it sent last and had no answer for): only what the member changed is saved, and a field somebody
   else changed meanwhile is a conflict they decide. An account, campaign, Page or form that is only out of reach is never
@@ -404,6 +404,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - UI: tokens and glass utilities (`glass-panel`, `glass-dense`, `glass-float`) from `src/app/globals.css`, which
   mirrors `../design-system/css/globals.css`. Dense data sits on `glass-dense`. No hard-coded strings. Top-level pages
   use `PageHeader` and `EmptyState`; action feedback goes through toasts or `FormMessage`.
+- Polish words on screen, one per thing: Koszt leada (never CPL; its limit: Maks. koszt leada), Cel, Zakwalifikowane, Wydatki, Stan,
+  Działania, Kolumny, Duplikuj, Wstrzymaj / Włącz. Only the PDF report keeps CPL, which its glossary explains.
 
 ## Git workflow
 

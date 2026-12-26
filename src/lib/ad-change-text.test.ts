@@ -2,7 +2,7 @@ import { createFormatter, createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { changeEffect, type ChangeT, changeValue, heldBudget, needsNameConfirmation, nothingToConfirm, sameName, shownState, type Spending, spendingMoved, spendingText, spendingTotal } from "./ad-change-text";
+import { changeEffect, type ChangeT, changeValue, heldBudget, needsNameConfirmation, nothingToConfirm, sameName, shownState, type Spending, spendingMoved, spendingText, spendingTotal, strayName } from "./ad-change-text";
 
 const plT = createTranslator({ locale: "pl", messages: pl, namespace: "changes" }) as unknown as ChangeT;
 const enT = createTranslator({ locale: "en", messages: en, namespace: "changes" }) as unknown as ChangeT;
@@ -133,6 +133,19 @@ describe("needsNameConfirmation (large budget changes)", () => {
     expect(sameName("  zimowa   WYPRZEDAŻ ", "Zimowa wyprzedaż")).toBe(true);
     expect(sameName("Zimowa", "Zimowa wyprzedaż")).toBe(false);
     expect(sameName(undefined, "Zimowa wyprzedaż")).toBe(false);
+  });
+
+  it("takes the dash and the quotation marks of a keyboard, not other letters", () => {
+    const name = "Pompy ciepła – „Czyste Powietrze” – 24\u00a0h";
+    expect(sameName('Pompy ciepła - "Czyste Powietrze" - 24 h', name)).toBe(true);
+    expect(sameName('Pompy ciepla - "Czyste Powietrze" - 24 h', name)).toBe(false);
+  });
+
+  it("says that a name is wrong as soon as it cannot become the right one", () => {
+    expect(strayName("", "Zima – A")).toBe(false);
+    expect(strayName("zima -", "Zima – A")).toBe(false);
+    expect(strayName("Zimaa", "Zima – A")).toBe(true);
+    expect(strayName("Zima – AB", "Zima – A")).toBe(true);
   });
 });
 

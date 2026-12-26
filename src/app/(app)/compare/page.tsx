@@ -473,7 +473,7 @@ function Significance({ a, b, ca, cb, ctx }: { a: SideTotals; b: SideTotals; ca:
                       {leader && <span className="text-xs text-text-secondary">{t("significance.leader", { side: leader })}</span>}
                     </span>
                   ) : (
-                    <span className="text-xs text-text-secondary">{key === "cpl" && ca !== cb ? t("kpi.differentCurrencies") : "—"}</span>
+                    <span className="text-xs text-text-secondary">{key === "cpl" && ca !== cb ? t("kpi.differentCurrencies") : a.leadsUnknown || b.leadsUnknown ? t("significance.leadsUnknown") : "—"}</span>
                   )}
                 </TableCell>
               </TableRow>

@@ -24,11 +24,15 @@ export const LANE_STYLE: Record<Lane, { variant: "success" | "info" | "danger" |
   unknown: { variant: "neutral", icon: CircleDashed },
 };
 
+/** Whether an ad or campaign with this status stands still; an ad set's is not known in the analysis. */
+export const standsStill = (status: string | null) => status === "paused" || status === "archived" || status === "deleted";
+
 /** A row's verdict as a badge: its own icon tells it apart from the ad's status badge beside it, and the word says it, also why a campaign for another goal, or one with leads or days missing, has none. */
-export function LaneBadge({ verdict: { lane, reasons } }: { verdict: Verdict }) {
+export function LaneBadge({ verdict: { lane, reasons }, off = false }: { verdict: Verdict; /** Switched off: nothing is to be done with it, so how it did is told in words. */ off?: boolean }) {
   const t = useTranslations("adAccount.analysis.lanes");
-  const { variant, icon: Icon } = LANE_STYLE[lane];
   const format = useFormatter();
+  if (off && lane !== "unknown") return <Badge variant="neutral">{t(`past.${lane}`)}</Badge>;
+  const { variant, icon: Icon } = LANE_STYLE[lane];
   const [reason] = reasons;
   const why = reason?.kind;
   if (reason?.kind === "changed")

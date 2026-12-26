@@ -34,3 +34,9 @@ export const CAMPAIGN_PAGES = [
   { href: "/compare", key: "compare" },
   { href: "/changes", key: "changes" },
 ] as const;
+
+/** The other tabs of the analysis, reached from it and by the command palette. */
+export const ANALYSIS_PAGES = [
+  { href: "/analysis/details", key: "analysisDetails" },
+  { href: "/analysis/reports", key: "reports" },
+] as const;

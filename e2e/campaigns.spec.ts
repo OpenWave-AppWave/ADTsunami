@@ -103,8 +103,11 @@ test("the table as it is filtered is saved as CSV, and a refresh can be asked fo
 
 const card = (name: string) => page.getByRole("list", { name: t.levels.ad, exact: true }).getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
 const picker = () => page.getByRole("dialog", { name: t.stats.open });
+/** A pick remembered in this browser from an earlier visit. */
+const pickBefore = (stats: string[]) => page.context().addCookies([{ name: "campaign_stats", value: stats.join("."), url: page.url() }]);
 
 test("cards and the picked statistics are remembered, and the same in the table", async () => {
+  await pickBefore(["spend", "leads", "cpl", "cpm"]);
   await page.goto("/campaigns?level=ad");
   await expect(table().getByRole("columnheader", { name: t.columns.cpm })).toBeVisible();
   await expect(table().getByRole("row").filter({ hasText: t.listed })).toContainText("PLN");
@@ -145,6 +148,8 @@ async function figure(line: ReturnType<typeof row>, column: string) {
 const totalsLine = () => table().getByRole("row").filter({ hasText: t.listed });
 
 test("reach, frequency and ROAS stand in the table; people are never added up, and a read that fails says so", async () => {
+  // Wider than the basic set, which has none of them.
+  await pickBefore(["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "roasLeads", "roasMeta", "results", "impressions", "reach", "frequency", "cpm", "linkClicks", "linkCtr", "costPerLinkClick", "uniqueOutboundCtr"]);
   await page.goto("/campaigns");
   const winter = row("Zimowa wyprzedaż");
   await expect.poll(() => figure(winter, t.columns.reach)).toBe("6,000");

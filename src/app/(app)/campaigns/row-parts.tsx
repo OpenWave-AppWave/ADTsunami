@@ -32,6 +32,8 @@ export type ListContext = {
 };
 export type ItemProps = ListContext & { row: ListRow; selected: boolean; onSelect: (on: boolean) => void; show: ShowChange };
 
+/** Neither it nor what it is in runs now. */
+export const isOff = ({ delivery }: TreeRow) => ["off", "parent_off", "archived", "deleted"].includes(delivery);
 export const switchable = (row: TreeRow, changeable: boolean) => changeable && row.on !== null;
 export const parentsOf = (row: TreeRow, scope: ListContext["scope"]) => [!scope.campaign && !scope.adset && row.campaign?.name, !scope.adset && row.adset?.name].filter((name): name is string => Boolean(name));
 

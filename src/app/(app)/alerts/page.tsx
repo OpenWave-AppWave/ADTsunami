@@ -4,6 +4,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
+import { MailOff } from "@/components/mail-off";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { StatusLine } from "@/components/status-line";
@@ -15,6 +16,7 @@ import { alertFigures } from "@/lib/alert-messages";
 import { DEFAULT_THRESHOLDS } from "@/lib/alert-rules";
 import { type AlertRow, alertScopes, alertsOverview, listRules, type RuleRow } from "@/lib/alerts";
 import { requireMember } from "@/lib/session";
+import { smtpStatus } from "@/lib/system-mail";
 import { DeleteRuleButton, RuleForm, type RuleValues, SnoozeButton } from "./alert-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,8 +28,9 @@ type SearchParams = Record<string, string | string[] | undefined>;
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireMember();
   const params = await searchParams;
-  const [overview, rules, scopes, t, tt, format] = await Promise.all([alertsOverview(), listRules(), alertScopes(), getTranslations("alerts"), getTranslations(), getFormatter()]);
+  const [overview, rules, scopes, mail, t, tt, format] = await Promise.all([alertsOverview(), listRules(), alertScopes(), smtpStatus(), getTranslations("alerts"), getTranslations(), getFormatter()]);
   const now = new Date();
+  const mailOff = mail === null;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const figures = (a: AlertRow) => alertFigures(a, format, (value) => t("times", { value }));
   const subject = (a: AlertRow) => {
@@ -69,6 +72,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
         kinds={ALERT_KINDS}
         windows={ALERT_WINDOWS}
         channels={ALERT_CHANNELS}
+        mailOff={mailOff}
         defaults={DEFAULT_THRESHOLDS}
         accounts={scopes.accounts}
         campaigns={scopes.campaigns.map((c) => ({ ...c, accountName: accountNames.get(c.accountId) ?? c.accountId }))}
@@ -150,11 +154,14 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
             {form}
           </Section>
         ) : (
-          <EmptyState
-            title={t("teach.title")}
-            description={t("teach.body")}
-            options={ALERT_KINDS.map((k) => ({ key: k, title: t(`kinds.${k}.name`), description: t(`kinds.${k}.help`), href: `/alerts?new=${k}#rule-form` }))}
-          />
+          <div className="grid gap-5">
+            {mailOff && <MailOff />}
+            <EmptyState
+              title={t("teach.title")}
+              description={t("teach.body")}
+              options={ALERT_KINDS.map((k) => ({ key: k, title: t(`kinds.${k}.name`), description: t(`kinds.${k}.help`), href: `/alerts?new=${k}#rule-form` }))}
+            />
+          </div>
         )}
         <Folded id="resolved" title={t("resolved.title")} count={overview.resolved.length}>
           {resolvedTable}
@@ -181,6 +188,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
           tone={overview.open.length ? "stale" : "ok"}
           items={[t.rich("status.open", { count: overview.open.length, b: (c) => <b>{c}</b> }), t.rich("status.rules", { on, count: rules.length, b: (c) => <b>{c}</b> })]}
         />
+        {mailOff && rules.some((r) => r.active && r.channels.includes("email")) && <MailOff />}
       </div>
 
       <Section id="open" title={t("open.title")}>

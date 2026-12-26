@@ -128,7 +128,12 @@ export type Offer = { name: string; goal: Goal; brief: Brief; accountId: string 
 type FlatOffer = Omit<Offer, "brief"> & Brief;
 export type OfferKey = keyof FlatOffer;
 const flat = ({ brief, ...rest }: Offer): FlatOffer => ({ ...rest, ...brief });
-const nested = ({ name, goal, accountId, referenceAdId, referenceCopy, join, ...brief }: FlatOffer): Offer => ({ name, goal, brief, accountId, referenceAdId, referenceCopy, join });
+/** The brief's fields by name: what else came along (a page from another version, a hand-made request) stays out. */
+const BRIEF = ["offer", "language", ...DETAILS] as const satisfies (keyof Brief)[];
+const nested = (all: FlatOffer): Offer => {
+  const { name, goal, accountId, referenceAdId, referenceCopy, join } = all;
+  return { name, goal, brief: Object.fromEntries(BRIEF.map((key) => [key, all[key]])) as Brief, accountId, referenceAdId, referenceCopy, join };
+};
 /** Spaces at the ends are not kept, so they make no difference. */
 const same = (a: unknown, b: unknown) => (typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : JSON.stringify(a) === JSON.stringify(b));
 
@@ -179,6 +184,21 @@ export const sameOffer = (a: Offer, b: Offer): boolean => {
   const [x, y] = [flat(a), flat(b)];
   return (Object.keys(x) as OfferKey[]).every((key) => same(x[key], y[key]));
 };
+
+const keptOffer = z.object({ name: z.string(), goal: z.enum(GOALS), brief: z.record(z.string(), z.string()), accountId: z.string().nullable(), referenceAdId: z.string().nullable(), referenceCopy: z.string(), join: joinShape.nullable() });
+/** The first step of an ad nobody saved yet, as this tab kept it, over how the page starts now; an account or campaign that takes no ads any more does not come back. */
+export function restoredOffer(kept: string, start: Offer, accountIds: string[]): Offer | null {
+  let found: unknown = null;
+  try {
+    found = JSON.parse(kept);
+  } catch {
+    // Cut short or not ours: the step starts empty.
+  }
+  const { data } = keptOffer.safeParse(found);
+  if (!data) return null;
+  const { brief, accountId, join, ...rest } = data;
+  return nested({ ...flat(start), ...rest, ...(brief as Partial<Brief>), accountId: accountId && accountIds.includes(accountId) ? accountId : start.accountId, join: join && start.join });
+}
 
 /** `now` for the fields in conflict: the member takes the other words (`typed`), or keeps theirs over them (`base`). */
 export const settleOffer = (offer: Offer, now: Offer, keys: OfferKey[]): Offer => {

@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 // Types only: the server modules stay out of the browser bundle.
 import type { AdObject } from "@/db/schema";
 import type { ChangePreview } from "@/lib/ad-changes";
-import { changeEffect, changeValue, money, needsNameConfirmation, nothingToConfirm, sameName } from "@/lib/ad-change-text";
+import { changeEffect, changeValue, money, needsNameConfirmation, nothingToConfirm, sameName, strayName } from "@/lib/ad-change-text";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -92,6 +92,8 @@ export function ChangeControls(props: ChangeControlsProps) {
   // `mode` outlives `open`, so the dialog keeps its words while it fades out.
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ChangeMode>("status");
+  // What the member asked for: the page may learn the live state while the dialog is open, and the question stays the same.
+  const [intent, setIntent] = useState<"active" | "paused">("paused");
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [preview, setPreview] = useState<ChangePreview | null>(null);
   // The account's own, once it was read: the page may be older than a correction of it.
@@ -120,13 +122,13 @@ export function ChangeControls(props: ChangeControlsProps) {
     setPreview(null);
     setError(null);
     setMode(next);
+    setIntent(status === "active" ? "paused" : "active");
     setOpener(from);
     setOpen(true);
     load();
   };
 
   // What the confirmation would change, from the live preview.
-  const intent = status === "active" ? "paused" : "active";
   const field: BudgetField | null = preview?.dailyBudget ? "daily_budget" : preview?.lifetimeBudget ? "lifetime_budget" : null;
   const current = mode === "status" ? (preview?.status ?? null) : field && preview ? (preview[field === "daily_budget" ? "dailyBudget" : "lifetimeBudget"] as string) : null;
   const typed = mode === "budget" ? majorToMetaAmount(amount, currency) : null;
@@ -265,6 +267,7 @@ export function ChangeControls(props: ChangeControlsProps) {
               id={`confirm-${type}-${id}`}
               label={t("dialog.confirmName", { name: shownName })}
               help={t("dialog.confirmNameHelp")}
+              error={strayName(typedName, shownName) ? errorText("name_mismatch") : undefined}
               autoComplete="off"
               maxLength={500}
               value={typedName}

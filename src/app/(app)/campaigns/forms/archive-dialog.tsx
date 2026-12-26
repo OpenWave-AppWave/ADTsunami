@@ -8,7 +8,8 @@ import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { sameName } from "@/lib/ad-change-text";
+import { sameName, strayName } from "@/lib/ad-change-text";
+import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { Refusal, type Refused } from "../refusal";
@@ -19,6 +20,7 @@ import type { FormDialogProps } from "./form-menu";
 export function ArchiveDialog({ form, open, onClose, opener }: FormDialogProps) {
   const t = useTranslations("forms.archive");
   const common = useTranslations("common");
+  const errorText = useErrorText("adActions");
   const toast = useToast();
   const router = useRouter();
   const [preview, again] = usePreview("previewArchiveForm", form.pageId, form.id);
@@ -73,7 +75,7 @@ export function ArchiveDialog({ form, open, onClose, opener }: FormDialogProps) 
               <li>{t("leads", { count: ready.leads })}</li>
             </ul>
           )}
-          {!closing && <Field id={`archive-name-${form.id}`} label={t("confirmName", { name })} autoComplete="off" maxLength={500} value={typed} disabled={pending} onChange={(e) => setTyped(e.target.value)} />}
+          {!closing && <Field id={`archive-name-${form.id}`} label={t("confirmName", { name })} autoComplete="off" maxLength={500} value={typed} error={strayName(typed, name) ? errorText("name_mismatch") : undefined} disabled={pending} onChange={(e) => setTyped(e.target.value)} />}
           <TideProgress active={preview === null || pending} label={t(pending ? "archiving" : "reading")} />
           <Refusal refused={refused ?? (preview && !preview.ok ? preview : null)} />
           <AlertDialogFooter>
