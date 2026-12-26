@@ -14,8 +14,12 @@ PARTS=4
 NEEDS_MEMORY=9000 NEEDS_DOCKER=2500 NEEDS_HERE=1000
 # A green run takes about 15 minutes. One that hangs must not keep the lock from the other projects.
 LIMIT_MINUTES=45
+# What the clean-up may take (seconds) before the gate does it itself, and ends red.
+CLEAN_LIMIT=300
 # How often (seconds) the tree and the free memory are looked at.
 LOOK=2
+# What a job has (seconds) to end by itself before it is killed.
+GRACE=2
 # Shared by the end-to-end tests of every project on the machine, held until the last container is gone.
 LOCK=${GATE_LOCK:-/run/lock/ocean-e2e.lock}
 
@@ -55,8 +59,9 @@ remove_all() {
   # Twice: Docker may still be making a container for a client that is gone.
   remove_stacks >/dev/null 2>&1
   remove_stacks >/dev/null 2>&1
-  images=$(timeout 60 docker images -q adtgate-app 2>/dev/null)
-  if [ -n "$images" ]; then timeout 60 docker image rm -f $images >/dev/null 2>&1; fi
+  # By name: the same image may have a name of somebody else's too.
+  images=$(timeout 60 docker images adtgate-app --format '{{.Repository}}:{{.Tag}}' 2>/dev/null)
+  if [ -n "$images" ]; then timeout 60 docker image rm $images >/dev/null 2>&1; fi
   if [ "${1:-}" = keep ] && [ -d "$GATE_WORK/checkout/e2e/results" ]; then cp -r "$GATE_WORK/checkout/e2e/results" "$LOGS/" 2>/dev/null; fi
   rm -rf "$GATE_WORK" 2>/dev/null
   left=$(left_over 2>/dev/null) && [ -z "$left" ] && [ ! -e "$GATE_WORK" ]
@@ -66,7 +71,7 @@ end_jobs() {
   for signal in TERM KILL; do
     alive=
     for job in "$@"; do if kill -"$signal" -- "-$job" 2>/dev/null; then alive=1; fi; done
-    if [ -n "$alive" ]; then sleep 2; fi
+    if [ -n "$alive" ]; then sleep "$GRACE"; fi
   done
 }
 
@@ -92,6 +97,12 @@ if [ "${1:-}" = --clean-up-after ]; then
   exit
 fi
 
+SECOND_HALF=
+if [ "${1:-}" = --in-checkout ]; then
+  SECOND_HALF=1
+  shift
+  [ "$PWD" = "${GATE_WORK:?}/checkout" ] || { echo "RED: --in-checkout is for the gate itself"; exit 2; }
+fi
 ONLY=
 if [ "${1:-}" = --part ]; then
   ONLY=${2:-}
@@ -99,7 +110,7 @@ if [ "${1:-}" = --part ]; then
 fi
 
 # First half, in the tree: take the lock, check out the commit and go on with its own copy of this script.
-if [ -z "${GATE_COMMIT:-}" ]; then
+if [ -z "$SECOND_HALF" ]; then
   exec 9>"$LOCK"
   flock -n 9 || { echo "waiting for $LOCK"; flock 9; }
   GATE_COMMIT=$(git rev-parse HEAD) GATE_TREE=$PWD GATE_WORK=$(dirname "$PWD")/.adtgate
@@ -124,7 +135,7 @@ if [ -z "${GATE_COMMIT:-}" ]; then
 
   mkdir -p "$GATE_WORK/checkout" "$GATE_WORK/tmp"
   git archive "$GATE_COMMIT" | tar -x -C "$GATE_WORK/checkout"
-  exec "$GATE_WORK/checkout/scripts/gate.sh" "$@"
+  exec "$GATE_WORK/checkout/scripts/gate.sh" --in-checkout "$@"
 fi
 
 # Second half, in the checkout. This run's own secrets, and nothing of a developer's .env: Compose reads none, the database
@@ -152,7 +163,7 @@ finish() {
   # Bash would name every job that is ended now.
   exec 8>&- 2>/dev/null
   # Not with `wait`: Bash 5.2 sometimes waits for ever for a child that was killed while `wait -n` ran.
-  local until=$((SECONDS + 300))
+  local until=$((SECONDS + CLEAN_LIMIT))
   while kill -0 "$CLEANER" 2>/dev/null && ((SECONDS < until)); do sleep 0.2; done
   # Written last, once nothing is left.
   if [ ! -e "$LOGS/clean" ]; then
@@ -244,15 +255,7 @@ SEED=$((16#${GATE_COMMIT:0:7}))
 
 echo "$GATE_COMMIT, database tests in the order of seed $SEED"
 run watch watch_run
-pnpm install --frozen-lockfile --prefer-offline >"$LOGS/install.log" 2>&1 || { tail -n 20 "$LOGS/install.log"; echo "RED: install"; exit 1; }
-# Some unit tests measure time, and browsers on a busy machine see pages before they answer: both have the processors to
-# themselves, the unit tests first and the parts last.
-if [ -n "$ONLY" ]; then
-  run image image
-else
-  run listed listed
-  run unit unit
-fi
+run install pnpm install --frozen-lockfile --prefer-offline
 
 red=()
 while ((${#name[@]} > 1)); do
@@ -273,6 +276,16 @@ while ((${#name[@]} > 1)); do
     part-* | database) order "$job" ;;
   esac
   if ((code)) && [[ $job != part-* ]]; then exit 1; fi
+  # Some unit tests measure time, and browsers on a busy machine see pages before they answer: both have the processors to
+  # themselves, the unit tests first and the parts last.
+  if [ "$job" = install ]; then
+    if [ -n "$ONLY" ]; then
+      run image image
+    else
+      run listed listed
+      run unit unit
+    fi
+  fi
   if [ "$job" = unit ]; then
     run image image
     run unit-check unit_check
