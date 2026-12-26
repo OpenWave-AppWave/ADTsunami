@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leavesTo } from "./leaving";
+import { leavesBackTo, leavesTo } from "./leaving";
 
 const HERE = "https://app.example/campaigns/edit/ad/1?from=%2Fads%2F1";
 const click = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
@@ -23,5 +23,21 @@ describe("a click that leaves a form with unsaved words", () => {
 
   it("is left to the browser when it goes to another site", () => {
     expect(leavesTo(link("https://business.facebook.com/x"), click, HERE)).toBeNull();
+  });
+});
+
+describe("Back or Forward that leaves a form with unsaved words", () => {
+  const back = (url: string, more = {}, destination = {}) => leavesBackTo({ navigationType: "traverse", cancelable: true, destination: { key: "entry", url: new URL(url, HERE).href, sameDocument: true, ...destination }, ...more }, HERE);
+
+  it("is one to another page or view, however many steps away", () => {
+    expect(back("/ads/1")).toBe("entry");
+    expect(back("/campaigns/edit/ad/1?from=%2F")).toBe("entry");
+  });
+
+  it("is none on the same page, for the router's own steps, and where the browser asks or decides", () => {
+    expect(back(`${HERE}#ad-text`)).toBeNull();
+    expect(back("/ads/1", { navigationType: "push" })).toBeNull();
+    expect(back("/ads/1", {}, { sameDocument: false })).toBeNull();
+    expect(back("/ads/1", { cancelable: false })).toBeNull();
   });
 });

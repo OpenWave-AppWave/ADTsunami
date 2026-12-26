@@ -103,6 +103,8 @@ describe("several passages in one text", () => {
     // And the 10 notes the AI may add.
     const ticked = Array.from({ length: places.length + 10 }, (_, i) => i);
     expect(acknowledgedNotes.safeParse(ticked).success).toBe(true);
+    expect(acknowledgedNotes.safeParse(Array.from({ length: 1000 }, (_, i) => i)).success).toBe(true);
+    expect(acknowledgedNotes.safeParse(Array.from({ length: 1001 }, (_, i) => i)).success).toBe(false);
   });
 });
 

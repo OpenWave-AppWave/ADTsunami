@@ -6,3 +6,10 @@ export function leavesTo(link: Pick<HTMLAnchorElement, "href" | "target" | "down
   if (to.origin !== from.origin || to.pathname.startsWith("/api/") || to.pathname + to.search === from.pathname + from.search) return null;
   return to.pathname + to.search + to.hash;
 }
+
+/** Which entry of the history Back or Forward would leave this page for; null when the page stays (a place on it), when the browser asks itself (a page loaded anew) or lets nothing hold it any more (Back again, with nothing touched since). */
+export function leavesBackTo({ navigationType, cancelable, destination }: Pick<NavigateEvent, "navigationType" | "cancelable"> & { destination: Pick<NavigationDestination, "key" | "url" | "sameDocument"> }, here: string): string | null {
+  if (navigationType !== "traverse" || !cancelable || !destination.sameDocument) return null;
+  const [to, from] = [new URL(destination.url), new URL(here)];
+  return to.pathname + to.search === from.pathname + from.search ? null : destination.key;
+}

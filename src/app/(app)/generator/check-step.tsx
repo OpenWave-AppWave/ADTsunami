@@ -60,8 +60,8 @@ export function CheckStep({ id, account, summary }: { id: string; account: strin
       const result = await runLong("createAd", id, key, acknowledged);
       if (result.ok) return go(`/generator/publish/${result.id}`);
       setError(errorText(result.error));
-      // What was shown is over: the page shows it anew, under a new key.
-      if (result.error === "preview_expired") router.refresh();
+      // What was shown is over, or lacks a note: the page shows it anew, under a new key.
+      if (result.error === "preview_expired" || result.error === "compliance_unconfirmed") router.refresh();
     });
 
   const tick = (i: number) => (
