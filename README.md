@@ -421,7 +421,7 @@ It needs an existing PostgreSQL 18 database and the environment variables below.
    back their transcripts but no files. Give it room: a recording takes up to 1 GB, the team's videos up to 2 GB, and 1 GB
    always stays free. Below that, uploads and PDF reports are refused.
    Restore the database before you start the worker, which removes files the database does not know; it keeps them, and says
-   so in its log once a day, only while there is no lead or when they are more than 20 and over half of all.
+   so in its log once a day, only while there is no lead or when they belong to more than 20 recordings.
    A restored backup also brings back the people whose personal data was erased after it was made: erase them again.
 2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `ENCRYPTION_KEYS`.
 3. Deploy `compose.yaml`. Put a reverse proxy with https in front of `web` (port 3000 in the container).
