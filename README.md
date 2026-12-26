@@ -389,7 +389,7 @@ Each member chooses which emails they get on the **Account** page.
 
 End-to-end tests run against the local stack. Set `BASE_URL` to test another address. `scripts/gate.sh` needs no running
 stack: it builds the image, starts one stack for each part of the end-to-end tests, runs all checks side by side and stops
-at the first failure. It takes Linux, Docker, ffmpeg and about 10 GB of free memory, and removes its containers at the end.
+at the first failure. It takes Linux, Docker, ffmpeg and about 9 GB of free memory, and removes its containers at the end.
 
 Conventions and the code
 layout for contributors are in [AGENTS.md](AGENTS.md).
