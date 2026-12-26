@@ -7,7 +7,7 @@ import type { ReachById } from "@/lib/ads-types";
 import { deleteRule, evaluateAlerts, saveRule, snoozeAlert } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { digestData, sendDigestNow, sendDueDigests } from "@/lib/digest";
-import { saveNotificationPreferences, saveSlack } from "@/lib/lead-alerts";
+import { saveNotificationPreferences, saveSlack, slackRefusedAt } from "@/lib/lead-alerts";
 import { sendPendingNotifications } from "@/lib/notifications";
 import type { SystemMessage } from "@/lib/system-mail";
 import { createMember } from "@/lib/team";
@@ -410,6 +410,10 @@ describe("digests", () => {
     await sendDueDigests(at(60), out.send, out.post);
     expect(out.slack).toHaveLength(1);
     expect(out.slack[0]).toContain("Weekly summary");
+    // A summary Slack refuses is told to the team like any other message.
+    await db.update(appSetting).set({ value: JSON.stringify({ enabled: true, sentWeek: null }) }).where(eq(appSetting.name, "slack_summary"));
+    await sendDueDigests(at(120), out.send, async () => "slack_refused");
+    expect(await slackRefusedAt()).not.toBeNull();
 
     const sent: SystemMessage[] = [];
     const send = async (m: SystemMessage[]) => (sent.push(...m), m.map(() => null));

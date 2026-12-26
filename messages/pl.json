@@ -229,6 +229,7 @@
       "cpl": "{value} za lead",
       "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, wydatki {spend}"
     },
+    "slackSilent": "Slack odrzucił naszą wiadomość {when}, więc nic tam nie dociera. Zapisz nowy webhook.",
     "workerSilent": "Praca w tle stoi{when, select, none {} other { (ostatnio działała {when})}}: nie ma nowych wyników, alertów, raportów ani tekstów od AI, a leady mogą przychodzić później. Powiadom osobę, która prowadzi serwer.",
     "sync": {
       "title": "Synchronizacja",
@@ -3959,6 +3960,7 @@
       "title": "Slack",
       "intro": "Alerty o leadach na kanale Slacka przez przychodzący webhook (Incoming Webhook).",
       "saved": "Webhook zapisany: …{last4}",
+      "refused": "Slack odrzucił naszą wiadomość ({date}), więc nic tam nie dociera. Webhook pewnie usunięto w Slacku: utwórz tam nowy i wklej jego adres poniżej.",
       "none": "Nie zapisano jeszcze webhooka, więc alerty o leadach wychodzą tylko e-mailem.",
       "url": "Adres webhooka",
       "urlHelp": "Zaczyna się od https://hooks.slack.com/services/. Jest zapisywany w postaci zaszyfrowanej.",

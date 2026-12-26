@@ -7,7 +7,7 @@ import { accountEvent, ad, adAccount, adChange, adMedia, appSetting, digestSent,
 import { openAlerts } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { type DigestAd, type DigestCurrency, type DigestData, type DigestManager, digestMail, type DigestMessage, type DigestRender, digestSlack } from "@/lib/digest-mail";
-import { readSetting, slackWebhook, writeSetting } from "@/lib/lead-alerts";
+import { postToSlack, readSetting, slackWebhook, writeSetting } from "@/lib/lead-alerts";
 import { uncontactedCount } from "@/lib/leads";
 import { isLocale, type Locale } from "@/lib/locale";
 import { shownToMembers } from "@/lib/manager/settings";
@@ -234,7 +234,7 @@ export async function sendDueDigests(now = new Date(), send = sendSystemMails, p
     if (kind !== "weekly" || !slackWeekly) continue;
     const slack = await slackWebhook();
     if (!slack || !(await claimSlackWeek(key, now))) continue;
-    const error = await post(slack.url, digestSlack(data ?? (await digestData(kind, period, timeZone, now)), render(slack.locale, timeZone)));
+    const error = await postToSlack(slack, digestSlack(data ?? (await digestData(kind, period, timeZone, now)), render(slack.locale, timeZone)), post);
     if (error) console.error(`digest ${key}: Slack summary not sent (${error})`);
     // An address Slack refuses is no better in 10 minutes.
     if (error !== "slack_unavailable") await slackWeekSent(key);

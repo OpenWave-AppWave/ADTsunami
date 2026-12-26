@@ -10,7 +10,7 @@ import { INSTEAD_OF } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
 import { alertToNotify } from "@/lib/alerts";
-import { alertSettings, type SlackTarget, slackWebhook } from "@/lib/lead-alerts";
+import { alertSettings, postToSlack, type SlackTarget, slackWebhook } from "@/lib/lead-alerts";
 import { batchMail, batchSlack, LEAD_ALERT_KINDS, type LeadAlertKind, leadAlertMail, leadAlertSlack, type LeadFacts, type Render } from "@/lib/lead-messages";
 import { isLocale, type Locale } from "@/lib/locale";
 import { postSlack, slackEscape } from "@/lib/slack";
@@ -302,7 +302,7 @@ type Round = { members: () => Promise<Member[]>; team: () => Promise<Team>; slac
 async function slackAll(round: Round, text: (locale: Locale) => string, label: string): Promise<Delivery> {
   const target = await round.slackTarget();
   if (!target) return { went: "nothing" };
-  const error = await round.post(target.url, text(target.locale));
+  const error = await postToSlack(target, text(target.locale), round.post);
   if (error) console.error(`notification ${label}: Slack not sent (${error})`);
   // An address Slack refuses is no better later.
   return { went: error === "slack_unavailable" ? "down" : error ? "nothing" : "sent" };

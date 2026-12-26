@@ -150,7 +150,7 @@ export function AlertsForm({ slaMinutes, includeContact, meetingReminderMinutes 
 }
 
 /** The Slack incoming webhook: last 4 characters when saved, a new URL replaces it, a test message, removal. */
-export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Date; updatedBy: string | null } | null }) {
+export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Date; updatedBy: string | null; refusedAt: Date | null } | null }) {
   const t = useTranslations("leadSettings");
   const errorText = useErrorText();
   const format = useFormatter();
@@ -169,6 +169,7 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
             {t("changed", { name: saved.updatedBy ?? "—", date: format.dateTime(saved.updatedAt, { dateStyle: "medium", timeStyle: "short" }) })}
           </p>
         )}
+        {saved?.refusedAt && <p className="max-w-prose text-destructive">{t("slack.refused", { date: format.dateTime(saved.refusedAt, { dateStyle: "medium", timeStyle: "short" }) })}</p>}
       </div>
       <form
         className="grid gap-4"
@@ -213,6 +214,8 @@ export function SlackSection({ saved }: { saved: { last4: string; updatedAt: Dat
                     setMessage({});
                     const result = await runLong("sendSlackTest");
                     setMessage(result.ok ? { success: t("slack.testSent") } : { error: errorText(result.error) });
+                    // Whether Slack takes messages is known anew.
+                    router.refresh();
                   })
                 }
               >

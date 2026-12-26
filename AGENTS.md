@@ -172,6 +172,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   transaction that ends access, changes the mail server (alone) or makes an invite or a reset link (`making`). Lock order
   after it: member,
   grants, keys, proposals; a lead before its proposals.
+- Every message to Slack goes through `postToSlack` (`lead-alerts.ts`): it keeps a refusal in the setting (`refusedAt`), which
+  the dashboard and the Slack settings show until a message goes out or a webhook is saved anew.
 - Settings somebody could turn against the team (Slack, autopilot, Zernio logins, invites) take `allowed` and ask
   `stillSignedIn` in the transaction that saves them; API writes ask `keyStillWorks` in theirs.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).

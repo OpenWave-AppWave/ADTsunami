@@ -229,6 +229,7 @@
       "cpl": "CPL {value}",
       "figures": "{leads, plural, one {# lead} other {# leads}}, spend {spend}"
     },
+    "slackSilent": "Slack refused our last message {when}, so nothing arrives there. Save a new webhook.",
     "workerSilent": "Background work has stopped{when, select, none {} other { (last seen {when})}}: there are no new results, alerts, reports or AI texts, and leads may come in late. Tell the person who runs the server.",
     "sync": {
       "title": "Sync",
@@ -3959,6 +3960,7 @@
       "title": "Slack",
       "intro": "Lead alerts in a Slack channel through an Incoming Webhook.",
       "saved": "Webhook saved: …{last4}",
+      "refused": "Slack refused our message on {date}, so nothing arrives there. The webhook was probably removed in Slack: create a new one there and paste its address below.",
       "none": "No webhook saved yet, so lead alerts go out by email only.",
       "url": "Webhook address",
       "urlHelp": "Starts with https://hooks.slack.com/services/. It is stored encrypted.",
