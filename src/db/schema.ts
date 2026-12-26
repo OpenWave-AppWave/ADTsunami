@@ -565,7 +565,7 @@ export const lead = pgTable(
     index("lead_stage_idx").on(table.stage),
     index("lead_owner_idx").on(table.ownerId),
     index("lead_campaign_idx").on(table.campaignId),
-    index("lead_ad_account_idx").on(table.adAccountId),
+    index("lead_account_created_idx").on(table.adAccountId, table.createdTime),
     index("lead_ad_idx").on(table.adId),
     index("lead_follow_up_idx").on(table.followUpAt).where(sql`follow_up_at is not null`),
     index("lead_meeting_idx").on(table.meetingAt).where(sql`meeting_at is not null`),

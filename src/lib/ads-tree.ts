@@ -5,7 +5,7 @@ import type { Gap } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { renewedIn } from "@/lib/ad-scores";
 import { ownBasis, verdict, type Verdict } from "@/lib/ad-verdict";
-import { counted, forLeads, otherObjective } from "@/lib/counted";
+import { counted, createdOn, forLeads, otherObjective } from "@/lib/counted";
 import { db, foldedLike } from "@/lib/db";
 import { leadsOf as knowledgeOf, type LeadsUnread } from "@/lib/lead-access";
 import { majorToMetaAmount } from "@/lib/meta-currency";
@@ -283,7 +283,7 @@ async function bestAds(column: SQL, parents: string[], days: SQL): Promise<Map<s
 export async function adsTree(account: { id: string; timeZone: string; currency: string }, f: TreeFilters, rules: ScoreRules, limit = TREE_PAGE, period: PeriodReads = {}, at = new Date()): Promise<Tree> {
   const earlier = previousPeriod(f.period);
   const daysOf = (p: Period) => sql`d.ad_account_id = ${account.id} and d.day between ${p.since} and ${p.until}`;
-  const leadsOf = (p: Period) => sql`l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${p.since} and ${p.until}`;
+  const leadsOf = (p: Period) => sql`l.ad_account_id = ${account.id} and ${counted} and ${createdOn(account.timeZone, p.since, p.until)}`;
   const sp = await scopePeriod({ kind: "account", id: account.id }, f.period, at);
   const [known, cells] = await Promise.all([knowledgeOf(account.id, f.period, { now: at, earlier: earlier.since }), sp.same.length ? cellsOf(sp, { of: "before" }) : []]);
   const [scope, judging] = await Promise.all([openScope(account.id, f), judgingOf(account, f.period, known, at)]);

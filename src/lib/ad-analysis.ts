@@ -5,7 +5,7 @@ import { backfillLimit, gapOf } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
 import { renewedIn } from "@/lib/ad-scores";
 import { type Basis, LANES, type Lane, ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
-import { counted, forLeads, otherObjective } from "@/lib/counted";
+import { counted, createdOn, forLeads, otherObjective } from "@/lib/counted";
 import { campaignMaxOf } from "@/lib/campaign-max";
 import { db } from "@/lib/db";
 import { fold } from "@/lib/fold";
@@ -327,7 +327,7 @@ export async function analysisRows(account: Account, f: Pick<AnalysisFilters, "p
     ), l as (
       select l.${sql.raw(column)} k, ${LEAD_SUMS}
       from lead l
-      where l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${since} and ${until}${where("l")}
+      where l.ad_account_id = ${account.id} and ${counted} and ${createdOn(account.timeZone, since, until)}${where("l")}
       group by 1
     ), k as (select k from d union select k from l)
     select k.k key, d.spend, d.impressions, d.clicks, d.results, d.result_type, d.mixed, d.link_clicks, d.link_impressions, d.link_spend, d.landing_page_views, d.landing_spend,
@@ -362,7 +362,7 @@ export async function accountTotals(account: Account, period: Period, leads?: Le
       from ad_day d where d.ad_account_id = ${account.id} and d.day between ${period.since} and ${period.until}
     ) d, (
       select count(*) leads, count(*) filter (where ${forLeads("l", unsure)}) basis_leads, count(*) filter (where l.qualified_at is not null and ${forLeads("l", unsure)}) basis_qualified
-      from lead l where l.ad_account_id = ${account.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date between ${period.since} and ${period.until}
+      from lead l where l.ad_account_id = ${account.id} and ${counted} and ${createdOn(account.timeZone, period.since, period.until)}
     ) l`);
   const [r] = rows;
   return { spend: num(r.spend), leads: num(r.leads), basis: { spend: num(r.basis_spend), leads: num(r.basis_leads), qualified: num(r.basis_qualified) }, target: orNull(r.target) };

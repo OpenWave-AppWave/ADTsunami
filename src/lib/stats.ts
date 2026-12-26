@@ -79,7 +79,7 @@ export type StatsScopes = { accounts: { id: string; name: string; currency: stri
 /** Tracked ad accounts and the currencies they use, by spend in the last 30 days. */
 export async function statsScopes(): Promise<StatsScopes> {
   const accounts = await db
-    .select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, spend: sql<string>`coalesce((select sum(spend) from ad_day d where d.ad_account_id = ${adAccount.id} and d.day >= current_date - 29), 0)` })
+    .select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, spend: sql<string>`coalesce((select sum(spend) from campaign_day d where d.ad_account_id = ${adAccount.id} and d.day >= current_date - 29), 0)` })
     .from(adAccount)
     .where(eq(adAccount.tracked, true))
     .orderBy(desc(sql`5`), adAccount.name);

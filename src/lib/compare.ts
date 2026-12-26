@@ -3,7 +3,7 @@ import { campaign } from "@/db/schema";
 import type { ObjectSetup } from "@/lib/ad-object";
 import { dayRead, gapOf } from "@/lib/ad-backfill";
 import { type CompareKind, type DayFigures, parseCompareParams, type SideTotals } from "@/lib/compare-view";
-import { counted, otherObjective } from "@/lib/counted";
+import { counted, createdOn, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf as knowledgeOf } from "@/lib/lead-access";
 import { majorToMetaAmount } from "@/lib/meta-currency";
@@ -100,7 +100,7 @@ export type SideFigures = { totals: Omit<SideTotals, "reach">; funnel: SideFunne
 export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigures> {
   const column = COLUMN[o.kind];
   const leadsOf = sql`from lead l join ad_account a on a.id = l.ad_account_id
-    where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}`;
+    where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and ${createdOn(sql`a.time_zone`, p.since, p.until)}`;
   const firstContact = sql`extract(epoch from l.first_contact_at - l.created_time)`;
   const campaignOf = { campaign: sql`${o.id}`, adset: sql`(select campaign_id from adset where id = ${o.id})`, ad: sql`(select campaign_id from ad where id = ${o.id})` }[o.kind];
   const [known, gap, goal, days, leads] = await Promise.all([
@@ -211,7 +211,7 @@ export async function bestAds(o: CompareObject, p: Period, n = 3): Promise<BestA
     ), le as (
       select l.ad_id, count(*) leads from lead l join ad_account a on a.id = l.ad_account_id
       where l.ad_account_id = ${o.accountId} and l.${column} = ${o.id} and ${counted} and l.ad_id is not null
-        and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date between ${p.since} and ${p.until}
+        and ${createdOn(sql`a.time_zone`, p.since, p.until)}
       group by 1
     )
     select * from (select coalesce(s.ad_id, le.ad_id) id, coalesce(ad.name, coalesce(s.ad_id, le.ad_id)) name, coalesce(s.spend, 0) spend, coalesce(le.leads, 0) leads,
