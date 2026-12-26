@@ -1899,6 +1899,7 @@
         "otherGoal": "Other goal",
         "leadsUnread": "Not judged",
         "changed": "Changed {date}. Pick a period from the next day on.",
+        "byQualified": "Cheap qualified lead",
         "past": {
           "scale": "Did well",
           "watch": "Did all right",
@@ -3775,7 +3776,7 @@
         "sales": "Sales"
       },
       "help": {
-        "verdict": "What to do: scale, watch or pause. Based on the cost per lead.",
+        "verdict": "What to do: scale, watch or pause. Based on the cost per lead and per qualified lead.",
         "qualified": "Leads the team found to be good.",
         "cac": "Spend divided by won leads.",
         "results": "What the campaign is set up for, as Meta counts it: leads or link clicks, for example.",

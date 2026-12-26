@@ -1899,6 +1899,7 @@
         "otherGoal": "Inny cel",
         "leadsUnread": "Bez oceny",
         "changed": "Zmieniona {date}. Wybierz okres od następnego dnia.",
+        "byQualified": "Tani zakwalifikowany lead",
         "past": {
           "scale": "Wynik był dobry",
           "watch": "Wynik był średni",
@@ -3775,7 +3776,7 @@
         "sales": "Sprzedaż"
       },
       "help": {
-        "verdict": "Co zrobić: skalować, obserwować czy wstrzymać. Liczone z kosztu leada.",
+        "verdict": "Co zrobić: skalować, obserwować czy wstrzymać. Liczone z kosztu leada i zakwalifikowanego leada.",
         "qualified": "Leady, które zespół uznał za dobre.",
         "cac": "Wydatki podzielone przez wygrane leady.",
         "results": "To, na co nastawiona jest kampania, według Meta: na przykład leady albo kliknięcia linku.",
