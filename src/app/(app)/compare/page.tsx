@@ -565,7 +565,7 @@ function BestList({ side, o, rows, scores, ctx: { t, format } }: { side: "A" | "
         <ol aria-label={t("ads.listLabel", { side })} className="grid gap-4">
           {rows.map((r) => (
             <li key={r.id} className="flex min-w-0 items-start gap-3">
-              <AdImage adId={r.id} image={r.hasThumbnail ? "thumbnail" : null} alt={t("ads.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+              <AdImage small adId={r.id} image={r.hasThumbnail ? "thumbnail" : null} alt={t("ads.thumbAlt", { name: r.name })} className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
               <div className="grid min-w-0 flex-1 gap-0.5">
                 {r.known ? (
                   <Link href={`/ads/${encodeURIComponent(r.id)}`} className="truncate text-sm font-medium underline-offset-4 hover:underline">

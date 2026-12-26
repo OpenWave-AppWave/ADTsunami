@@ -172,7 +172,7 @@ export default async function WinnersPage({ searchParams }: { searchParams: Prom
               {rows.map((r) => (
                 <TableRow key={r.adId}>
                   <TableCell className="hidden @md:table-cell">
-                    <AdImage adId={r.adId} image={r.image} alt={t("thumbAlt", { name: r.name })} className="size-10 max-w-none rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+                    <AdImage small adId={r.adId} image={r.image} alt={t("thumbAlt", { name: r.name })} className="size-10 max-w-none rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
                   </TableCell>
                   <TableCell>
                     {/* The cap sits inside the cell (a <td>'s max-width is undefined); on a phone the name gets what CPL leaves, with the actions under it. */}

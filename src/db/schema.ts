@@ -488,6 +488,8 @@ export const adMedia = pgTable(
     position: integer("position").notNull(),
     bytes: bytea("bytes").notNull(),
     type: text("type").notNull(),
+    /** Of position 0: a square JPEG of 240 px for lists, made by the worker (`makeSmall`); null until then. */
+    small: bytea("small"),
     fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.adId, table.position] }), check("ad_media_position_check", sql`${table.position} between 0 and 10`)],

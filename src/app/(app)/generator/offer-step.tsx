@@ -431,7 +431,7 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
               </p>
             )}
             <div className="flex items-end gap-3 [&>div]:flex-1">
-              {values.referenceAdId && <AdImage key={values.referenceAdId} adId={values.referenceAdId} image="thumbnail" alt="" className="size-14" />}
+              {values.referenceAdId && <AdImage small key={values.referenceAdId} adId={values.referenceAdId} image="thumbnail" alt="" className="size-14" />}
               <Control id="ad-reference" label={t("startFrom.ad")}>
                 <Combobox
                   id="ad-reference"

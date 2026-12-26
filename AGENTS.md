@@ -145,6 +145,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Answers from outside are read with `readCapped`; a list with more rows or pages than allowed is an error, never cut
   short with `ok: true` (autopilot counts budgets with it). Large uploads skip the proxy (`matcher` in `src/proxy.ts`),
   which keeps bodies up to 1 MB in memory before anybody is asked who they are.
+- A list shows ads with `<AdImage small>`: the worker keeps a 240 px copy beside each main picture (`ad_media.small`, `makeSmall`).
+  Whatever writes new `bytes` there sets `small` to null.
 - Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
   and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action

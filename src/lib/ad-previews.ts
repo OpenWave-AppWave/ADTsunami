@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
 import * as graph from "@/lib/meta-graph";
 import { allow } from "@/lib/rate-limit";
+import { smallPicture } from "@/lib/small-picture";
 import { toStorable } from "@/lib/storable";
 import * as zernio from "@/lib/zernio";
 
@@ -63,7 +64,8 @@ async function store(adId: string, read: CreativeRead, now: Date, image: (url: s
       await tx
         .insert(adMedia)
         .values({ adId, position, bytes: got.bytes, type: got.type, fetchedAt: now })
-        .onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: { bytes: got.bytes, type: got.type, fetchedAt: now } });
+        // Read every day and nearly always the same: written again only when it is another picture.
+        .onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: { bytes: got.bytes, type: got.type, small: null, fetchedAt: now }, setWhere: sql`${adMedia.bytes} <> excluded.bytes` });
     }
   });
 }
@@ -125,7 +127,22 @@ export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {},
         .where(eq(ad.id, row.id));
     }
   }
+  await makeSmall(signal);
   return { due: due.length, read };
+}
+
+const SMALL_PER_TICK = 60;
+
+/** The small copies of main pictures that have none yet: a list of 50 ads would load 10 MB of whole ones. */
+export async function makeSmall(signal?: AbortSignal, small = smallPicture) {
+  const rows = await db.select({ adId: adMedia.adId }).from(adMedia).where(and(eq(adMedia.position, 0), isNull(adMedia.small))).limit(SMALL_PER_TICK);
+  for (const { adId } of rows) {
+    signal?.throwIfAborted();
+    const mine = and(eq(adMedia.adId, adId), eq(adMedia.position, 0));
+    const [row] = await db.select({ bytes: adMedia.bytes }).from(adMedia).where(mine);
+    // One that cannot be made smaller stands for itself, or it would be tried every minute.
+    if (row) await db.update(adMedia).set({ small: (await small(row.bytes)) ?? row.bytes }).where(and(mine, eq(adMedia.bytes, row.bytes)));
+  }
 }
 
 /**
@@ -170,10 +187,11 @@ export async function mediaPositions(adId: string): Promise<number[]> {
   return rows.map((r) => r.position);
 }
 
-/** One stored image of an ad the team has, or null. */
-export async function mediaFor(adId: string, position: number) {
+/** One stored image of an ad the team has, or null; `small`: its small copy, the whole one until there is one. */
+export async function mediaFor(adId: string, position: number, small = false) {
   if (!Number.isInteger(position) || position < 0 || position > 10 || !(await adForTeam(adId))) return null;
-  const [row] = await db.select({ bytes: adMedia.bytes, type: adMedia.type }).from(adMedia).where(and(eq(adMedia.adId, adId), eq(adMedia.position, position)));
+  const picked = small ? sql<Buffer>`coalesce(${adMedia.small}, ${adMedia.bytes})` : adMedia.bytes;
+  const [row] = await db.select({ bytes: picked, type: small ? sql<string>`case when ${adMedia.small} is null or ${adMedia.small} = ${adMedia.bytes} then ${adMedia.type} else 'image/jpeg' end` : adMedia.type }).from(adMedia).where(and(eq(adMedia.adId, adId), eq(adMedia.position, position)));
   return row && isThumbnailType(row.type) ? { bytes: row.bytes, type: row.type } : null;
 }
 
@@ -214,7 +232,7 @@ export async function lookAgain(adId: string, creativeId: string | null, picture
   else await db.update(ad).set({ creativeFetchedAt: null, creativeRetryAt: null }).where(eq(ad.id, adId));
   if (picture) {
     const image = { bytes: picture.bytes, type: picture.type, fetchedAt: now };
-    await db.insert(adMedia).values({ adId, position: 0, ...image }).onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: image });
+    await db.insert(adMedia).values({ adId, position: 0, ...image }).onConflictDoUpdate({ target: [adMedia.adId, adMedia.position], set: { ...image, small: null } });
   }
   const url = info.ok ? info.value?.thumbnailUrl : null;
   const thumbnail = url ? await fetchThumbnail(url) : null;

@@ -456,7 +456,7 @@ async function Decision({
                     const reason = r.verdict.reasons[0]?.kind === "cpl" ? null : reasonText(t, r, money, change);
                     return (
                       <li key={r.key} className="flex min-w-0 items-start gap-3">
-                        {f.level === "ad" && <AdImage adId={r.key} image={r.image} alt="" className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />}
+                        {f.level === "ad" && <AdImage small adId={r.key} image={r.image} alt="" className="size-10 shrink-0 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />}
                         <span className="grid min-w-0 flex-1 gap-0.5 text-xs">
                           {to ? (
                             <Link href={to} className="truncate text-sm font-medium underline-offset-4 hover:underline">

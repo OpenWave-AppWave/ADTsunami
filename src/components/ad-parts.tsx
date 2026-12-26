@@ -14,10 +14,11 @@ export function AdStatusBadge({ status }: { status: AdStatus | null }) {
 /**
  * An ad's main image as the app stores it (served by the app, never hotlinked): the stored preview first, then the
  * 400 px thumbnail, then a tile with the format's icon (DS Thumb): never an empty box. `image` says what the read
- * already knows; the preview is tried even when it is unknown, because the thumbnail is fetched only once.
+ * already knows; `small`: in a list, where 40 px need no whole picture; the preview is tried even when it is unknown, because the thumbnail is fetched only once.
  */
-export function AdImage({ adId, image, alt, className }: { adId: string; image: "media" | "thumbnail" | null; alt: string; className?: string }) {
+export function AdImage({ adId, image, alt, className, small = false }: { adId: string; image: "media" | "thumbnail" | null; alt: string; className?: string; small?: boolean }) {
   const t = useTranslations("ads.preview");
   const base = `/api/ads/${encodeURIComponent(adId)}`;
-  return <Thumb size="fill" sources={image ? [`${base}/media/0`, `${base}/thumbnail`] : [`${base}/media/0`]} alt={alt} emptyLabel={t("noMedia")} className={className} />;
+  const main = `${base}/media/0${small ? "?small" : ""}`;
+  return <Thumb size="fill" sources={image ? [main, `${base}/thumbnail`] : [main]} alt={alt} emptyLabel={t("noMedia")} className={className} />;
 }

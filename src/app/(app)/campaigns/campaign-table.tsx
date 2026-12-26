@@ -171,7 +171,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
         <div className="flex w-[min(20rem,100cqw_-_11.5rem)] items-start gap-3 whitespace-normal @2xl:w-52 @5xl:w-64">
           {level === "ad" && (
             <div className="hidden shrink-0 @2xl:block">
-              <AdImage adId={row.id} image={row.image} alt="" className="size-10 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
+              <AdImage small adId={row.id} image={row.image} alt="" className="size-10 rounded-xs shadow-[inset_0_0_0_1px_var(--border)]" />
             </div>
           )}
           <div className="grid min-w-0 flex-1 justify-items-start gap-0.5">

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, adMedia, metaConnection } from "@/db/schema";
 import type { CreativeRead } from "@/lib/ad-preview";
-import { adForTeam, mediaFor, refreshCreativeNow, refreshCreatives, videoUrlFor } from "@/lib/ad-previews";
+import { adForTeam, makeSmall, mediaFor, refreshCreativeNow, refreshCreatives, videoUrlFor } from "@/lib/ad-previews";
 import type { Outcome } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 
@@ -67,6 +67,27 @@ describe("refreshCreatives (worker)", () => {
     expect(media.map((m) => m.position)).toEqual([0, 1, 2]);
     expect(media[0].bytes).toEqual(PNG);
     expect(media[2].bytes).toEqual(Buffer.from([2]));
+  });
+
+  it("makes a small copy of the main picture once, and again only for another picture", async () => {
+    const small = async () => {
+      const [row] = await db.select({ small: adMedia.small }).from(adMedia).where(and(eq(adMedia.adId, "11"), eq(adMedia.position, 0)));
+      return row.small?.toString() ?? null;
+    };
+    const day = (n: number) => new Date(now.getTime() + n * 25 * 3_600_000);
+    const read = async () => ({ ok: true as const, value: carousel });
+    await db.insert(adMedia).values({ adId: "11", position: 0, bytes: Buffer.from("old"), type: "image/png" });
+    await makeSmall(undefined, async (bytes) => Buffer.from(`small ${Buffer.from(bytes)}`));
+    expect(await small()).toBe("small old");
+    expect(await mediaFor("11", 0, true)).toEqual({ bytes: Buffer.from("small old"), type: "image/jpeg" });
+    expect((await mediaFor("11", 0))?.bytes).toEqual(Buffer.from("old"));
+    // Another picture: the old small copy must not outlive it. This one cannot be made smaller, so it stands for itself.
+    await refreshCreatives(day(1), { read, image });
+    expect(await mediaFor("11", 0, true)).toEqual({ bytes: PNG, type: "image/png" });
+    // The same picture again: neither it nor its copy is written.
+    await db.update(adMedia).set({ small: Buffer.from("kept") }).where(eq(adMedia.adId, "11"));
+    await refreshCreatives(day(2), { read, image });
+    expect(await small()).toBe("kept");
   });
 
   it("backs failures off and does not retry before the wait is over", async () => {
@@ -213,6 +234,7 @@ describe("access (ads of ad accounts the team has)", () => {
     expect(await mediaFor("11", 0)).toEqual({ bytes: PNG, type: "image/png" });
     expect(await mediaFor("11", 1)).toBeNull();
     expect(await mediaFor("31", 0)).toBeNull();
+    expect(await mediaFor("31", 0, true)).toBeNull();
     expect(await mediaFor("13", 0)).toBeNull();
     expect(await mediaFor("11", 11)).toBeNull();
   });

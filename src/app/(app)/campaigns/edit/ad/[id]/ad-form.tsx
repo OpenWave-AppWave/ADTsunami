@@ -36,7 +36,7 @@ type Review = { key: string; name: string; changes: EditChange[]; content: boole
 const NOTHING: AdCreative = { format: "unknown", title: null, body: null, description: null, cta: null, linkUrl: null, pageId: null, leadFormId: null, cards: [], videoId: null, bodies: [], titles: [] };
 // shortcut: the browser keeps an ad's images for a day under the same address, so only this member's are fetched anew;
 // a teammate's lists show the old picture for up to a day (the ad's page at once). Version the lists' addresses if that matters.
-const freshImages = (id: string) => Promise.allSettled(["media/0", "thumbnail"].map((image) => fetch(`/api/ads/${id}/${image}`, { cache: "reload" })));
+const freshImages = (id: string) => Promise.allSettled(["media/0", "media/0?small", "thumbnail"].map((image) => fetch(`/api/ads/${id}/${image}`, { cache: "reload" })));
 
 /** What one ad shows as a form, with the ad beside it as it will look; "Review changes" lists what differs from Meta, and only that is saved. */
 export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
