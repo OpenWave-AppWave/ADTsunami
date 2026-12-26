@@ -24,7 +24,10 @@ export function AutoRefresh({ everyMs }: { everyMs: number }) {
  */
 export function RefreshOnChange({ url, state, everyMs }: { url: string; state: string; everyMs: number }) {
   const router = useRouter();
+  const [rendering, startTransition] = useTransition();
   useEffect(() => {
+    // Nothing is asked until the new page is there: `state` is the old one till then, and another render would replace it.
+    if (rendering) return;
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     const turn = async () => {
@@ -33,7 +36,7 @@ export function RefreshOnChange({ url, state, everyMs }: { url: string; state: s
         const now = response?.ok ? ((await response.json().catch(() => null)) as { state: string | null } | null) : null;
         if (stopped) return;
         // Signed out, too: the page then says so. After a failed read it is asked again.
-        if ((now && now.state !== state) || response?.status === 401) router.refresh();
+        if ((now && now.state !== state) || response?.status === 401) startTransition(() => router.refresh());
       }
       timer = setTimeout(turn, everyMs);
     };
@@ -42,7 +45,7 @@ export function RefreshOnChange({ url, state, everyMs }: { url: string; state: s
       stopped = true;
       clearTimeout(timer);
     };
-  }, [router, url, state, everyMs]);
+  }, [router, url, state, everyMs, rendering]);
   return null;
 }
 
