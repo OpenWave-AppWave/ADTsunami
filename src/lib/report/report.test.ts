@@ -50,6 +50,7 @@ describe.concurrent("what a client may see", () => {
       ...["name", "spend", "leads", "cpl", "qualified", "won", "otherGoal"].map((key) => `campaigns[].${key}`),
       ...["name", "campaign", "spend", "leads", "cpl", "picture"].map((key) => `bestAds[].${key}`),
       ...["placement", "age", "gender"].flatMap((dimension) => segment.map((key) => `segments.${dimension}[].${key}`)),
+      "resultsMixed",
       "otherSpend",
       ...["brand.logo", "brand.color"],
     ]);
@@ -189,6 +190,15 @@ describe.concurrent("the pages", () => {
     expect(text).toContain([..."קמפיין"].reverse().join(""));
     expect(text).not.toMatch(/[\u202a-\u202e\u0000]/);
   });
+});
+
+it.concurrent("says that Meta's results are of different kinds, in either template, in place of numbers", async () => {
+  const mixed = bare({ resultsMixed: true, segments: { placement: [], gender: [], age: [{ key: "25-34", spend: 500, results: null, costPerResult: null, enough: true }] } });
+  for (const data of [mixed, forClient(mixed)]) {
+    const text = flat((await pagesOf(data)).join("\n"));
+    expect(text).toContain("Meta liczy tu jako wyniki różne rzeczy");
+    expect(text).not.toContain("za mało danych");
+  }
 });
 
 describe.concurrent("pictures", () => {

@@ -437,6 +437,25 @@ it("takes a whole PNG where no small copy can be made, and no other picture", as
   expect(pictures).toEqual([noise.length, undefined]);
 }, 60_000);
 
+it("keeps no large picture in a draft when no small copy can be made", async () => {
+  const noise = execFileSync("ffmpeg", ["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "500x400", "-i", "-", "-f", "image2pipe", "-c:v", "png", "-"], { input: randomBytes(500 * 400 * 3), maxBuffer: 1e7 });
+  expect(noise.length).toBeGreaterThan(500_000);
+  await db.update(ad).set({ thumbnail: noise, thumbnailType: "image/png" });
+  vi.stubEnv("PATH", "/nowhere");
+  try {
+    expect((await row(await draft({ template: "team" }))).frozen.pictures).toEqual({});
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}, 60_000);
+
+it("keeps no result of a split whose results are of different kinds, and says so", async () => {
+  const mixed: Breakdown = async () => ({ ok: true, fetchedAt: new Date(), breakdown: { resultType: "mixed", segments: [{ key: "35-44", spend: 300, impressions: 9, linkClicks: null, results: null }] } });
+  const made = await createReport(member, request, { read, breakdown: mixed });
+  if (!made.ok) throw new Error(made.error);
+  expect((await row(made.id)).frozen).toMatchObject({ resultsMixed: true, segments: { age: [{ results: null, costPerResult: null, enough: true }] } });
+});
+
 it("lists every member's reports, keeps the name of one who is gone, and deletes the file with the report", async () => {
   const made = await createReport(other, request, meta);
   const id = made.ok ? made.id : "";

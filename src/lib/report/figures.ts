@@ -25,14 +25,16 @@ export type Frozen = {
   live: Record<"reach" | "frequency" | "uniqueOutboundCtr" | "roasPurchases", PanelFigure>;
   /** Null: Meta did not say. */
   segments: Record<Dimension, Segment[] | null>;
+  /** Meta counted results of different kinds in a split (`MIXED`): its segments have none. */
+  resultsMixed?: boolean;
   /** The ads' pictures as whoever approves the report sees them, by ad id, in base64; absent from reports drafted before they were kept. */
   pictures?: Record<string, string>;
 };
 
 /** Meta's segments as a report prints them, the largest spend first. */
-export const frozenSegments = (segments: BreakdownSegment[], rules: ScoreRules): Segment[] =>
+export const frozenSegments = (segments: BreakdownSegment[], rules: ScoreRules, mixed = false): Segment[] =>
   judgeSegments(segments, rules)
-    .map(({ key, spend, results, costPerResult, lane }) => ({ key, spend, results, costPerResult, enough: lane !== "unknown" }))
+    .map(({ key, spend, results, costPerResult, lane }) => ({ key, spend, results, costPerResult, enough: mixed || lane !== "unknown" }))
     .sort((a, b) => b.spend - a.spend);
 
 const total = (values: (number | null)[]) => (values.includes(null) ? null : values.reduce<number>((all, v) => all + (v ?? 0), 0));
@@ -54,7 +56,7 @@ export const paragraphs = (comment: string) => comment.split(/\n+/).map((p) => p
  * Frozen figures as one report. It fills in what the team reads for either template: `shownIn` alone decides what a
  * client's report keeps.
  */
-export function reportData({ panel, live, segments, pictures = {} }: Frozen, { template, locale, comment }: ReportChoice, brand: ReportData["brand"] = { logo: null, color: null }): ReportData {
+export function reportData({ panel, live, segments, resultsMixed = false, pictures = {} }: Frozen, { template, locale, comment }: ReportChoice, brand: ReportData["brand"] = { logo: null, color: null }): ReportData {
   const t = createTranslator({ locale, messages: locale === "pl" ? pl : en }) as unknown as ChangeT;
   const format = createFormatter({ locale, timeZone: "UTC" });
   const { currency } = panel.account;
@@ -89,6 +91,7 @@ export function reportData({ panel, live, segments, pictures = {} }: Frozen, { t
     bestAds: ads(panel.bestAds),
     weakestAds: ads(panel.weakestAds),
     segments,
+    resultsMixed,
     otherSpend: panel.otherSpend,
     funnel: panel.funnel.map(({ step, count, rate, of, change, worst }) => ({ step, count, rate, of, change: panel.tooEarly ? null : change, worst: worst && !panel.tooEarly })),
     attention: panel.attention.map((a) => ({ name: a.name, why: a.kind === "tired" ? a.reasons.map((r) => reasonText({ t: within("scores.reasons"), format, currency }, r)).join(". ") : attentionText(say, a) })),

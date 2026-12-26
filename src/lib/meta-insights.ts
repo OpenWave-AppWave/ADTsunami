@@ -76,6 +76,11 @@ function actionOf(raw: unknown, type: string): bigint | null {
 // The types overlap (each holds the next), so they are never added up: the widest one a row has counts.
 const PURCHASES = ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"];
 
+/** What Meta counted as a result: its names of a purchase are one kind, and results it gave no kind are a kind of their own. */
+export const kindOf = (type: string | null) => (type === null ? "" : PURCHASES.includes(type) ? "purchase" : type);
+/** In place of `resultType`: the rows count different things, so there is no number of results. */
+export const MIXED = "mixed";
+
 /** Purchases of one row and their value, both of the same type; null for what came in a shape we do not know. */
 function purchasesOf(rawActions: unknown, rawValues: unknown): Pick<CampaignDayRow, "purchases" | "purchaseValue"> {
   const counted = actions.safeParse(rawActions ?? []);
@@ -160,12 +165,14 @@ type PartKey = "publisher_platform" | "platform_position" | "age" | "gender";
 
 /**
  * Breakdown rows as segments (`facebook:feed`, `25-34`, `female`), repeated segments summed, most spend first; null
- * when a row has another shape or lacks the dimension (the source did not split by it).
+ * when a row has another shape or lacks the dimension (the source did not split by it). Results of more than one kind do
+ * not add up: none has any then, and `resultType` is `MIXED`.
  */
 export function parseBreakdownRows(rows: unknown[], dimension: Dimension): { segments: BreakdownSegment[]; resultType: string | null } | null {
   const keys = BREAKDOWNS[dimension].split(",") as PartKey[];
   const segments = new Map<string, BreakdownSegment>();
   let resultType: string | null = null;
+  const kinds = new Set<string>();
   for (const raw of rows) {
     const r = breakdownRow.safeParse(raw);
     if (!r.success) return null;
@@ -183,6 +190,11 @@ export function parseBreakdownRows(rows: unknown[], dimension: Dimension): { seg
       results: value === null ? sum.results : (sum.results ?? 0) + Number(value),
     });
     resultType ??= type;
+    if (type !== null || Number(value) > 0) kinds.add(kindOf(type));
+  }
+  if (kinds.size > 1) {
+    resultType = MIXED;
+    for (const s of segments.values()) s.results = null;
   }
   return { segments: [...segments.values()].sort((a, b) => b.spend - a.spend), resultType };
 }

@@ -98,7 +98,14 @@ describe("breakdownFor", () => {
     expect(await breakdownFor(member, request(), { provider, now: stale })).toMatchObject({ ok: true, fetchedAt: stale });
     expect(calls).toHaveLength(4);
     // Expired readings of the account are dropped when a new one is stored.
-    expect((await db.select({ key: breakdownCache.key }).from(breakdownCache)).map((r) => r.key)).toEqual(["971|ad:7971|placement|2026-11-21|2026-12-20"]);
+    expect((await db.select({ key: breakdownCache.key }).from(breakdownCache)).map((r) => r.key)).toEqual(["v2|971|ad:7971|placement|2026-11-21|2026-12-20"]);
+  });
+
+  it("reads anew what was kept while results of every kind were added up", async () => {
+    const { calls, provider } = source();
+    await db.insert(breakdownCache).values({ key: "971|ad:7971|placement|2026-11-21|2026-12-20", adAccountId: "971", segments: [], resultType: "lead", fetchedAt: NOW });
+    expect(await breakdownFor(randomUUID(), request(), { provider, now: NOW })).toMatchObject({ ok: true, breakdown: PLACEMENT });
+    expect(calls).toHaveLength(1);
   });
 
   it("limits live reads per member, but not cached answers", async () => {

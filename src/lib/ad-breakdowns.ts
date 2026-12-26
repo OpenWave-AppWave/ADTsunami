@@ -47,7 +47,8 @@ export async function breakdownFor(memberId: string, request: BreakdownRequest, 
   // Meta answers nothing before its 37-month limit or after the account's today.
   const today = syncWindow(row.timeZone, now).until;
   if (since > until || since < backfillLimit(today) || until > today) return { ok: false, error: "invalid" };
-  const key = `${adAccountId}|${level}:${objectId ?? "-"}|${dimension}|${since}|${until}`;
+  // `v2`: what was kept before may add up results of different kinds.
+  const key = `v2|${adAccountId}|${level}:${objectId ?? "-"}|${dimension}|${since}|${until}`;
   const [cached] = await db.select().from(breakdownCache).where(eq(breakdownCache.key, key));
   if (cached && now.getTime() - cached.fetchedAt.getTime() < TTL_MS) return { ok: true, breakdown: { segments: cached.segments, resultType: cached.resultType }, fetchedAt: cached.fetchedAt };
   if (!row.connection || row.connection.status !== "ok") return { ok: false, error: "meta_unavailable" };

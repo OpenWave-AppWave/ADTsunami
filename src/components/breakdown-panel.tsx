@@ -12,7 +12,7 @@ import { DEFAULT_SCORE_RULES, type ScoreRules } from "@/lib/ad-score-rules";
 import { judgeSegments, unchanged } from "@/lib/ad-verdict";
 import type { BreakdownLevel } from "@/lib/ads-types";
 import { useErrorText } from "@/lib/error-text";
-import { DIMENSIONS, type Dimension } from "@/lib/meta-insights";
+import { DIMENSIONS, type Dimension, MIXED } from "@/lib/meta-insights";
 
 type State = { status: "loading" } | { status: "ready"; segments: BreakdownSegment[]; resultType: string | null; fetchedAt: string } | { status: "failed"; error: string };
 
@@ -93,6 +93,8 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
     }
     return known(dimension === "age" ? "ages" : "genders", key);
   };
+  const mixed = state?.status === "ready" && state.resultType === MIXED;
+  const judged = mixed ? null : judge;
   const resultType = state?.status === "ready" && state.resultType ? `adAccount.resultTypes.${state.resultType.replace(/[^a-z0-9_]/gi, "_")}` : null;
 
   return (
@@ -114,7 +116,7 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
                 <TableHead className={cn("text-right", judge ? "hidden @3xl:table-cell" : "hidden @xl:table-cell")}>{t("columns.linkCtr")}</TableHead>
                 <TableHead className="text-right">{t("columns.results")}</TableHead>
                 <TableHead className="hidden text-right @sm:table-cell">{t("columns.costPerResult")}</TableHead>
-                {judge && <TableHead className="text-right">{t("columns.versus")}</TableHead>}
+                {judged && <TableHead className="text-right">{t("columns.versus")}</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -127,7 +129,7 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
                   <TableCell className={cn("text-right tabular-nums", judge ? "hidden @3xl:table-cell" : "hidden @xl:table-cell")}>{ratio(s.linkClicks, s.impressions, percent)}</TableCell>
                   <TableCell className="text-right tabular-nums">{count(s.results)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums @sm:table-cell">{ratio(s.spend, s.results ?? 0, money)}</TableCell>
-                  {judge && (
+                  {judged && (
                     <TableCell className={cn("text-right tabular-nums", s.lane === "scale" ? "text-success" : s.lane === "stop" ? "text-destructive" : "text-muted-foreground")}>
                       {s.lane === "unknown" ? t("notEnough") : s.change === null ? (s.spend > 0 && !s.results ? t("noResults") : "—") : t("versus", { direction: unchanged(s.change) ? "same" : s.change > 0 ? "over" : "under", change: format.number(Math.abs(s.change), { style: "percent", maximumFractionDigits: Math.abs(s.change) < 0.01 ? 1 : 0 }) })}
                     </TableCell>
@@ -137,6 +139,7 @@ export function BreakdownPanel({ account, level, object, since, until, currency,
             </TableBody>
           </Table>
         ))}
+      {mixed && <p className="max-w-prose text-sm text-text-secondary">{all("compare.kpi.resultKinds")}</p>}
       {/* What went wrong, then the one next step. */}
       {state?.status === "failed" && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

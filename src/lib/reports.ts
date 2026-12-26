@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { queueReport } from "@/lib/jobs";
 import { LOCALES } from "@/lib/locale";
 import { freeSpace, hasRoom, recordingsDir, sizeOf } from "@/lib/media-files";
+import { MIXED } from "@/lib/meta-insights";
 import { knownPeriod, periodSums, readPeriod } from "@/lib/period-figures";
 import { draftComment } from "@/lib/report/comment";
 import { DIMENSIONS, type Frozen, frozenSegments, paragraphs, picturedAds, reportData } from "@/lib/report/figures";
@@ -75,12 +76,16 @@ export async function freeze(memberId: string, account: { id: string; name: stri
     if (await read(memberId, account.id, period, ["account"], { again })) return void missing.push("reach");
     if (compared && (await read(memberId, account.id, panel.previous, ["account"], { again }))) missing.push("reachBefore");
   };
+  let resultsMixed = false;
   const [, ...splits] = await Promise.all([
     reach(),
     ...DIMENSIONS.map(async (dimension) => {
       const answer = await breakdown(memberId, { adAccountId: account.id, level: "account", objectId: null, dimension, ...period });
       if (!answer.ok) missing.push(dimension);
-      return answer.ok ? frozenSegments(answer.breakdown.segments, rules) : null;
+      if (!answer.ok) return null;
+      const mixed = answer.breakdown.resultType === MIXED;
+      resultsMixed ||= mixed;
+      return frozenSegments(answer.breakdown.segments, rules, mixed);
     }),
   ]);
   const [now, before, roasNow, roasBefore] = await Promise.all([
@@ -97,7 +102,7 @@ export async function freeze(memberId: string, account: { id: string; name: stri
   return {
     ok: true,
     missing: MISSING.filter((part) => missing.includes(part)),
-    frozen: { panel, live: { ...reachFigures(account.id, now, before), uniqueOutboundCtr: figure(ctr(now), ctr(before)), roasPurchases: figure(roasNow, roasBefore) }, segments: { placement: splits[0], age: splits[1], gender: splits[2] } },
+    frozen: { panel, live: { ...reachFigures(account.id, now, before), uniqueOutboundCtr: figure(ctr(now), ctr(before)), roasPurchases: figure(roasNow, roasBefore) }, segments: { placement: splits[0], age: splits[1], gender: splits[2] }, resultsMixed },
   };
 }
 
@@ -270,8 +275,10 @@ async function removeFiles(ids: string[]) {
 /** More than a report ever takes, with its pictures. */
 const ROOM = 20 * 1024 ** 2;
 const SMALL = 150_000;
+/** What a picture that could not be made small may weigh: up to 12 of them stay in the report's row. */
+const LARGEST = 500_000;
 
-/** An ad's picture from our own tables as a small JPEG, or a whole PNG as it is when it is small or no small copy can be made; none when it cannot be read. */
+/** An ad's picture from our own tables as a small JPEG, or a whole PNG as it is when it is small, or when no small copy can be made and it is not over `LARGEST`; none when it cannot be read. */
 async function pictureOf(adId: string): Promise<Uint8Array | null> {
   const [row] = await db.select({ small: adMedia.small, media: adMedia.bytes, thumbnail: ad.thumbnail }).from(ad).leftJoin(adMedia, and(eq(adMedia.adId, ad.id), eq(adMedia.position, 0))).where(eq(ad.id, adId));
   const bytes = row?.small ?? row?.media ?? row?.thumbnail;
@@ -280,7 +287,7 @@ async function pictureOf(adId: string): Promise<Uint8Array | null> {
   const whole = drawable(bytes)?.format === "png" ? bytes : null;
   if (whole && bytes.length <= SMALL) return whole;
   // A report without a picture is better than none.
-  return (await smallPicture(bytes).catch(() => null)) ?? whole;
+  return (await smallPicture(bytes).catch(() => null)) ?? (bytes.length <= LARGEST ? whole : null);
 }
 
 async function picturesOf(adIds: string[]) {

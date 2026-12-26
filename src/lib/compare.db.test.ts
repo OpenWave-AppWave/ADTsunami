@@ -148,8 +148,15 @@ describe("one side", () => {
       const [a, b] = await Promise.all([sideFigures(mixed, period), sideFigures(traffic, period)]);
       expect([a.totals.results, a.totals.resultKinds?.sort()]).toEqual([null, ["lead", "link_click"]]);
       expect([b.totals.results, b.totals.resultKinds]).toEqual([4, ["link_click"]]);
+      // Results Meta gave no kind are of another kind too; its names of a purchase are one.
+      await db.update(adDay).set({ resultType: null }).where(today);
+      const unnamed = await sideFigures(mixed, period);
+      expect([unnamed.totals.results, unnamed.totals.resultKinds?.sort()]).toEqual([null, ["", "link_click"]]);
       await db.update(adDay).set({ day: "2026-12-01" }).where(today);
       expect((await sideFigures(mixed, period)).days[0].results).toBeNull();
+      const buys = await compareObject("ad", "7502");
+      await db.update(adDay).set({ resultType: "omni_purchase" }).where(eq(adDay.adId, "7502"));
+      expect((await sideFigures(buys!, period)).totals.resultKinds).toEqual(["purchase"]);
     } finally {
       await db.update(adDay).set({ day: "2026-12-02", results: null, resultType: null }).where(and(eq(adDay.adId, "7502"), sql`${adDay.day} < '2026-12-03' and ${adDay.day} >= '2026-12-01'`));
     }

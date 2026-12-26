@@ -86,7 +86,7 @@ export type SideTotals = {
   clicks: number;
   /** Meta's results; null when Meta reported none, or results of more than one kind, which do not add up. */
   results: number | null;
-  /** What Meta counted as results over the period (`ad_day.result_type`). */
+  /** What Meta counted as results over the period (`kindOf` of `ad_day.result_type`). */
   resultKinds?: string[];
   /** Meta's read of the whole period; null when it is not known. */
   reach: number | null;

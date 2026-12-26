@@ -6,6 +6,7 @@ import { type CompareKind, type DayFigures, parseCompareParams, type SideTotals 
 import { counted, createdOn, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf as knowledgeOf } from "@/lib/lead-access";
+import { kindOf } from "@/lib/meta-insights";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { readObject } from "@/lib/period-figures";
 import { type Period, todayIn } from "@/lib/stats";
@@ -107,14 +108,14 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
     knowledgeOf(o.accountId, p),
     gapOf(o.accountId, p),
     db.execute<{ other: boolean }>(sql`select ${otherObjective("g")} other from campaign g where g.id = ${campaignOf}`),
-    db.execute<Record<string, string | boolean | null>>(sql`
+    db.execute<Record<string, string | boolean | null> & { kinds: (string | null)[] | null }>(sql`
       with d as (
-        select day, sum(spend) spend, sum(impressions) impressions, sum(clicks) clicks, sum(results) results, min(result_type) kind, max(result_type) other_kind from ad_day
+        select day, sum(spend) spend, sum(impressions) impressions, sum(clicks) clicks, sum(results) results, array_agg(distinct result_type) filter (where result_type is not null or results > 0) kinds from ad_day
         where ad_account_id = ${o.accountId} and ${column} = ${o.id} and day between ${p.since} and ${p.until} group by 1
       ), le as (
         select (l.created_time at time zone 'UTC' at time zone a.time_zone)::date as day, count(*) leads ${leadsOf} group by 1
       )
-      select g.day::date::text as day, d.spend, d.impressions, d.clicks, case when d.kind is not distinct from d.other_kind then d.results end results, d.kind, d.other_kind, le.leads, not exists (select 1 from ad_account a where a.id = ${o.accountId} and ${dayRead(sql`g.day::date`)}) unread
+      select g.day::date::text as day, d.spend, d.impressions, d.clicks, d.results, d.kinds, le.leads, not exists (select 1 from ad_account a where a.id = ${o.accountId} and ${dayRead(sql`g.day::date`)}) unread
       from generate_series(${p.since}::date, ${p.until}::date, interval '1 day') g(day)
       left join d on d.day = g.day::date left join le on le.day = g.day::date
       order by 1`),
@@ -133,9 +134,10 @@ export async function sideFigures(o: CompareObject, p: Period): Promise<SideFigu
         count(*) filter (where ${firstContact} <= 86400) within_24h
       ${leadsOf}`),
   ]);
-  const dayRows = days.rows.map((r) => ({ day: r.day as string, spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks), results: numOrNull(r.results), leads: num(r.leads), ...(r.unread === true && { unread: true as const }) }));
+  const kindsOf = (rows: typeof days.rows) => [...new Set(rows.flatMap((r) => r.kinds ?? []).map(kindOf))];
+  const dayRows = days.rows.map((r) => ({ day: r.day as string, spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks), results: kindsOf([r]).length > 1 ? null : numOrNull(r.results), leads: num(r.leads), ...(r.unread === true && { unread: true as const }) }));
   const [l] = leads.rows;
-  const resultKinds = [...new Set(days.rows.flatMap((r) => [r.kind, r.other_kind]).filter((kind) => typeof kind === "string"))];
+  const resultKinds = kindsOf(days.rows);
   const results = resultKinds.length < 2 && dayRows.some((d) => d.results !== null) ? dayRows.reduce((s, d) => s + (d.results ?? 0), 0) : null;
   return {
     totals: {

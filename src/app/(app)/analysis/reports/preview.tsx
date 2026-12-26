@@ -100,6 +100,7 @@ export async function ReportLists({ shown, frozen }: { shown: ShownReport; froze
       {part(
         all("report.sections.segments"),
         <div className="grid gap-4">
+          {shown.resultsMixed && <p className="max-w-prose text-sm text-text-secondary">{all("compare.kpi.resultKinds")}</p>}
           {DIMENSIONS.map((dimension) => {
             const rows = shown.segments[dimension];
             const title = all(`ads.breakdown.dimensions.${dimension}`);

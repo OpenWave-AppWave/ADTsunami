@@ -114,6 +114,7 @@ export function reportSample(over: Partial<TeamData> = {}, pictures: Uint8Array[
         { key: "unknown", spend: 148, results: 3, costPerResult: 49.33, enough: false },
       ],
     },
+    resultsMixed: false,
     otherSpend: 1240.5,
     funnel: [
       { step: "impressions", count: 444210, rate: null, of: null, change: 0.18, worst: false },
