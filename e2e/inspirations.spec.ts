@@ -387,6 +387,12 @@ test("a picture just ordered is the chosen one, and the form's mark follows the 
   await pictures.last().check();
   await finished(3);
   await expect(pictures.last()).toBeChecked();
+  // A click on the one that is marked already keeps it, too.
+  await order();
+  await expect(page.getByText(n.image.pending)).toBeVisible();
+  await pictures.last().click();
+  await finished(4);
+  await expect(pictures.last()).toBeChecked();
   await nextStep(page, "place");
 
   const mark = page.getByText(n.copied.form.replace("{passage}", theirs));

@@ -18,7 +18,7 @@ import { Select } from "@/components/ui/select";
 import { ProgressWave } from "@/components/wave-mark";
 import { FORMATS, type Format, IMAGE_MODELS, type OwnVideo, UPLOAD } from "@/lib/ad-generator/constants";
 import type { BriefImage } from "@/lib/ad-generator/service";
-import type { Flow } from "@/lib/ad-generator/steps";
+import { chosenAtOrder, type Flow } from "@/lib/ad-generator/steps";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -122,7 +122,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
     startOrdering(async () => {
       setOrderError(null);
       // The one on the screen stays until the new ones are there, or for good when the member chooses meanwhile.
-      if (current) setChosen(current);
+      setChosen(chosenAtOrder(chosen, current, videos));
       setOrdered([]);
       const before = picks.current;
       const result = await runLong("orderPictures", id, { modelId: model, format: shape, count, concept, onImageText: words });
@@ -140,6 +140,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
       if (!result.ok) return setError(errorText(result.error));
       go(`/generator/${id}?step=place`);
     });
+  /** Also a click on the one that is marked already, which is no change for the browser: the member wants to keep it. */
   const choose = (what: string) => {
     picks.current += 1;
     setChosen(what);
@@ -204,7 +205,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={`/api/generator/images/${img.id}`} alt="" loading="lazy" className="aspect-square w-full bg-muted object-contain outline -outline-offset-1 outline-border" />
                       <span className="flex min-h-6 items-center gap-1.5">
-                        <Radio name="ad-image" checked={current === img.id} onChange={() => choose(img.id)} />
+                        <Radio name="ad-image" checked={current === img.id} onChange={() => choose(img.id)} onClick={() => choose(img.id)} />
                         <span className="min-w-0 truncate">{name}</span>
                       </span>
                     </label>

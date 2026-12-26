@@ -120,6 +120,9 @@ function PlaceForm({ id, start, copied: before, openForm, reloading, onReload }:
   const units = majorToMetaAmount(budget, account.currency);
   const newForm = formId ? null : newFormOf({ ...proposal, intro: { headline: words.introHeadline, text: words.introText }, thankYou: { headline: words.thanksHeadline, text: words.thanksText, cta: words.thanksButton } }, language, { name: formName, privacyUrl: privacy, questions });
   const existing = page?.forms.find((f) => f.id === formId) ?? null;
+  const formTexts = leads && !formId ? [...Object.values(words), ...proposal.questions.filter((_, i) => questions.includes(i)).flatMap((q) => [q.text, ...q.options])] : [];
+  /** What the last save found, as far as it still stands in the form on the screen. */
+  const copiedNow = copied.filter((passage) => formTexts.some((text) => text.includes(passage)));
 
   const choosePage = (next: string) => {
     const chosen = start.pages.find((p) => p.id === next);
@@ -400,7 +403,7 @@ function PlaceForm({ id, start, copied: before, openForm, reloading, onReload }:
 
         {/* Here and not above the step: it changes with every save, and only a page drawn anew would change there. */}
         <div role="status" className="grid max-w-prose gap-4 empty:hidden">
-          {leads && !formId && copied.map((passage) => <CopiedNote key={passage} where="form" passage={passage} />)}
+          {copiedNow.map((passage) => <CopiedNote key={passage} where="form" passage={passage} />)}
         </div>
         {leads && (
           <Line

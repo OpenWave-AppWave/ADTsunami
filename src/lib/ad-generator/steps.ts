@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type Goal, GOALS } from "@/lib/ad-goals";
 import { type AdCta, type Chat, joinedAdsetId, type Place, placeInput, type Progress, type PublishPlan } from "@/lib/ad-publish-plan";
 import { majorToMetaAmount } from "@/lib/meta-currency";
-import { LAST_TEXT } from "./constants";
+import { LAST_TEXT, type OwnVideo } from "./constants";
 import { cut, LIMITS } from "./enforce";
 import { type Brief, type CopyPackage, type Cta, CTAS } from "./schema";
 
@@ -276,3 +276,7 @@ type Note = CopyPackage["ads"][number]["compliance"][number];
 export const noteKey = (note: Note) => JSON.stringify([note.severity, note.issue, note.fix]);
 /** Which of the notes on screen (by index) the member has ticked. */
 export const tickedNotes = (notes: Note[], ticked: string[]) => notes.flatMap((note, i) => (ticked.includes(noteKey(note)) ? [i] : []));
+
+/** What stays chosen while new pictures are ordered: a film still being checked, which no mark can show yet, else what is marked on the screen. */
+export const chosenAtOrder = (chosen: string | null, marked: string | null, videos: readonly Pick<OwnVideo, "id" | "status">[]): string | null =>
+  videos.some((v) => v.id === chosen && v.status === "checking") ? chosen : (marked ?? chosen);

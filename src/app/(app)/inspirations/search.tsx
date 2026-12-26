@@ -18,7 +18,7 @@ import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { libraryMarksAction } from "./actions";
-import { cardId, focusOn } from "./browser";
+import { cardId, focusAfter } from "./browser";
 import { type Change, LibraryCards } from "./cards";
 import { Reading } from "./head";
 import { LibraryProblem } from "./problem";
@@ -81,6 +81,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
   const [navigating, startNavigating] = useTransition();
   const [adding, startAdding] = useLongTask();
   const results = useRef<HTMLHeadingElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
 
   // The address asks: a link to a search, the browser's Back and the button all end here. Asked twice, `ask` waits for the same answer.
   const missing = Boolean(query.q) && !answer;
@@ -117,7 +118,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
       const found = await ask(query, answer.cursor);
       // The new cards are there before one of them takes the focus.
       flushSync(() => setAnswers((all) => ({ ...all, [key]: added(all[key], found) })));
-      if (found.ok) focusOn(cardId(ads.length));
+      if (found.ok) focusAfter(moreButton.current, cardId(ads.length));
     });
 
   // Only the question on the screen: another one on its way hides nothing.
@@ -243,7 +244,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
           {/* The button stays: once the time has come, the next page is asked for again. */}
           {answer?.problem && <LibraryProblem {...answer.problem} />}
           {answer?.cursor && (
-            <Button type="button" variant="secondary" size="lg" className="justify-self-start" pending={adding} onClick={more}>
+            <Button type="button" variant="secondary" size="lg" ref={moreButton} className="justify-self-start" pending={adding} onClick={more}>
               {all("more")}
             </Button>
           )}
