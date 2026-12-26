@@ -14,7 +14,8 @@ import "./globals.css";
 // codes, identifiers and keys; two weights, latin-ext. next/font adds a metric-matched fallback, so the swap does not
 // shift layout.
 const plexSans = IBM_Plex_Sans({ subsets: ["latin", "latin-ext"], weight: ["400", "500"], variable: "--font-plex-sans" });
-const plexMono = IBM_Plex_Mono({ subsets: ["latin", "latin-ext"], weight: ["400", "500"], variable: "--font-plex-mono" });
+// Not loaded ahead: most pages show no code at all, and the browser fetches it where one does.
+const plexMono = IBM_Plex_Mono({ subsets: ["latin", "latin-ext"], weight: ["400", "500"], variable: "--font-plex-mono", preload: false });
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("meta");

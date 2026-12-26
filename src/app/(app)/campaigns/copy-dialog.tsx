@@ -9,7 +9,7 @@ import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { adsManagerUrl } from "@/lib/ad-publish-plan";
+import { adsManagerUrl } from "@/lib/ads-manager-url";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { copyState, FINAL } from "./copy-state";

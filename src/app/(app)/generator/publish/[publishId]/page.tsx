@@ -11,7 +11,7 @@ import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { publishForPage } from "@/lib/ad-publish";
-import { adsManagerUrl } from "@/lib/ad-publish-plan";
+import { adsManagerUrl } from "@/lib/ads-manager-url";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { Fold } from "../../parts";
