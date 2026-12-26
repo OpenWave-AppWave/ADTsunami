@@ -94,10 +94,16 @@ test("the table as it is filtered is saved as CSV, and a refresh can be asked fo
   expect(lines.join()).toContain("Zima - remarketing");
   expect(lines.join()).not.toContain("Marka - film");
   await expect(page.getByText(/^Data from /)).toBeVisible();
-  await page.getByRole("button", { name: en.adAccount.refresh, exact: true }).click();
-  await expect(toasts(page).getByText(en.adAccount.refreshRequested)).toBeVisible();
+  // The worker stands still until the page has said that it refreshes: it may be done sooner than the page is drawn.
+  compose("pause", "worker");
+  try {
+    await page.getByRole("button", { name: en.adAccount.refresh, exact: true }).click();
+    await expect(toasts(page).getByText(en.adAccount.refreshRequested)).toBeVisible();
+    await expect(page.getByText(en.adAccount.refreshing)).toBeVisible();
+  } finally {
+    compose("unpause", "worker");
+  }
   // It starts at once instead of with the worker's next round, and the page brings the figures by itself.
-  await expect(page.getByText(en.adAccount.refreshing)).toBeVisible();
   await expect(page.getByText(en.adAccount.refreshing)).toBeHidden({ timeout: 15_000 });
 });
 

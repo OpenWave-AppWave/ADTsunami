@@ -464,6 +464,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   Specs that reset the fake or the ads tables are listed in `PARTS` (`e2e/playwright.config.ts`): a part's files run one
   after another, and on one stack the parts too. A new spec file goes into one part (the shortest) or into `PARALLEL`, and
   makes every record and setting it needs itself: it must pass alone on an empty database (`e2e-parts.test.ts` checks the lists).
+- Pages of `e2e/fixtures.ts` count as opened once React answers on them. Never ask `isVisible()` or `count()` of a page that may
+  still be loading, and hold the worker (`compose("pause", "worker")`) to see something that lasts only until it is done.
 - Every address of a stack comes from `e2e/stack.ts`, never written in a spec: stacks stand side by side under their own
   `COMPOSE_PROJECT_NAME`, `WEB_PORT` (with its `BETTER_AUTH_URL`), `DB_PORT`, `IMAPS_PORT` and `FAKE_ADS_PORT`.
 - `pnpm test:db` runs files side by side, each on a database of its own, copied from one migrated for the run
