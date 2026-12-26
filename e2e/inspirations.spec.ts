@@ -7,6 +7,7 @@ import { compose, sql } from "./mail";
 // Inspirations (feature 031): ads of others from Meta's Ad Library, played by the fake Zernio (`/ad-library`, POST
 // /fake/library). The limits of the hour and the followed Pages are the team's, so the spec starts and ends without any.
 // It saves the keys it needs, runs in the shared ads chain after the live texts, and takes its own rows away again.
+// The web server remembers answers for 10 minutes: run again sooner, it needs a restart first.
 test.describe.configure({ mode: "serial" });
 
 const FAKE = "http://localhost:3002";
@@ -74,10 +75,17 @@ test("words find ads; the address keeps the search, and the next page joins the 
   await expect(page).toHaveURL(/\?q=ogr%C3%B3d$/);
   await found(25);
   await expect(page.getByText(t.truth)).toBeVisible();
+  // A break in the middle keeps what is loaded, and the button for when it is over.
+  await library({ fail: "rate" });
+  await button(t.more).click();
+  await expect(page.getByText(t.problems.library_wait.title)).toBeVisible({ timeout: 20_000 });
+  await library({ fail: null });
+  sql("delete from library_call;");
   const spent = value("select count(*) from library_call;");
-  await button(t.search.more).click();
+  await button(t.more).click();
   await found(31);
-  await expect(button(t.search.more)).toHaveCount(0);
+  await expect(button(t.more)).toHaveCount(0);
+  await expect(page.getByText(t.problems.library_wait.title)).toHaveCount(0);
   await expect(cards().first()).toContainText("Running for 108 days");
   await choose(page, t.search.order, "newest");
   await expect(page).toHaveURL(/order=newest$/);
@@ -152,34 +160,72 @@ test("a member's 20 searches of the hour end with the time they go on", async ()
   sql("delete from library_call;");
 });
 
-test("an ad is saved with a note for the team, filtered, taken away and back", async ({ browser }) => {
-  await page.goto("/inspirations?q=robot");
-  const card = cards("Trawnik Pro").filter({ hasText: "Nie masz czasu na ogród?" });
-  await card.getByRole("button", { name: t.card.save }).click();
-  await card.getByRole("button", { name: t.card.addNote }).click();
-  await page.getByLabel(t.note.label).fill("Strong first question");
-  await page.getByRole("alertdialog").getByRole("button", { name: en.common.save, exact: true }).click();
-  await expect(card).toContainText("Strong first question");
-  await expect(card.getByRole("button", { name: t.card.changeNote })).toBeFocused();
-
+test("a teammate's saved ad and note stay, a changed note is never written over, and taking away can be undone", async ({ browser }) => {
+  const mine = cards("Trawnik Pro").filter({ hasText: "Nie masz czasu na ogród?" });
   const other = await newUserPage(browser);
-  await signIn(other, createMember("inspirations-two"));
-  await other.goto("/inspirations/saved");
-  await expect(other.getByRole("article")).toContainText(["Strong first question"]);
-  await expect(other.getByRole("article")).toContainText([member.name]);
-  await other.context().close();
+  const teammate = createMember("inspirations-two");
+  await signIn(other, teammate);
+  const theirs = other.getByRole("article", { name: "Trawnik Pro" }).filter({ hasText: "Nie masz czasu na ogród?" });
+  for (const on of [page, other]) {
+    await on.goto("/inspirations?q=robot");
+    await expect(on.getByRole("article").first()).toBeVisible({ timeout: 20_000 });
+  }
+  const write = async (on: Page, note: string) => {
+    await on.getByLabel(t.note.label).fill(note);
+    await on.getByRole("alertdialog").getByRole("button", { name: en.common.save, exact: true }).click();
+  };
+  await mine.getByRole("button", { name: t.card.save }).click();
+  await mine.getByRole("button", { name: t.card.addNote }).click();
+  await write(page, "Strong first question");
+  await expect(mine).toContainText("Strong first question");
+  await expect(mine.getByRole("button", { name: t.card.changeNote })).toBeFocused();
 
-  await page.goto("/inspirations/saved?page=70001");
-  await expect(page.getByText(t.saved.noMatch.title)).toBeVisible();
-  await page.goto("/inspirations/saved");
+  // Saved already: the row that is there is shown.
+  await theirs.getByRole("button", { name: t.card.save }).click();
+  await expect(theirs).toContainText("Strong first question");
+  await expect(theirs).toContainText(member.name);
+  // Both change it: the second one is told, sees the other note and decides.
+  await mine.getByRole("button", { name: t.card.changeNote }).click();
+  await write(page, "Strong first question, short");
+  await expect(mine).toContainText("question, short");
+  await theirs.getByRole("button", { name: t.card.changeNote }).click();
+  await write(other, "Mine");
+  await expect(other.getByRole("alertdialog")).toContainText(t.note.changed.replace("{note}", "Strong first question, short"));
+  expect(value("select note from library_saved;")).toBe("Strong first question, short");
+  await write(other, "Strong first question, short. Mine");
+  await expect(theirs).toContainText("short. Mine");
+
+  await other.goto("/inspirations/saved?page=70001");
+  await expect(other.getByText(t.saved.noMatch.title)).toBeVisible();
+  await other.goto("/inspirations/saved");
+  await expect(other.getByRole("article")).toHaveCount(1);
+  // The other tab of the search still holds the ad as saved: on the way back it knows better.
+  await page.getByRole("link", { name: t.tabs.saved, exact: true }).click();
   await audit();
-  await cards().getByRole("button", { name: t.card.remove }).click();
-  await expect(cards()).toHaveCount(0);
-  await toasts(page).getByRole("button", { name: en.toast.undo }).click();
-  await expect(cards()).toContainText("Strong first question");
+  await other.getByRole("article").getByRole("button", { name: t.card.remove }).click();
+  await expect(other.getByRole("article")).toHaveCount(0);
+  await expect(other.locator("#main")).toBeFocused();
+  await page.goBack();
+  await expect(mine.getByRole("button", { name: t.card.save })).toBeVisible();
+  // "Undo" brings back who saved it and when.
+  await toasts(other).getByRole("button", { name: en.toast.undo }).click();
+  await expect(other.getByRole("article")).toContainText("short. Mine");
+  await expect(other.getByRole("article")).toContainText(member.name);
+  await other.context().close();
 });
 
-test("a company is followed, its first ads are no news, and the daily message has its switches", async () => {
+test("without a connection a member hears that nothing was saved", async () => {
+  await page.goto("/inspirations?q=robot");
+  const card = cards("Trawnik Pro").filter({ hasText: "Film:" });
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await page.context().setOffline(true);
+  await card.getByRole("button", { name: t.card.save }).click();
+  await expect(toasts(page).getByText(en.errors.generic)).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(card.getByRole("button", { name: t.card.save })).toBeVisible();
+});
+
+test("a company is followed and read by itself, its first ads are no news, and the daily message has its switches", async () => {
   await page.goto("/inspirations/competitors");
   await expect(page.getByText(t.competitors.empty.title)).toBeVisible();
   await page.getByLabel(t.competitors.link, { exact: true }).fill("https://example.com");
@@ -188,10 +234,9 @@ test("a company is followed, its first ads are no news, and the daily message ha
   await page.getByLabel(t.competitors.link, { exact: true }).fill("https://www.facebook.com/ads/library/?view_all_page_id=70002");
   await button(t.competitors.add).click();
   await expect(page).toHaveURL(/\/inspirations\/competitors\/70002$/);
-  await expect.poll(() => value("select read_at is not null from library_page where id = '70002';"), { timeout: 30_000 }).toBe("t");
-  await page.reload();
+  // Without a reload.
+  await expect(cards()).toHaveCount(3, { timeout: 40_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Trawnik Pro" })).toBeVisible();
-  await expect(cards()).toHaveCount(3);
   await audit();
   await page.getByRole("link", { name: new RegExp(`^${t.page.views.new}`) }).click();
   await expect(page.getByText(t.page.none.new.title)).toBeVisible();
@@ -204,16 +249,50 @@ test("a company is followed, its first ads are no news, and the daily message ha
   await expect.poll(() => value(`select library_news from member_preference where user_id = (select id from "user" where email = '${member.email}');`)).toBe("f");
   await page.reload();
   await expect(mail).not.toBeChecked();
+});
 
-  await page.getByRole("link", { name: "Trawnik Pro", exact: true }).click();
+test("a failed reading can be tried again once the cause is gone", async () => {
+  sql("update library_page set error = 'library_no_card', failures = 3, retry_at = now() + interval '6 hours', read_at = now() - interval '2 days';");
+  await page.goto("/inspirations/competitors");
+  await expect(page.getByText(t.problems.library_no_card.title, { exact: true })).toBeVisible();
+  await button(t.problems.retry).click();
+  await expect(toasts(page).getByText(t.problems.retrying)).toBeVisible();
+  await expect(page.getByText(t.problems.library_no_card.title, { exact: true })).toHaveCount(0);
+  await expect.poll(() => value("select read_at > now() - interval '1 hour' and error is null from library_page;"), { timeout: 30_000 }).toBe("t");
+});
+
+test("a long list opens 50 at a time, with counts of all, and a company let go leaves no trace in the search", async () => {
+  sql(`insert into library_ad (id, page_id, page_name, content, started_on, stopped_on, active, followed_seen_at, followed_ended_at, keep_until)
+    select 990000 + n, '70002', 'Trawnik Pro', '{"bodies":["Old ad"],"titles":[],"captions":[],"descriptions":[],"hosts":[],"platforms":[],"languages":[],"kind":"text"}', current_date - 90, current_date - 10, false, now() - interval '60 days', now() - interval '10 days', now() + interval '1 day' from generate_series(1, 120) n;`);
+  await page.goto("/inspirations/competitors/70002?view=ended");
+  await expect(page.getByRole("link", { name: new RegExp(`^${t.page.views.ended} 120`) })).toBeVisible();
+  await expect(cards()).toHaveCount(50);
+  await page.getByRole("link", { name: t.more, exact: true }).click();
+  await expect(cards()).toHaveCount(100);
+  await page.getByRole("link", { name: t.more, exact: true }).click();
+  await expect(cards()).toHaveCount(120);
+  await expect(page.getByRole("link", { name: t.more, exact: true })).toHaveCount(0);
+
+  await page.goto("/inspirations?q=robot");
+  await expect(cards("Trawnik Pro").first().getByRole("link", { name: t.card.followed })).toBeVisible({ timeout: 20_000 });
+  await cards("Trawnik Pro").first().getByRole("link", { name: t.card.followed }).click();
   await button(t.page.stop).click();
   await page.getByRole("alertdialog").getByRole("button", { name: t.page.stop, exact: true }).click();
   await expect(page).toHaveURL(/\/inspirations\/competitors$/);
   await expect(page.getByText(t.competitors.empty.title)).toBeVisible();
+  await expect(page.locator("#main")).toBeFocused();
+  await page.getByRole("link", { name: t.tabs.search, exact: true }).click();
+  await search("robot");
+  await expect(cards("Trawnik Pro").first().getByRole("button", { name: t.card.follow })).toBeVisible({ timeout: 20_000 });
 });
 
 test("an idea becomes an own ad, and words of the other ad are marked until they change", async () => {
   test.setTimeout(120_000);
+  if (value("select count(*) from app_setting where name in ('runware', 'openrouter');") === "0") {
+    await page.goto("/inspirations/saved");
+    await cards().getByRole("button", { name: t.card.takeApart }).click();
+    await expect(page.getByRole("dialog").getByRole("link", { name: t.idea.toSettings })).toBeVisible({ timeout: 20_000 });
+  }
   await saveKey(en.integrations.runware.title, en.integrations.runware.fields.key, "runware-good-key-0001", en.integrations.runware.save);
   await page.goto("/inspirations/saved");
   await cards().getByRole("button", { name: t.card.takeApart }).click();
@@ -222,6 +301,7 @@ test("an idea becomes an own ad, and words of the other ad are marked until they
   await page.getByRole("link", { name: t.idea.own }).click();
   await expect(step(page, "offer")).toBeVisible();
   await expect(page.getByText(en.newAd.offer.idea.from.replace("{name}", "Trawnik Pro"))).toBeVisible();
+  await expect(page.getByText(en.newAd.offer.costMost.replace("{cost}", "$0.20")).last()).toBeVisible();
   await page.getByLabel(en.newAd.offer.label, { exact: true }).fill("Automatic watering and a robot mower, installed in one day.");
   await nextStep(page, "text", en.newAd.offer.write);
   const mark = page.getByText(en.newAd.copied.title);
@@ -232,4 +312,11 @@ test("an idea becomes an own ad, and words of the other ad are marked until they
   await expect(mark).toHaveCount(0);
   await nextStep(page, "image");
   await expect(mark).toHaveCount(0);
+
+  // The idea is let go of for good, also when the member leaves by the steps at the top.
+  await page.getByRole("link", { name: en.newAd.steps.offer.short }).click();
+  await button(en.newAd.offer.idea.drop).click();
+  await page.getByRole("link", { name: en.newAd.steps.text.short }).click();
+  await expect(step(page, "text")).toBeVisible();
+  await expect.poll(() => value(`select inspiration_id is null and flow ->> 'hint' is null from ad_brief where created_by_id = (select id from "user" where email = '${member.email}');`)).toBe("t");
 });
