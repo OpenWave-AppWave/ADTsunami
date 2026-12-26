@@ -5,7 +5,10 @@ node_modules
 .next
 dist
 coverage
-e2e/results
+# Not in the app: a changed spec needs no new image.
+e2e
+*.md
+.github
 playwright-report
 .aqua
 .claude

@@ -2,15 +2,15 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, createMember, expect, type Member, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, inbox, sql } from "./mail";
+import { APP, FAKE } from "./stack";
 
-// Zernio webhooks against the fake Zernio (compose.dev.yaml, service fake-ads on 127.0.0.1:3002), which keeps the
+// Zernio webhooks against the fake Zernio (compose.dev.yaml, service fake-ads), which keeps the
 // webhook ADTsunami creates and delivers signed events to the app. One Zernio key and one webhook exist per deployment,
 // so these tests run in order and start from empty ads tables.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const GOOD_KEY = "zernio-good-key-0001";
-const WEBHOOK_URL = new URL("/api/webhooks/zernio", process.env.BASE_URL ?? "http://localhost:3001").href;
+const WEBHOOK_URL = new URL("/api/webhooks/zernio", APP).href;
 const EVENTS = [
   "account.disconnected",
   "account.ads.initial_sync_completed",

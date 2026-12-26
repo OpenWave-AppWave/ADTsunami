@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, signIn, test, toasts } from "./fixtures";
 import { compose, needsRoom, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // A member's own video (feature 022, FR-10) against the fake Runware, Meta and Zernio: uploaded in parts, checked by the
 // worker, chosen for a new ad and put into one that runs. Every write is a change the member confirmed; the film goes to
@@ -11,7 +12,6 @@ import { compose, needsRoom, sql } from "./mail";
 // the ads tables.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const n = en.newAd;
 const v = en.videoUpload;

@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, type Member, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, inbox, sql, knowLeads } from "./mail";
+import { FAKE } from "./stack";
 
 // Meeting booked and No-show (feature 017) against the fake Meta (e2e/fake-ads/server.mjs): Sklep Online (act_1001,
 // PLN) is tracked and synced, so its last 7 days spent PLN 230.00 (campaign 9001 Zimowa wyprzedaż PLN 200.00, 9002
@@ -17,7 +18,6 @@ import { compose, inbox, sql, knowLeads } from "./mail";
 // comparison spec in the shared ads chain and sets up all it needs, so it also runs alone (`--no-deps`).
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SHOTS = "e2e/results/screenshots";
 const l = en.leads;

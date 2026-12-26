@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type FakeRequest, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Ad analysis, phase A (feature 020) against the fake Meta (e2e/fake-ads/server.mjs). Sklep Online (act_1001, native) is
 // tracked and synced: the video ad 7102 ("Zima - wideo") has PLN 55.50, 4,000 impressions and 105 clicks over the two
@@ -12,7 +13,6 @@ import { compose, knowLeads, sql } from "./mail";
 // before that is empty. Runs in the shared ads chain (it resets the ads tables and the fake).
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const tb = en.adAccount.backfill;
 const tm = en.ads.page.metrics;

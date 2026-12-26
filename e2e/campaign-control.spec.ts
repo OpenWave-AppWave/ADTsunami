@@ -4,13 +4,13 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type FakeRequest, type Member, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Campaign control (feature 014) against the fake Meta and Zernio (e2e/fake-ads/server.mjs): a read-only token shows
 // the notice; natively and through Zernio a confirmed change sends exactly one write with exactly its body, and the
 // history lists it. Runs last in the shared ads chain (it resets the fake and the ads tables).
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SHOTS = "e2e/results/screenshots";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";

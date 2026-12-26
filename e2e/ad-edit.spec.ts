@@ -4,12 +4,12 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type Member, nextStep, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Editing what an ad shows (feature 022) against the fake Meta and Zernio: texts, an own photo and a lead ad's form are
 // written only after the review, as a new creative like the ad's own; what cannot change is not offered.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const APP_SECRET = ["01234567", "89abcdef"].join("").repeat(2);
 const PAGE_TOKEN = "EAABfakePageToken0000000000000009";

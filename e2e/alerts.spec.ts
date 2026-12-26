@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, choose, createMember, expect, type Member, openFields, posted, signIn, test, toasts } from "./fixtures";
 import { compose, decodedBody, inbox, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Alerts and reports (feature 010) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
 // native) is tracked and synced: the fake reports PLN 120.50 on the day before the sync window's end and PLN 109.50 on
@@ -12,7 +13,6 @@ import { compose, decodedBody, inbox, knowLeads, sql } from "./mail";
 // digest is sent through the CLI helper. Runs in the shared ads chain.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const APP_ID = "1234567890";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";
 const GOOD_TOKEN = "EAABfakeGoodToken0000000000000001";

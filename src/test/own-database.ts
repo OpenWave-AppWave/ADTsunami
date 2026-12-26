@@ -2,21 +2,21 @@ import { execFileSync } from "node:child_process";
 import { Client } from "pg";
 import "./load-env";
 
-/** A database of its own for each run of `pnpm test:db`: nothing the tests delete is anybody else's, and the worker does not see it. */
+/** The databases of one run of `pnpm test:db`: a migrated one that `file-database.ts` copies for every file. Nothing the tests delete is anybody else's, and the worker does not see it. */
 export default async function ownDatabase() {
   const url = new URL(process.env.DATABASE_URL as string);
   const admin = new Client({ connectionString: url.href });
   await admin.connect();
-  const name = `adtsunami_test_${process.pid}`;
-  await admin.query(`create database ${name}`);
-  url.pathname = `/${name}`;
-  process.env.DATABASE_URL = url.href;
+  const name = (process.env.TEST_TEMPLATE = `adtsunami_test_${process.pid}`);
   const drop = async () => {
-    await admin.query(`drop database if exists ${name} with (force)`);
+    const { rows } = await admin.query<{ datname: string }>("select datname from pg_database where datname = $1 or starts_with(datname, $1 || '_')", [name]);
+    for (const { datname } of rows) await admin.query(`drop database if exists ${datname} with (force)`);
     await admin.end();
   };
   try {
-    execFileSync("pnpm", ["db:migrate"], { stdio: ["ignore", "ignore", "inherit"], env: process.env });
+    await admin.query(`create database ${name}`);
+    url.pathname = `/${name}`;
+    execFileSync("pnpm", ["db:migrate"], { stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, DATABASE_URL: url.href } });
   } catch (error) {
     await drop();
     throw error;

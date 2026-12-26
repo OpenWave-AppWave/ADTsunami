@@ -3,13 +3,13 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, createMember, expect, nextStep, signIn, step, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // The AI manager's phase B (feature 019) against the fake AI (OpenRouter), the fake Runware and the fake Meta
 // (e2e/fake-ads/server.mjs): the offer is saved and audited (the fake's scorecard), then becomes a new ad (feature 024),
 // whose budget is worked back from the goal; a second ad from the same texts joins its campaign and its form.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SHOTS = "e2e/results/screenshots";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";

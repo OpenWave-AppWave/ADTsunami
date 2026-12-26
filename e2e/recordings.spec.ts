@@ -4,13 +4,13 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, signIn, test, toasts } from "./fixtures";
 import { compose, needsRoom, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Call recordings (feature 018) against the fake OpenRouter (compose.dev.yaml: OPENROUTER_API_URL on fake-ads): the key in
 // Integrations, a 2-second audio file uploaded to a lead, transcribed by the worker with two speakers and summarised,
 // played back with byte ranges, deleted with its files. Runs after leads.spec.ts (it wipes the leads table first).
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const GOOD_KEY = "sk-or-v1-fake-good-key-0001";
 const SHOTS = "e2e/results/screenshots";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];

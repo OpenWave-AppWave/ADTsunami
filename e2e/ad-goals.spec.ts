@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // New ads for visits, sales and messages (feature 022, slice E) against the fake Runware, Meta and Zernio
 // (e2e/fake-ads/server.mjs): one description becomes an ad for each goal, natively and through Zernio. Exactly the
@@ -10,7 +11,6 @@ import { compose, sql } from "./mail";
 // the shared ads chain: it resets the fake and the ads tables, and leaves no campaign for another goal behind.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SHOTS = "e2e/results/screenshots";
 const WEBSITE = "https://ogrody.example/oferta";

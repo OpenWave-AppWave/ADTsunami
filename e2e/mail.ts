@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { ImapFlow } from "imapflow";
+import { IMAPS } from "./stack";
 
 // Helpers for mail e2e against GreenMail (compose.dev.yaml): IMAPS on the loopback, self-signed.
 
@@ -23,7 +24,7 @@ export function knowLeads() {
 /** Messages GreenMail delivered to an address (GreenMail creates the account with password = address). */
 export async function inbox(address: string) {
   // GreenMail's self-signed test certificate on the loopback; never used outside e2e.
-  const client = new ImapFlow({ host: "127.0.0.1", port: 3994, secure: true, tls: { rejectUnauthorized: false }, auth: { user: address, pass: address }, logger: false });
+  const client = new ImapFlow({ ...IMAPS, secure: true, tls: { rejectUnauthorized: false }, auth: { user: address, pass: address }, logger: false });
   await client.connect();
   try {
     await client.mailboxOpen("INBOX");

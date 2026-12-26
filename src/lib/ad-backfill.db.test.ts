@@ -333,7 +333,7 @@ it("waits for a refresh that is writing the same campaigns instead of deadlockin
   await db.transaction(async (tx) => {
     await tx.update(adAccount).set({ lastSyncedAt: NOW }).where(eq(adAccount.id, ACCOUNT));
     backfill = runBackfill(claim, { provider: source(["2026-11", "2026-10", "2026-09"]).provider, now: NOW });
-    await expect.poll(async () => (await db.execute(sql`select 1 from pg_locks where not granted`)).rows.length).toBeGreaterThan(0);
+    await expect.poll(async () => (await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows.length).toBeGreaterThan(0);
     await tx.update(campaign).set({ name: "Zima 2" }).where(eq(campaign.id, "99611"));
   });
   expect(await backfill).toBe("running");

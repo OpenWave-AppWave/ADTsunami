@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // The analysis panel (feature 027) against the fake Meta. This week, from the sync: the winter campaign (9001) spent
 // PLN 200.00 and the awareness one (9002) PLN 30.00. The week before is written here: PLN 120.00 of the winter campaign
@@ -10,7 +11,6 @@ import { compose, knowLeads, sql } from "./mail";
 // (180 / 14) to PLN 20.00.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const t = en.analysis;
 const fake = (path: string, body: object) => fetch(`${FAKE}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());

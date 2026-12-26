@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Ad previews (feature 008) against the fake Meta and Zernio (e2e/fake-ads/server.mjs, CREATIVES): Sklep Online
 // (act_1001, native) has the carousel 7101, the video 7102, the image 7103 and the video 7104; Zernio Shop (act_2001,
@@ -10,7 +11,6 @@ import { compose, sql } from "./mail";
 // with Range. It resets the ads tables, so it runs in the chain after stats.spec.ts.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const APP_ID = "1234567890";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";
 const GOOD_TOKEN = "EAABfakeGoodToken0000000000000001";

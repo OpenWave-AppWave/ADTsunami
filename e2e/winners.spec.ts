@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // Winners and creative fatigue (feature 012) against the fake Meta in its `winners` scenario (e2e/fake-ads/server.mjs,
 // WINNER_DAYS): Sklep Online (act_1001) over 14 days, 7101 PLN 210 with CTR falling in the last 3 days and frequency
@@ -11,7 +12,6 @@ import { compose, knowLeads, sql } from "./mail";
 // 7102 (PLN 70) a loser, 7104 is not judged. Runs last in the shared ads chain.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const t = en.winners;
 const n = en.newAd.offer;

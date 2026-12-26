@@ -4,12 +4,12 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // The campaigns view (feature 022) against the fake Meta: campaigns → ad sets → ads in one place, a switch and several
 // rows at once, each written only after its dialog.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const SHOTS = "e2e/results/screenshots";
 const t = en.campaigns;
 const controls = en.changes.controls;

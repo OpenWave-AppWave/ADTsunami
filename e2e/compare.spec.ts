@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, posted, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // The comparison panel (feature 016) against the fake Meta and Zernio (e2e/fake-ads/server.mjs). Sklep Online (act_1001,
 // native, PLN) is tracked first, so it holds the fake's campaigns; Zernio Shop (act_2001, EUR) brings its own ad sets
@@ -19,7 +20,6 @@ import { compose, knowLeads, sql } from "./mail";
 // needs, so it also runs alone (`--no-deps`).
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SHOTS = "e2e/results/screenshots";
 const APP_SECRET = "0123456789abcdef0123456789abcdef";

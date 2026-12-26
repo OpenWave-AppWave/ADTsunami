@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { choose, createMember, expect, type Member, posted, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
+import { FAKE } from "./stack";
 
 // The home dashboard (feature 011) against the fake Meta (compose.dev.yaml, service fake-ads). Sklep Online (act_1001,
 // native) is tracked and synced: PLN 120.50 yesterday and PLN 109.50 today (e2e/fake-ads/server.mjs, AD_DAYS), PLN
@@ -11,7 +12,6 @@ import { compose, knowLeads, sql } from "./mail";
 // over 7 days: PLN 50.00 of the campaign for leads (PLN 200.00; Brand awareness is for something else), 7103 PLN 34.50, 7101 PLN 55.00, 7102 PLN 55.50. Runs last in the shared ads chain.
 test.describe.configure({ mode: "serial" });
 
-const FAKE = "http://127.0.0.1:3002";
 const WCAG_21_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const t = en.dashboard;
 const ts = en.stats;
