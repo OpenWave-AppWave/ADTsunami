@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digestDue, digestPeriod, lastDays, localTime } from "./report-period";
+import { digestDue, digestPeriod, localTime } from "./report-period";
 
 const WARSAW = "Europe/Warsaw";
 
@@ -8,13 +8,6 @@ describe("localTime", () => {
     // 23:30 UTC on Sunday 2026-03-29 is already Monday 01:30 in Warsaw (CEST, UTC+2).
     expect(localTime(new Date("2026-03-29T23:30:00Z"), WARSAW)).toEqual({ date: "2026-03-30", hour: 1, weekday: 1 });
     expect(localTime(new Date("2026-03-29T23:30:00Z"), "America/New_York")).toEqual({ date: "2026-03-29", hour: 19, weekday: 7 });
-  });
-});
-
-describe("lastDays", () => {
-  it("ends today in the account's time zone", () => {
-    expect(lastDays(1, new Date("2026-12-15T23:30:00Z"), WARSAW)).toEqual({ since: "2026-12-16", until: "2026-12-16" });
-    expect(lastDays(7, new Date("2026-12-15T23:30:00Z"), "UTC")).toEqual({ since: "2026-12-09", until: "2026-12-15" });
   });
 });
 

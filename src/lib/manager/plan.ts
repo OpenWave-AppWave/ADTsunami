@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, managerRecommendation, managerRun } from "@/db/schema";
 import { backfillLimit, storedWhole } from "@/lib/ad-backfill";
 import { accessFor, livePlanCampaign, MAY_HAVE_LANDED } from "@/lib/ad-changes";
@@ -295,7 +295,9 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
       const p = kept.get(cardKey(r));
       return p?.snapshot.basis === r.snapshot.basis && p?.snapshot.target === r.snapshot.target && p?.snapshot.maxCpl === r.snapshot.maxCpl ? p : undefined;
     };
-    const [run] = await tx.insert(managerRun).values({ adAccountId: account.id, planDate: date, createdAt: now }).returning({ id: managerRun.id });
+    // The focus is the day's: only the AI writes another one.
+    const [ofToday] = await tx.select({ focus: managerRun.focus, model: managerRun.model }).from(managerRun).where(and(eq(managerRun.adAccountId, account.id), eq(managerRun.planDate, date), isNotNull(managerRun.focus))).orderBy(desc(managerRun.createdAt)).limit(1);
+    const [run] = await tx.insert(managerRun).values({ adAccountId: account.id, planDate: date, ...ofToday, createdAt: now }).returning({ id: managerRun.id });
     const inserted = fresh.length
       ? await tx
           .insert(managerRecommendation)
@@ -354,11 +356,11 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
   return { ok: true, runId, count: rows.length, ai: "done" };
 }
 
-/** The accounts a worker run covers: every tracked one; after syncs only those synced without a run for 6 hours. */
+/** The accounts a worker run covers: every tracked one; after syncs only those synced without a run for 6 hours, once Meta or Zernio no longer asks to wait. */
 export async function dueAccounts(kind: "daily" | "sync"): Promise<string[]> {
   const { rows } = await db.execute<{ id: string }>(sql`
-    select a.id from ad_account a
-    where a.tracked ${kind === "sync" ? sql`and a.last_synced_at is not null and not exists (select 1 from manager_run r where r.ad_account_id = a.id and r.created_at > now() - interval '6 hours')` : sql``}
+    select a.id from ad_account a left join meta_connection c on c.id = a.connection_id
+    where a.tracked ${kind === "sync" ? sql`and a.last_synced_at is not null and coalesce(a.wait_until < now(), true) and coalesce(c.wait_until < now(), true) and not exists (select 1 from manager_run r where r.ad_account_id = a.id and r.created_at > now() - interval '6 hours')` : sql``}
     order by a.id`);
   return rows.map((r) => r.id);
 }
@@ -368,8 +370,6 @@ export type PlanRun = typeof managerRun.$inferSelect;
 /** The latest run of each account (focus of the day, AI state). */
 export async function latestRuns(accountIds: string[]): Promise<Map<string, PlanRun>> {
   if (!accountIds.length) return new Map();
-  const rows = await db.select().from(managerRun).where(inArray(managerRun.adAccountId, accountIds)).orderBy(desc(managerRun.createdAt));
-  const latest = new Map<string, PlanRun>();
-  for (const r of rows) if (!latest.has(r.adAccountId)) latest.set(r.adAccountId, r);
-  return latest;
+  const rows = await db.selectDistinctOn([managerRun.adAccountId]).from(managerRun).where(inArray(managerRun.adAccountId, accountIds)).orderBy(managerRun.adAccountId, desc(managerRun.createdAt));
+  return new Map(rows.map((r) => [r.adAccountId, r]));
 }

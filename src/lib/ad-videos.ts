@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adBrief, adImage, adVideo } from "@/db/schema";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, MIN_VIDEO_SIDE, type OwnVideo, TEAM_VIDEO_BYTES, UPLOAD, VIDEO_SHAPES, VIDEO_TYPES } from "@/lib/ad-generator/constants";
 import { db } from "@/lib/db";
 import { imageSize, withoutMetadata } from "@/lib/image-metadata";
 import { queueVideo } from "@/lib/jobs";
-import { CHUNK_BYTES, freeSpace, hasRoom, only, receivePart, recordingsDir, runMedia, sizeOf } from "@/lib/media-files";
+import { CHUNK_BYTES, freeSpace, hasRoom, judgedFile, only, receivePart, recordingsDir, runMedia, sizeOf, toolFailure } from "@/lib/media-files";
 import type { Result } from "@/lib/team";
 
 // Feature 022, FR-10: a member's own video for an ad. It arrives in parts like a call recording, the worker checks what
@@ -17,7 +17,7 @@ import type { Result } from "@/lib/team";
 
 const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
 const videoDir = () => join(recordingsDir(), "ad-videos");
-/** `.part`: still arriving, `.src`: as it was sent, `.out`: the copy being made, `.jpg`: its poster, `.mp4`: the copy that is kept. */
+/** `.part`: still arriving, `.src`: as it was sent (also of a refused one, until its member removes it), `.out`: the copy being made, `.jpg`: its poster, `.mp4`: the copy that is kept. */
 const SUFFIXES = [".part", ".src", ".out", ".jpg", ".mp4"] as const;
 const filePath = (id: string, suffix: (typeof SUFFIXES)[number]) => join(videoDir(), `${id}${suffix}`);
 
@@ -37,7 +37,7 @@ export async function startVideo(memberId: string, { briefId, size, type }: { br
   const started = await db.transaction(async (tx): Promise<Result<{ id: string }>> => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('ad_video'))`);
     const [{ kept, open }] = await tx
-      .select({ kept: sql`coalesce(sum(${adVideo.sizeBytes}) filter (where ${adVideo.status} <> 'refused'), 0)`.mapWith(Number), open: sql`coalesce(sum(${adVideo.sizeBytes}) filter (where ${adVideo.status} in ('uploading', 'checking')), 0)`.mapWith(Number) })
+      .select({ kept: sql`coalesce(sum(${adVideo.sizeBytes}), 0)`.mapWith(Number), open: sql`coalesce(sum(${adVideo.sizeBytes}) filter (where ${adVideo.status} in ('uploading', 'checking')), 0)`.mapWith(Number) })
       .from(adVideo);
     if (kept + size > TEAM_VIDEO_BYTES) return { ok: false, error: "videos_full" };
     // Twice: while a video is checked, it and its copy are there together.
@@ -63,22 +63,41 @@ export async function appendVideo(id: string, memberId: string, offset: number, 
   }
   const { received } = taken;
   if (received < row.sizeBytes) return { ok: true, received, done: false };
-  await rename(filePath(id, ".part"), filePath(id, ".src"));
-  const [sent] = await db.update(adVideo).set({ status: "checking" }).where(and(eq(adVideo.id, id), eq(adVideo.status, "uploading"))).returning({ id: adVideo.id });
-  if (!sent) {
-    await removeVideoFiles([id]);
-    return { ok: false, error: "not_found" };
-  }
+  if (!(await finishUpload(id))) return { ok: false, error: "not_found" };
   await queue(id);
   return { ok: true, received, done: true };
 }
 
-/** Takes back a member's own upload that is not a finished video: while it arrives, is checked, or was refused. */
+/** Hands a file that has arrived whole to the worker's queue; false when its upload was taken back meanwhile. The last part and the hourly clean-up may both do it. */
+async function finishUpload(id: string): Promise<boolean> {
+  await rename(filePath(id, ".part"), filePath(id, ".src")).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  const [sent] = await db.update(adVideo).set({ status: "checking" }).where(and(eq(adVideo.id, id), eq(adVideo.status, "uploading"))).returning({ id: adVideo.id });
+  if (sent || (await videoState(id))) return true;
+  await removeVideoFiles([id]);
+  return false;
+}
+
+/** Takes back a member's own upload while it arrives or is checked. A refused one holds the team's room, so anybody may remove it. */
 export async function cancelVideo(id: string, memberId: string): Promise<Result> {
   if (!isId(id)) return { ok: false, error: "not_found" };
-  const [gone] = await db.delete(adVideo).where(and(eq(adVideo.id, id), eq(adVideo.createdById, memberId), inArray(adVideo.status, ["uploading", "checking", "refused"]))).returning({ id: adVideo.id });
+  const [gone] = await db.delete(adVideo).where(and(eq(adVideo.id, id), or(eq(adVideo.status, "refused"), and(eq(adVideo.createdById, memberId), inArray(adVideo.status, ["uploading", "checking"]))))).returning({ id: adVideo.id });
   if (!gone) return { ok: false, error: "not_found" };
   await removeVideoFiles([id]);
+  return { ok: true };
+}
+
+/** Checks a video again that the server could not work on, whoever of the team it is from. */
+export async function retryVideo(id: string, queue = queueVideo): Promise<Result> {
+  if (!isId(id)) return { ok: false, error: "not_found" };
+  const [again] = await db
+    .update(adVideo)
+    .set({ status: "checking", error: null })
+    .where(and(eq(adVideo.id, id), eq(adVideo.status, "refused"), eq(adVideo.error, "video_failed")))
+    .returning({ id: adVideo.id });
+  if (!again) return { ok: false, error: "not_found" };
+  await queue(id);
   return { ok: true };
 }
 
@@ -90,8 +109,14 @@ const videos = () => db.select(shown).from(adVideo).leftJoin(adImage, eq(adImage
 /** The videos of one new ad, newest first; an upload that is not finished shows only where it runs. */
 export const briefVideos = (briefId: string): Promise<OwnVideo[]> => videos().where(and(eq(adVideo.briefId, briefId), sql`${adVideo.status} <> 'uploading'`)).orderBy(desc(adVideo.createdAt));
 
-/** The team's latest finished videos, for an ad that already runs. */
-export const recentVideos = (limit = 12): Promise<OwnVideo[]> => videos().where(eq(adVideo.status, "ready")).orderBy(desc(adVideo.createdAt)).limit(limit);
+/** For an ad that already runs: the team's refused videos, whose files wait to be removed, and its latest finished ones. */
+export async function recentVideos(): Promise<OwnVideo[]> {
+  const [refused, ready] = await Promise.all([
+    videos().where(and(isNull(adVideo.briefId), eq(adVideo.status, "refused"))).orderBy(desc(adVideo.createdAt)),
+    videos().where(eq(adVideo.status, "ready")).orderBy(desc(adVideo.createdAt)).limit(12),
+  ]);
+  return [...refused, ...ready];
+}
 
 export async function videoState(id: string): Promise<OwnVideo | null> {
   return isId(id) ? ((await videos().where(eq(adVideo.id, id)))[0] ?? null) : null;
@@ -137,9 +162,12 @@ const stream = z.object({
 const probed = z.object({ format: z.object({ duration: z.coerce.number() }), streams: z.array(stream) });
 const INPUT = only("mov,mp4,m4a,3gp,3g2,mj2");
 
-/** What ffprobe says of a file: `width` and `height` as it is seen, `copy`: Meta takes the stream as it is (H.264 4:2:0 of up to 60 frames a second, stereo AAC). Null when it is no MP4 or MOV. */
+/** What ffprobe says of a file: `width` and `height` as it is seen, `copy`: Meta takes the stream as it is (H.264 4:2:0 of up to 60 frames a second, stereo AAC). Null when it is no MP4 or MOV; throws when ffprobe could not say (`judgedFile`). */
 export async function probeVideo(path: string): Promise<VideoProbe | "no_picture" | null> {
-  const answer = await runMedia("ffprobe", ["-v", "error", ...INPUT, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000 }).catch(() => null);
+  const answer = await runMedia("ffprobe", ["-v", "error", ...INPUT, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000 }).catch((error) => {
+    if (judgedFile(error)) return null;
+    throw error;
+  });
   if (!answer) return null;
   const { data } = probed.safeParse(JSON.parse(answer.stdout));
   if (!data) return null;
@@ -197,40 +225,54 @@ export async function cleanVideo(input: string, output: string, { video, audio }
   );
 }
 
-/** One frame of the finished video as a JPEG: its first second is often black. */
+/** One frame of the finished video as a JPEG (its first second is often black); null when there is none to take. */
 async function posterOf(id: string, seconds: number) {
   const path = filePath(id, ".jpg");
   await runMedia("ffmpeg", ["-nostdin", "-v", "error", "-y", "-threads", "2", ...INPUT, "-ss", String(Math.min(1, seconds / 2)), "-i", filePath(id, ".out"), "-frames:v", "1", "-vf", FIT(1440), "-q:v", "4", "-f", "image2", "-update", "1", path], { timeout: 120_000 });
-  const image = withoutMetadata(await readFile(path), "image/jpeg");
+  const image = (await sizeOf(path)) ? withoutMetadata(await readFile(path), "image/jpeg") : null;
   const size = image && imageSize(image, "image/jpeg");
-  if (!size) throw new Error("no poster");
-  return { image, size };
+  return size && { image, size };
 }
 
-/** Checks one uploaded video and keeps it without metadata, with its poster; or says why it cannot be an ad's, and deletes the file. */
-export async function checkVideo(id: string): Promise<"ready" | "refused" | "skipped"> {
-  const [row] = isId(id) ? await db.select({ createdById: adVideo.createdById }).from(adVideo).where(and(eq(adVideo.id, id), eq(adVideo.status, "checking"))) : [];
-  if (!row) return "skipped";
-  const refuse = async (error: string) => {
-    await db.update(adVideo).set({ status: "refused", error }).where(and(eq(adVideo.id, id), eq(adVideo.status, "checking")));
-    await removeVideoFiles([id]);
-    return "refused" as const;
-  };
+/** Makes the copy and the poster of an uploaded video; answers why it cannot be an ad's instead. */
+async function makeCopy(id: string) {
   const probe = await probeVideo(filePath(id, ".src"));
   const problem = videoProblem(probe);
-  if (problem) return refuse(problem);
+  if (problem) return problem;
   const { seconds, video, audio } = probe as VideoProbe;
-  let made: { seconds: number; sizeBytes: number; image: Buffer; size: { width: number; height: number } };
-  try {
-    await cleanVideo(filePath(id, ".src"), filePath(id, ".out"), { video, audio });
-    const [copy, sizeBytes] = await Promise.all([probeVideo(filePath(id, ".out")), sizeOf(filePath(id, ".out"))]);
-    // A damaged file ends where the damage is, and what was promised by its header is not there.
-    if (videoProblem(copy) || (copy as VideoProbe).seconds < seconds - 2 || !sizeBytes) return await refuse("video_unreadable");
-    // The sound of a file near the limit was made anew.
-    if (sizeBytes > MAX_VIDEO_BYTES) return await refuse("video_too_large");
-    made = { seconds: (copy as VideoProbe).seconds, sizeBytes, ...(await posterOf(id, seconds)) };
-  } catch {
-    return refuse("video_unreadable");
+  await cleanVideo(filePath(id, ".src"), filePath(id, ".out"), { video, audio });
+  const [copy, sizeBytes] = await Promise.all([probeVideo(filePath(id, ".out")), sizeOf(filePath(id, ".out"))]);
+  // A damaged file ends where the damage is, and what was promised by its header is not there.
+  if (videoProblem(copy) || (copy as VideoProbe).seconds < seconds - 2 || !sizeBytes) return "video_unreadable";
+  // The sound of a file near the limit was made anew.
+  if (sizeBytes > MAX_VIDEO_BYTES) return "video_too_large";
+  const poster = await posterOf(id, seconds);
+  return poster ? { seconds: (copy as VideoProbe).seconds, sizeBytes, ...poster } : "video_unreadable";
+}
+
+/**
+ * Checks one uploaded video and keeps it without metadata, with its poster; or says why it cannot be an ad's, and leaves
+ * the file to its member. When the server is at fault it throws, so that the job is tried again; the `last` try ends as
+ * `video_failed`, which the member can have checked again.
+ */
+export async function checkVideo(id: string, last = false): Promise<"ready" | "refused" | "skipped"> {
+  const [row] = isId(id) ? await db.select({ createdById: adVideo.createdById }).from(adVideo).where(and(eq(adVideo.id, id), eq(adVideo.status, "checking"))) : [];
+  if (!row) return "skipped";
+  const removeWork = () => Promise.all(([".out", ".jpg"] as const).map((suffix) => rm(filePath(id, suffix), { force: true })));
+  const made = await makeCopy(id).catch(async (error) => {
+    if (judgedFile(error)) return "video_unreadable";
+    if (last) {
+      console.error(`ad-videos: one failed (${toolFailure(error) ?? "unknown"})`);
+      return "video_failed";
+    }
+    await removeWork();
+    throw error;
+  });
+  if (typeof made === "string") {
+    const [refused] = await db.update(adVideo).set({ status: "refused", error: made }).where(and(eq(adVideo.id, id), eq(adVideo.status, "checking"))).returning({ id: adVideo.id });
+    // Cancelled meanwhile: nothing of it stays.
+    await (refused ? removeWork() : removeVideoFiles([id]));
+    return refused ? "refused" : "skipped";
   }
   await rename(filePath(id, ".out"), filePath(id, ".mp4"));
   const kept = await db.transaction(async (tx) => {
@@ -254,15 +296,20 @@ export const pendingVideos = async () => (await db.select({ id: adVideo.id }).fr
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
 
-/** Uploads that got no part for two hours: they hold the team's share with their whole size. */
+/** Uploads that got no part for two hours: they hold the team's share with their whole size. One that is whole, because the server failed at its very end, is finished instead. */
 async function abandonedUploads(before: Date): Promise<string[]> {
-  const open = await db.select({ id: adVideo.id }).from(adVideo).where(and(eq(adVideo.status, "uploading"), lt(adVideo.createdAt, before)));
+  const started = await db.select({ id: adVideo.id, sizeBytes: adVideo.sizeBytes }).from(adVideo).where(and(eq(adVideo.status, "uploading"), lt(adVideo.createdAt, before)));
+  const open: typeof started = [];
+  for (const row of started) {
+    if (((await sizeOf(filePath(row.id, ".src"))) ?? (await sizeOf(filePath(row.id, ".part")))) === row.sizeBytes) await finishUpload(row.id);
+    else open.push(row);
+  }
   const last = await Promise.all(open.map(async ({ id }) => (await stat(filePath(id, ".part")).catch(() => null))?.mtimeMs ?? 0));
   return open.filter((_, i) => last[i] < before.getTime()).map(({ id }) => id);
 }
 
 /**
- * Worker (hourly): deletes abandoned uploads, and videos of over 7 days that nothing uses: no unfinished publish of the
+ * Worker (hourly, which then queues what waits to be checked): deletes abandoned uploads, and videos of over 7 days that nothing uses: no unfinished publish of the
  * last 7 days waits for them, and no new ad has them picked. An ad that was created and then left alone for 7 days no
  * longer counts as one: it shows Meta's copy, and a next one from its texts starts at the picture. Then files without a
  * row, once they are an hour old. Returns how many videos went.

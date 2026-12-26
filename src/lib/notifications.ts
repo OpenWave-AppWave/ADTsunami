@@ -1,9 +1,9 @@
-import { and, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { ad, adAccount, adChange, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, oceanInbox, oceanProposal, user, zernioDelivery } from "@/db/schema";
+import { ad, adAccount, adChange, adWriting, appSetting, campaign, lead, type LeadAlertPreference, managerRecommendation, managerRun, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, notificationPause, oceanInbox, oceanProposal, reachCache, user, zernioDelivery } from "@/db/schema";
 import { type ChangeT, isUnknown, UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
 import { rowChanges } from "@/lib/ad-edit-words";
 import { db } from "@/lib/db";
@@ -22,8 +22,14 @@ const MESSAGES = { pl, en } as const;
 const BATCH = 20;
 // More lead alerts of one kind than this waiting at once become one summary per channel.
 const SUMMARY_OVER = 20;
-const MAX_ATTEMPTS = 3;
-const RETRY_MS = 5 * 60_000;
+// What waited out an outage must not flood anybody: more lead alerts of one kind than this become a summary, and of the
+// rest this many go out a minute.
+const WAITED_OVER = 3;
+const WAITED_A_ROUND = 5;
+const waited = (tries: number) => sql`(attempts > ${tries} or created_at < now() - interval '10 minutes')`;
+const DUE = sql`sent_at is null and (retry_at is null or retry_at <= now())`;
+// How a row is claimed: it comes back after this if the worker ended before it said how it went.
+const CLAIM = sql`retry_at = now() + interval '10 minutes', attempts = attempts + 1`;
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 const KNOWN_REASONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]);
 const CLOSED = new Set(["won", "lost", "disqualified", "unreachable"]);
@@ -37,7 +43,7 @@ export async function queueNotification(tx: Tx, kind: Kind, subjectId: string, d
 
 type Mail = Omit<SystemMessage, "to">;
 type Member = { id: string; email: string; locale: Locale; leadAlerts: LeadAlertPreference; alerts: boolean };
-type Row = { id: string; kind: Kind; channel: Channel; subject_id: string; detail: string | null; attempts: number };
+type Row = { id: string; kind: Kind; channel: Channel; subject_id: string; detail: string | null; attempts: number; waited: boolean; waiting_for: string[] | null };
 type Team = { includeContact: boolean; slaMinutes: number };
 
 /** What one claimed row says: who gets it and its text per language; null when its subject is no longer in that state. */
@@ -86,7 +92,9 @@ async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null)
     .where(and(sql`${lead.id}::text = ${id}`, isNull(lead.erasedAt), isNull(lead.excludedAt), or(eq(lead.organic, true), sql`${lead.adAccountId} is not null`)));
   if (!row) return null;
   if (kind === "lead_follow_up" && (row.followUpAt?.toISOString() !== detail || CLOSED.has(row.stage))) return null;
-  if (kind === "lead_sla" && (row.stage !== "new" || row.firstContactAt)) return null;
+  if ((kind === "lead_new" || kind === "lead_sla") && (row.stage !== "new" || row.firstContactAt)) return null;
+  // A reminder says that a meeting is coming: after hours of trying it may have begun.
+  if (kind === "lead_meeting" && (!row.meetingAt || row.meetingAt < new Date())) return null;
   if (kind === "lead_meeting" && (row.meetingAt?.toISOString() !== detail || row.stage !== "meeting_booked")) return null;
   return row;
 }
@@ -226,83 +234,145 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
   };
 }
 
-/** Sends one mail per member in their language; true when the channel failed as a whole (worth another attempt). */
-async function mailAll(to: Member[], mail: (locale: Locale) => Mail, send: typeof sendSystemMails, label: string): Promise<boolean> {
-  if (!to.length) return false;
-  const mails = new Map<Locale, Mail>();
-  const messages = to.map((m) => {
-    if (!mails.has(m.locale)) mails.set(m.locale, mail(m.locale));
-    return { to: m.email, ...(mails.get(m.locale) as Mail) };
-  });
+/**
+ * How a message went. `failed` is worth another try, `down` as well, but the channel itself does not work now; `waits`: it
+ * was not tried, because the team has no mail server or nobody answers for it; `nothing`: there was nothing to send.
+ */
+type Went = "sent" | "failed" | "down" | "waits" | "nothing";
+/** `missed`: the members it did not reach, though it went to others. */
+type Delivery = { went: Went; missed?: Set<string> };
+
+/** Sends one mail per member in their language; it went when at least one did. */
+async function mailAll(to: Member[], mail: (member: Member) => Mail, send: typeof sendSystemMails, label: string): Promise<Delivery> {
+  if (!to.length) return { went: "nothing" };
   // One SMTP connection for every member; a failure to one never stops the others.
-  const results = await send(messages);
-  if (results === "not_configured") return false;
-  // The server stopped being trusted after the rows were claimed: they wait like the rest.
-  if (results === "unconfirmed") return true;
+  const results = await send(to.map((m) => ({ to: m.email, ...mail(m) })));
+  if (typeof results === "string") return { went: "waits" };
   const failed = results.filter(Boolean);
   if (failed.length) console.error(`notification ${label}: ${failed.length} of ${results.length} not sent (${failed[0]})`);
-  return failed.length === results.length;
+  if (failed.length < results.length) return { went: "sent", missed: new Set(to.filter((_, i) => results[i]).map((m) => m.id)) };
+  // Any other error may be about this mail alone.
+  return { went: failed[0] === "connection_failed" ? "failed" : "down" };
 }
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : "error");
+/** 5 min × `times`, at most an hour. */
+const pause = (times: number) => sql`now() + ${Math.min(60, 5 * times)}::int * interval '1 minute'`;
 
-/** Puts claimed rows back for another try in 5 min × attempts, unless they had their 3 attempts. */
-async function rearm(ids: string[]) {
-  if (!ids.length) return;
-  await db
-    .update(notification)
-    .set({ sentAt: null, retryAt: sql`now() + ${notification.attempts} * ${RETRY_MS} * interval '1 millisecond'` })
-    .where(and(inArray(notification.id, ids), lt(notification.attempts, MAX_ATTEMPTS)));
-}
+/** The members of `to` that a row still has to reach. */
+const stillFor = (row: Row, to: Member[]) => (row.waiting_for ? to.filter((m) => row.waiting_for?.includes(m.id)) : to);
 
 /**
- * More than 20 lead alerts of one kind waiting on one channel: all of them are claimed and sent as one summary. A
- * summary that fails (or throws) puts its rows back for another try.
+ * Ends claimed rows that went to everybody (`to`: whom each was for), or puts them back. When the channel itself does not
+ * work, it pauses as a whole, longer each time; the first message that goes ends that, and everything that waits is due.
  */
-async function sendSummaries(open: SQL, members: () => Promise<Member[]>, team: () => Promise<Team>, slackTarget: () => Promise<SlackTarget | null>, send: typeof sendSystemMails, post: typeof postSlack) {
-  let claimed = 0;
-  for (const kind of LEAD_ALERT_KINDS) {
-    for (const channel of NOTIFICATION_CHANNELS) {
-      const rows = await db.execute<{ id: string }>(sql`
-        with pending as (
-          select id from ${notification}
-          where sent_at is null and kind = ${kind} and channel = ${channel} and ${open} and (retry_at is null or retry_at <= now())
-          for update skip locked
-        )
-        update ${notification} set sent_at = now(), attempts = attempts + 1
-        where id in (select id from pending) and (select count(*) from pending) > ${SUMMARY_OVER}
-        returning id`);
-      const count = rows.rows.length;
-      if (!count) continue;
-      claimed += count;
-      let failed = false;
-      try {
-        const base = { baseUrl: process.env.BETTER_AUTH_URL ?? "", slaMinutes: (await team()).slaMinutes };
-        const t = (locale: Locale) => createTranslator({ locale, messages: MESSAGES[locale], namespace: "notifications.lead" });
-        if (channel === "email") {
-          const to = (await members()).filter((m) => m.leadAlerts !== "off");
-          failed = await mailAll(to, (locale) => batchMail(kind, count, { ...base, t: t(locale) }), send, `${kind} summary`);
-        } else {
-          const slack = await slackTarget();
-          const error = slack && (await post(slack.url, batchSlack(kind, count, { ...base, t: t(slack.locale) })));
-          if (error) console.error(`notification ${kind} summary: Slack not sent (${error})`);
-          failed = error === "slack_unavailable";
-        }
-      } catch (error) {
-        console.error(`notification ${kind} summary: not sent (${errorName(error)})`);
-        failed = true;
-      }
-      if (failed) await rearm(rows.rows.map((r) => r.id));
-    }
+async function settle({ went, missed }: Delivery, channel: Channel, rows: (Row & { to?: Member[] })[]) {
+  const waitsFor = new Map(rows.map((r) => [r, (r.to ?? []).filter((m) => missed?.has(m.id)).map((m) => m.id)]));
+  const back = went === "sent" || went === "nothing" ? rows.filter((r) => waitsFor.get(r)?.length) : rows;
+  const done = rows.filter((r) => !back.includes(r));
+  if (done.length) await db.update(notification).set({ sentAt: sql`now()` }).where(inArray(notification.id, done.map((r) => r.id)));
+  if (went === "sent") await db.delete(notificationPause).where(eq(notificationPause.channel, channel));
+  if (went === "down" || went === "waits") {
+    const failures = went === "down" ? 1 : 0;
+    await db
+      .insert(notificationPause)
+      .values({ channel, failures, pausedAt: new Date(), pausedUntil: pause(1) })
+      .onConflictDoUpdate({
+        target: notificationPause.channel,
+        set: { failures: sql`${notificationPause.failures} + ${failures}`, pausedAt: new Date(), pausedUntil: failures ? sql`now() + least(5 * (${notificationPause.failures} + 1), 60) * interval '1 minute'` : pause(1) },
+      });
+    await db.update(notification).set({ retryAt: null }).where(inArray(notification.id, back.map((r) => r.id)));
+    return;
   }
-  return claimed;
+  for (const row of back) await db.update(notification).set({ retryAt: pause(row.attempts), ...(went === "sent" && { waitingFor: waitsFor.get(row) }) }).where(eq(notification.id, row.id));
+}
+
+/** Whether a channel is left alone now; not after somebody changed the setting it works with. */
+async function paused(channel: Channel): Promise<boolean> {
+  const { rows } = await db.execute(sql`
+    select 1 from ${notificationPause} p where p.channel = ${channel} and p.paused_until > now()
+      and not exists (select 1 from ${appSetting} s where s.name = ${channel === "email" ? "system_smtp" : "slack"} and s.updated_at > p.paused_at)`);
+  return rows.length > 0;
+}
+
+type Round = { members: () => Promise<Member[]>; team: () => Promise<Team>; slackTarget: () => Promise<SlackTarget | null>; send: typeof sendSystemMails; post: typeof postSlack };
+
+/** Posts to the team's webhook; without one there is nothing to send. */
+async function slackAll(round: Round, text: (locale: Locale) => string, label: string): Promise<Delivery> {
+  const target = await round.slackTarget();
+  if (!target) return { went: "nothing" };
+  const error = await round.post(target.url, text(target.locale));
+  if (error) console.error(`notification ${label}: Slack not sent (${error})`);
+  // An address Slack refuses is no better later.
+  return { went: error === "slack_unavailable" ? "down" : error ? "nothing" : "sent" };
 }
 
 /**
- * Sends the outbox: new-lead summaries first, then up to 20 pending rows (two workers never claim the same row). Email
- * rows go to their recipients in their language (team events: every active member; lead alerts: by each member's
- * preference), Slack rows to the team's webhook. A channel that fails as a whole is tried again in 5 min, at most 3
- * times; failures are logged by code only. Returns the rows claimed.
+ * Many lead alerts of one kind due on one channel are claimed together and sent as one summary: more than 20, or more
+ * than 3 when some have waited. It counts only those that are still true, for each member those they would have got.
+ */
+async function sendSummary(kind: LeadAlertKind, channel: Channel, round: Round): Promise<{ claimed: number; went: Went }> {
+  const { rows } = await db.execute<Row>(sql`
+    with pending as (select id, ${waited(0)} as waited from ${notification} where ${DUE} and kind = ${kind} and channel = ${channel} for update skip locked)
+    update ${notification} set ${CLAIM}
+    where id in (select id from pending) and (select count(*) > ${SUMMARY_OVER} or (count(*) > ${WAITED_OVER} and bool_or(waited)) from pending)
+    returning id, subject_id, detail, attempts, waiting_for`);
+  if (!rows.length) return { claimed: 0, went: "nothing" };
+  let delivery: Delivery = { went: "nothing" };
+  const claimed: (Row & { to?: Member[] })[] = rows;
+  try {
+    let count = 0;
+    const forMember = new Map<Member, number>();
+    for (const row of claimed) {
+      const facts = await leadFacts(kind, row.subject_id, row.detail);
+      if (!facts) continue;
+      count++;
+      row.to = stillFor(row, leadRecipients(kind, facts.ownerId, await round.members()));
+      for (const m of row.to) forMember.set(m, (forMember.get(m) ?? 0) + 1);
+    }
+    const base = { baseUrl: process.env.BETTER_AUTH_URL ?? "", slaMinutes: (await round.team()).slaMinutes };
+    const t = (locale: Locale) => createTranslator({ locale, messages: MESSAGES[locale], namespace: "notifications.lead" });
+    if (channel === "email") delivery = await mailAll([...forMember.keys()], (m) => batchMail(kind, forMember.get(m) ?? 0, { ...base, t: t(m.locale) }), round.send, `${kind} summary`);
+    else if (count) delivery = await slackAll(round, (locale) => batchSlack(kind, count, { ...base, t: t(locale) }), `${kind} summary`);
+  } catch (error) {
+    console.error(`notification ${kind} summary: not sent (${errorName(error)})`);
+    delivery = { went: "failed" };
+  }
+  await settle(delivery, channel, claimed);
+  return { claimed: rows.length, went: delivery.went };
+}
+
+/** One due row, those tried least first, so that one that never goes through holds up nobody; `fresh`: only one that has not waited. */
+async function claimRow(channel: Channel, fresh: boolean): Promise<Row | undefined> {
+  const { rows } = await db.execute<Row>(sql`
+    update ${notification} set ${CLAIM}
+    where id = (
+      select id from ${notification} where ${DUE} and channel = ${channel} ${fresh ? sql`and not ${waited(0)}` : sql``}
+      order by attempts, created_at limit 1 for update skip locked
+    )
+    returning id, kind, channel, subject_id, detail, attempts, waiting_for, ${waited(1)} as waited`);
+  return rows[0];
+}
+
+/** Each row on its own: one that throws is put back for another try and never takes the rest with it. */
+async function sendRow(row: Row & { to?: Member[] }, round: Round): Promise<Delivery> {
+  try {
+    const prepared = await prepare(row, await round.members(), round.team);
+    if (!prepared) return { went: "nothing" };
+    row.to = stillFor(row, prepared.to);
+    if (row.channel === "email") return await mailAll(row.to, (m) => prepared.mail(m.locale), round.send, row.kind);
+    return prepared.slack ? await slackAll(round, prepared.slack, row.kind) : { went: "nothing" };
+  } catch (error) {
+    console.error(`notification ${row.kind}: not sent (${errorName(error)})`);
+    return { went: "failed" };
+  }
+}
+
+/**
+ * Sends the outbox, channel by channel: lead summaries first, then up to 20 pending rows. Email rows go to their
+ * recipients in their language (team events: every active member; lead alerts: by each member's preference), Slack rows
+ * to the team's webhook. What fails is tried again for 24 hours, only for the members it did not reach; a channel that is
+ * down is left alone for a while (`settle`). Failures are logged by code only. Returns the rows claimed.
  */
 export async function sendPendingNotifications(send = sendSystemMails, post = postSlack): Promise<number> {
   let roster: Member[] | undefined;
@@ -323,47 +393,49 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
       console.error(`notification: Slack webhook unreadable (${errorName(error)})`);
       return null;
     }));
-  // While the mail server waits to be confirmed, so does the mail, without using up its tries; Slack goes on. After a day
-  // an alert is no news any more.
-  const waits = await smtpWaits();
-  if (waits) await db.execute(sql`update ${notification} set sent_at = now() where sent_at is null and channel = 'email' and created_at < now() - interval '24 hours'`);
-  const open = waits ? sql`channel <> 'email'` : sql`true`;
-  const summarized = await sendSummaries(open, members, team, slackTarget, send, post);
-
-  const claimed = await db.execute<Row>(sql`
-    update ${notification} set sent_at = now(), attempts = attempts + 1
-    where id in (
-      select id from ${notification} where sent_at is null and ${open} and (retry_at is null or retry_at <= now())
-      order by created_at limit ${BATCH} for update skip locked
-    )
-    returning id, kind, channel, subject_id, detail, attempts`);
-  // Each row on its own: one that throws is put back for another try and never takes the rest of the batch with it.
-  for (const row of claimed.rows) {
-    let failed = false;
-    try {
-      const prepared = await prepare(row, await members(), team);
-      if (!prepared) continue;
-      if (row.channel === "email") failed = await mailAll(prepared.to, prepared.mail, send, row.kind);
-      else if (prepared.slack) {
-        const target = await slackTarget();
-        const error = target && (await post(target.url, prepared.slack(target.locale)));
-        if (error) console.error(`notification ${row.kind}: Slack not sent (${error})`);
-        failed = error === "slack_unavailable";
-      }
-    } catch (error) {
-      console.error(`notification ${row.kind}: not sent (${errorName(error)})`);
-      failed = true;
+  const round: Round = { members, team, slackTarget, send, post };
+  // After a day an alert is no news any more, whatever held it back.
+  const { rowCount } = await db.execute(sql`update ${notification} set sent_at = now() where sent_at is null and created_at < now() - interval '24 hours'`);
+  if (rowCount) console.error(`notification: ${rowCount} given up after 24 hours`);
+  let claimed = 0;
+  for (const channel of NOTIFICATION_CHANNELS) {
+    // While the mail server waits to be confirmed, so does the mail; Slack goes on.
+    if ((channel === "email" && (await smtpWaits())) || (await paused(channel))) continue;
+    let down = false;
+    for (const kind of LEAD_ALERT_KINDS) {
+      if (down) break;
+      const summary = await sendSummary(kind, channel, round);
+      claimed += summary.claimed;
+      down = summary.went === "down" || summary.went === "waits";
     }
-    if (failed) await rearm([row.id]);
+    let old = 0;
+    for (let i = 0; i < BATCH && !down; i++) {
+      const row = await claimRow(channel, old >= WAITED_A_ROUND);
+      if (!row) break;
+      claimed++;
+      if (row.waited) old++;
+      const delivery = await sendRow(row, round);
+      await settle(delivery, channel, [row]);
+      down = delivery.went === "down" || delivery.went === "waits";
+    }
   }
-  return summarized + claimed.rows.length;
+  return claimed;
 }
 
-/** Drops delivery ids and sent notifications older than 30 days. */
+/**
+ * Drops what nothing reads any more: delivery ids, sent notifications and proposals of the plan that a newer one replaced
+ * after 30 days, plan runs after 90, a reach read a day ago, and 7 days after a run of the AI for a new ad what it had
+ * written so far. Texts of a run that stopped stay until a member goes on with them: they are nowhere else.
+ */
 export async function pruneOld(now = new Date()) {
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
   const before = new Date(now.getTime() - KEEP_MS);
+  await db.delete(managerRecommendation).where(and(inArray(managerRecommendation.status, ["superseded", "expired"]), lt(managerRecommendation.createdAt, before)));
+  await db.delete(managerRun).where(lt(managerRun.createdAt, daysAgo(90)));
+  await db.delete(reachCache).where(lt(reachCache.fetchedAt, daysAgo(1)));
+  await db.update(adWriting).set({ parts: {} }).where(and(lt(adWriting.finishedAt, daysAgo(7)), sql`${adWriting.parts} <> '{}'`, or(eq(adWriting.kind, "details"), isNotNull(adWriting.versionId))));
   await db.delete(zernioDelivery).where(lt(zernioDelivery.receivedAt, before));
   await db.delete(notification).where(lt(notification.sentAt, before));
-  await db.delete(oceanInbox).where(lt(oceanInbox.receivedAt, new Date(now.getTime() - 90 * 86_400_000)));
-  await db.delete(oceanProposal).where(lt(oceanProposal.expiresAt, new Date(now.getTime() - 90 * 86_400_000)));
+  await db.delete(oceanInbox).where(lt(oceanInbox.receivedAt, daysAgo(90)));
+  await db.delete(oceanProposal).where(lt(oceanProposal.expiresAt, daysAgo(90)));
 }

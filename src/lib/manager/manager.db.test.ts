@@ -12,7 +12,7 @@ import { saveCampaignGoal } from "@/lib/campaign-goal";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { suggestedBudget } from "@/lib/manager/builder";
 import { DEFAULT_MANAGER_RULES, explanationSchema, KIND_ORDER, type Proposed, type Snapshot } from "@/lib/manager/engine";
-import { explanationInput, dueAccounts, loadFacts, runPlan } from "@/lib/manager/plan";
+import { explanationInput, dueAccounts, latestRuns, loadFacts, runPlan } from "@/lib/manager/plan";
 import { planDay, saveAutopilot, saveGoal, setAutopilotAllowed } from "@/lib/manager/settings";
 import { applyRecommendation, dismissRecommendation, managerAccounts, planRows, testLog } from "@/lib/manager/view";
 import { addDays } from "@/lib/report-period";
@@ -270,6 +270,14 @@ describe("runPlan", () => {
     // Within the hour: template or the earlier texts, no second AI call.
     expect(await runPlan(ACCOUNT, { ai: true, memberId, ask })).toMatchObject({ ok: true, ai: "limited" });
     expect((await byKind("pause_ad"))?.explanation).toBe(`Tekst ${pause?.priority}`);
+    // A run without the AI, after a sync, keeps the day's focus.
+    const latest = async () => (await latestRuns([ACCOUNT, "1"])).get(ACCOUNT);
+    expect(await runPlan(ACCOUNT, { ai: false, memberId: null })).toMatchObject({ ok: true, ai: "skipped" });
+    expect(await latest()).toMatchObject({ withAi: false, focus: "Najpierw pauza.", model: "runware:m:x" });
+    // The next day's is another one.
+    await db.update(managerRun).set({ planDate: "2026-01-01" }).where(eq(managerRun.adAccountId, ACCOUNT));
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    expect(await latest()).toMatchObject({ focus: null, model: null });
     // A text about another target does not stay beside the new numbers.
     await saveGoal(memberId, ACCOUNT, { targetCpl: 49 });
     await runPlan(ACCOUNT, { ai: false, memberId });
@@ -487,6 +495,15 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     await plan();
     expect((await byKind("pause_ad"))?.snapshot).toMatchObject({ basis: "average", average: 42, target: null, spend: 120 });
     expect(await dueAccounts("daily")).toEqual([ACCOUNT]);
+    await db.delete(managerRun);
+    expect(await dueAccounts("sync")).toEqual([ACCOUNT]);
+    const wait = (waitUntil: Date | null) => ({ account: () => db.update(adAccount).set({ waitUntil }), connection: () => db.update(metaConnection).set({ waitUntil }) });
+    for (const of of ["account", "connection"] as const) {
+      await wait(new Date(Date.now() + 60_000))[of]();
+      expect(await dueAccounts("sync")).toEqual([]);
+      expect(await dueAccounts("daily")).toEqual([ACCOUNT]);
+      await wait(null)[of]();
+    }
   });
 
   it("judges by the cost of a lead in lead campaigns alone, and suggests a budget from it", async () => {

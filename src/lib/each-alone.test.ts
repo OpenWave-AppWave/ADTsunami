@@ -10,7 +10,8 @@ it("goes on after one that fails, logs no values, and stops when told to", async
   };
   await eachAlone("ads-sync: account", [1, 2, 3], work);
   expect(done).toEqual([2, 3]);
-  expect(log.mock.calls).toEqual([["ads-sync: account failed (TypeError)"]]);
+  expect(log.mock.calls).toEqual([[expect.stringMatching(/^ads-sync: account failed: TypeError\n {4}at .*each-alone\.test\.ts:\d+:\d+/)]]);
+  expect(String(log.mock.calls)).not.toContain("anna");
 
   const stop = new AbortController();
   await expect(eachAlone("x", [1, 2], async () => void stop.abort(new Error("stopped")), stop.signal)).rejects.toThrow("stopped");

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, inArray } from "drizzle-orm";
@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { adBrief, adImage, adPublish, adVideo } from "@/db/schema";
 import { TEAM_VIDEO_BYTES } from "@/lib/ad-generator/constants";
 import { deleteBrief, deleteUnusedPhotos, imageFile, recentPictures } from "@/lib/ad-generator/service";
-import { appendVideo, briefVideos, cancelVideo, checkVideo, deleteUnusedVideos, pendingVideos, probeVideo, readyVideo, recentVideos, startVideo, type VideoProbe, videoProblem, videoState } from "@/lib/ad-videos";
+import { appendVideo, briefVideos, cancelVideo, checkVideo, deleteUnusedVideos, pendingVideos, probeVideo, readyVideo, recentVideos, retryVideo, startVideo, type VideoProbe, videoProblem, videoState } from "@/lib/ad-videos";
 import { db } from "@/lib/db";
 import { createMember } from "@/lib/team";
 import { sampleVideo } from "@/test/media-samples";
@@ -121,7 +121,7 @@ describe("from the member's file to an ad's video", () => {
     expect(poster).toEqual({ width: 180, height: 320 });
   });
 
-  it("goes by what the file is, never by its name, and keeps nothing of a refused one", async () => {
+  it("goes by what the file is, never by its name, and leaves a refused one to its member", async () => {
     const cut = phone.subarray(0, Math.floor(phone.length * 0.6));
     const cases: [Buffer, string][] = [
       [Buffer.from("%PDF-1.7 not a video"), "video_type"],
@@ -136,8 +136,37 @@ describe("from the member's file to an ad's video", () => {
       const id = await upload(bytes);
       expect(await checkVideo(id), error).toBe("refused");
       expect(await videoState(id)).toMatchObject({ status: "refused", error });
+      expect(files(id)).toEqual([".src"]);
+      // It takes the team's room, so anybody finds it and may remove it.
+      expect((await recentVideos()).map((v) => v.id)).toEqual([id]);
+      expect(await retryVideo(id)).toEqual({ ok: false, error: "not_found" });
+      expect(await cancelVideo(id, other)).toEqual({ ok: true });
       expect(files(id)).toEqual([]);
-      expect(await cancelVideo(id, memberId)).toEqual({ ok: true });
+    }
+  });
+
+  it("does not blame a good film for the server: it is tried again, then said so, and can be checked later", async () => {
+    const tools = join(dir, "tools");
+    mkdirSync(tools, { recursive: true });
+    for (const [tool, script] of [["ffprobe", "kill -9 $$"], ["ffmpeg", "echo 'x: No space left on device' >&2; exit 228"]]) {
+      const id = await upload(phone);
+      writeFileSync(join(tools, tool), `#!/bin/sh\n${script}\n`);
+      chmodSync(join(tools, tool), 0o755);
+      vi.stubEnv("PATH", `${tools}:${process.env.PATH}`);
+      await expect(checkVideo(id)).rejects.toThrow();
+      expect(await pendingVideos()).toEqual([id]);
+      expect(await checkVideo(id, true)).toBe("refused");
+      expect(await videoState(id)).toMatchObject({ status: "refused", error: "video_failed" });
+      expect(files(id)).toEqual([".src"]);
+      vi.unstubAllEnvs();
+      rmSync(join(tools, tool));
+
+      const queue = vi.fn(async () => {});
+      expect(await retryVideo(id, queue)).toEqual({ ok: true });
+      expect(queue).toHaveBeenCalledExactlyOnceWith(id);
+      expect(await checkVideo(id)).toBe("ready");
+      expect(files(id)).toEqual([".mp4"]);
+      await db.delete(adVideo).where(eq(adVideo.id, id));
     }
   });
 
@@ -151,8 +180,10 @@ describe("from the member's file to an ad's video", () => {
     expect(await start({}, async () => 1024 ** 3 + 2000)).toMatchObject({ ok: true });
     await db.insert(adVideo).values({ status: "ready", sizeBytes: TEAM_VIDEO_BYTES - 1999, durationMs: 1000, createdById: other });
     expect(await start()).toEqual({ ok: false, error: "videos_full" });
-    // One that was refused holds nothing.
+    // One that was refused is still there, until its member removes it.
     await db.update(adVideo).set({ status: "refused", error: "video_shape", durationMs: null }).where(eq(adVideo.status, "ready"));
+    expect(await start()).toEqual({ ok: false, error: "videos_full" });
+    await db.delete(adVideo).where(eq(adVideo.createdById, other));
     expect(await start()).toMatchObject({ ok: true });
   });
 
@@ -187,6 +218,38 @@ describe("from the member's file to an ad's video", () => {
 });
 
 describe("how long it stays", () => {
+  it("survives the last part and the clean-up finishing it at the same moment", async () => {
+    const started = await startVideo(memberId, { briefId: null, size: phone.length, type: "video/quicktime" }, plenty);
+    if (!started.ok) throw new Error(started.error);
+    const later = new Date(Date.now() + 3 * 3_600_000);
+    // The clean-up finishes it after the part was written and before its request does the same.
+    const slow = await db.transaction(async (tx) => {
+      await tx.select().from(adVideo).where(eq(adVideo.id, started.id)).for("update");
+      const last = appendVideo(started.id, memberId, 0, body(phone), async () => {}, plenty);
+      await vi.waitUntil(() => files(started.id).includes(".src"), { timeout: 10_000, interval: 5 });
+      await tx.update(adVideo).set({ status: "checking" }).where(eq(adVideo.id, started.id));
+      return { last };
+    });
+    expect(await slow.last).toEqual({ ok: true, received: phone.length, done: true });
+    expect(await deleteUnusedVideos(later)).toBe(0);
+    expect(files(started.id)).toEqual([".src"]);
+    expect(await checkVideo(started.id)).toBe("ready");
+  });
+
+  it("is finished, not deleted, when the server failed after its last byte", async () => {
+    const whole = async (suffix: ".src" | ".part") => {
+      const started = await startVideo(memberId, { briefId: null, size: phone.length, type: "video/quicktime" }, plenty);
+      if (!started.ok) throw new Error(started.error);
+      writeFileSync(join(kept, `${started.id}.part`), phone);
+      if (suffix === ".src") renameSync(join(kept, `${started.id}.part`), join(kept, `${started.id}.src`));
+      return started.id;
+    };
+    const ids = [await whole(".src"), await whole(".part")];
+    expect(await deleteUnusedVideos(new Date(Date.now() + 3 * 3_600_000))).toBe(0);
+    expect((await pendingVideos()).sort()).toEqual(ids.sort());
+    for (const id of ids) expect(await checkVideo(id)).toBe("ready");
+  });
+
   it("goes with its new ad, and after 7 days when nothing uses it", async () => {
     const [kept1, drafted] = [await newBrief(), await newBrief()];
     const [mine, picked, unused] = [await ready(kept1), await ready(drafted), await ready()];

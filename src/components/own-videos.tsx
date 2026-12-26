@@ -45,9 +45,15 @@ export function useOwnVideos(initial: OwnVideo[]) {
     };
   }, [waiting]);
 
+  const add = (id: string) => setSeen((all) => ({ ...all, [id]: { id, status: "checking", error: null, durationMs: null, coverId: null } }));
   return {
     videos,
-    add: (id: string) => setSeen((all) => ({ ...all, [id]: { id, status: "checking", error: null, durationMs: null, coverId: null } })),
+    add,
+    /** What came of it is seen by asking how it stands, as after an upload. */
+    retry: async (id: string) => {
+      await fetch(`/api/uploads/videos/${id}`, { method: "POST" }).catch(() => null);
+      add(id);
+    },
     remove: async (id: string) => {
       setGone((ids) => [...ids, id]);
       await fetch(`/api/uploads/videos/${id}`, { method: "DELETE" }).catch(() => null);
@@ -123,7 +129,7 @@ export function VideoUpload({ briefId, onUploaded }: { briefId?: string; onUploa
 }
 
 /** One own video in a grid of choices: its player and the radio when it is ready, else what happens with it or why it was refused. */
-export function VideoCell({ video, name, group, checked, onChoose, onRemove }: { video: OwnVideo; name: string; group: string; checked: boolean; onChoose: () => void; onRemove: () => void }) {
+export function VideoCell({ video, name, group, checked, onChoose, onRetry, onRemove }: { video: OwnVideo; name: string; group: string; checked: boolean; onChoose: () => void; onRetry: () => void; onRemove: () => void }) {
   const t = useTranslations(NS);
   const errorText = useErrorText(NS);
   if (video.status !== "ready") {
@@ -132,6 +138,13 @@ export function VideoCell({ video, name, group, checked, onChoose, onRemove }: {
         {video.status === "refused" ? (
           <>
             <span className="text-destructive">{errorText(video.error ?? "generic")}</span>
+            <span>{t("kept")}</span>
+            {video.error === "video_failed" && (
+              <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+                {t("retry")}
+                <span className="sr-only">: {name}</span>
+              </Button>
+            )}
             <Button type="button" variant="secondary" size="sm" onClick={onRemove}>
               {t("remove")}
               <span className="sr-only">: {name}</span>

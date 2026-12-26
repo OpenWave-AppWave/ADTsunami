@@ -38,12 +38,7 @@
     "en": "English"
   },
   "authBrand": {
-    "title": "Meta Ads w jednym widoku, decyzje oparte na liczbach.",
-    "points": {
-      "accounts": "Konta reklamowe podłączone natywnie albo przez Zernio",
-      "insights": "Wydatki, wyniki i koszty porównane między kampaniami",
-      "campaigns": "Kampanie prowadzone z jednego wspólnego panelu"
-    }
+    "title": "Meta Ads w jednym widoku, decyzje oparte na liczbach."
   },
   "signIn": {
     "title": "Zaloguj się",
@@ -145,8 +140,6 @@
     "home": "Pulpit",
     "team": "Zespół",
     "account": "Konto",
-    "openMenu": "Otwórz menu",
-    "accountMenu": "Menu konta",
     "integrations": "Integracje",
     "collapse": "Zwiń panel boczny",
     "expand": "Rozwiń panel boczny",
@@ -234,6 +227,7 @@
       "cpl": "CPL {value}",
       "figures": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, wydatki {spend}"
     },
+    "workerSilent": "Praca w tle stoi{when, select, none {} other { (ostatnio działała {when})}}: nie ma nowych wyników, alertów, raportów ani tekstów od AI, a leady mogą przychodzić później. Powiadom osobę, która prowadzi serwer.",
     "sync": {
       "title": "Synchronizacja",
       "last": "Ostatnia synchronizacja {time}",
@@ -605,7 +599,6 @@
       "removeBody": "ADTsunami przestanie korzystać z tego połączenia. Zsynchronizowane wyniki zostaną, oznaczone jako odłączone. Odłącz je też w Zernio.",
       "removeConfirm": "Usuń połączenie",
       "removed": "Usunięto {label}.",
-      "webhookSetUp": "Webhooki skonfigurowane.",
       "webhookFailed": "Nie udało się skonfigurować webhooków: {reason}. Do tego czasu zmiany docierają przy godzinnej synchronizacji.",
       "leadsHint": "Leady przez Zernio przychodzą ze stron na Facebooku, na których działają reklamy kontaktowe śledzonych kont. Co 15 minut sprawdzamy, czy logowanie ma dostęp do tych stron, i dociągamy z nich leady, także sprzed połączenia (do 90 dni).",
       "leadPages": {
@@ -1392,9 +1385,6 @@
       "noEnd": "bez daty końca"
     }
   },
-  "pageHeader": {
-    "team": "Kto może się zalogować, otwarte zaproszenia i historia zmian kont."
-  },
   "errors": {
     "generic": "Coś poszło nie tak. Spróbuj ponownie.",
     "invalid_email": "Podaj poprawny adres e-mail.",
@@ -1659,7 +1649,6 @@
       "disconnected": "Odłączone",
       "needs_reconnect": "Wymaga ponownego połączenia"
     },
-    "spentMeta": "Wydano dotąd (Meta)",
     "spent30": "Ostatnie 30 dni",
     "sourceFor": "Źródło danych dla {name}",
     "noSource": "Brak połączenia",
@@ -2108,20 +2097,20 @@
       },
       "batch": {
         "subject": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
-        "intro": "Przyszło naraz {count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.",
+        "intro": "{count, plural, one {Od ostatniej wiadomości przyszedł # nowy lead.} few {Od ostatniej wiadomości przyszły # nowe leady, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} many {Od ostatniej wiadomości przyszło # nowych leadów, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} other {Od ostatniej wiadomości przyszło # nowego leada, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.}}",
         "button": "Otwórz leady"
       },
       "batchSla": {
         "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} bez kontaktu",
-        "intro": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
+        "intro": "{count, plural, one {# lead czeka dłużej niż {minutes} min bez pierwszego kontaktu.} few {# leady czekają dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} many {# leadów czeka dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} other {# leada czeka dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.}}"
       },
       "batchFollowUp": {
         "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} na zaplanowany kontakt",
-        "intro": "Minął zaplanowany termin kontaktu z {count, plural, one {# leadem} other {# leadami}}, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
+        "intro": "{count, plural, one {Minął zaplanowany termin kontaktu z # leadem.} other {Minął zaplanowany termin kontaktu z # leadami, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.}}"
       },
       "batchMeeting": {
         "subject": "{count, plural, one {# spotkanie} few {# spotkania} many {# spotkań} other {# spotkania}} wkrótce",
-        "intro": "Wkrótce zaczyna się {count, plural, one {# spotkanie} few {# spotkania} many {# spotkań} other {# spotkania}} z leadami, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie."
+        "intro": "{count, plural, one {Wkrótce zaczyna się # spotkanie z leadem.} few {Wkrótce zaczynają się # spotkania z leadami, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} many {Wkrótce zaczyna się # spotkań z leadami, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} other {Wkrótce zaczyna się # spotkania z leadami, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.}}"
       },
       "form": "Formularz: {value}",
       "campaign": "Kampania: {value}",
@@ -2426,7 +2415,8 @@
         "captions": "Transkrypcja",
         "status": {
           "uploading": "Wysyłanie przerwało się. Usuń to nagranie i wyślij plik jeszcze raz.",
-          "failed": "Nie udało się przetranskrybować: {reason}"
+          "failed": "Nie udało się przetranskrybować: {reason}",
+          "kept": "Plik został na serwerze i zajmuje {size}. Usuń nagranie, jeśli nie jest już potrzebne."
         },
         "summary": "Podsumowanie",
         "agreements": "Ustalenia",
@@ -2729,7 +2719,6 @@
       "a": "A ({kind})",
       "b": "B ({kind})",
       "hint": "Wpisz, aby wyszukać, i wybierz z listy.",
-      "noMatches": "Nic nie pasuje. Wpisz inną nazwę kampanii albo konta.",
       "placeholder": "Szukaj po nazwie albo koncie",
       "period": "Okres",
       "periodDefault": "Okres (domyślny dla obu)",
@@ -3084,8 +3073,7 @@
       "spend": "Wydatki",
       "leads": "Leady",
       "spendChart": "Wydatki {unit, select, week {tygodniowo} other {dziennie}}",
-      "leadsChart": "Leady {unit, select, week {tygodniowo} other {dziennie}}",
-      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
+      "leadsChart": "Leady {unit, select, week {tygodniowo} other {dziennie}}"
     },
     "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",
     "partial": "Nie mamy wszystkich dni z tego okresu, dlatego nie liczymy ROAS. Starsze dane pobierzesz na stronie konta reklamowego."
@@ -3105,8 +3093,6 @@
       "window": "Okres",
       "days": "Ostatnie {count, plural, one {# dzień} other {# dni}}",
       "tired": "Zmęczone kreacje",
-      "tiredShow": "Pokaż",
-      "tiredHide": "Ukryj",
       "hideTired": "Ukryj zmęczone kreacje"
     },
     "rule": "Zwycięzca: CPL najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt kwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} kwalifikowanych, z ostatnich {days} dni.",
@@ -4417,7 +4403,6 @@
         },
         "addKey": "Dodaj klucz w Integracjach",
         "model": "Model",
-        "modelHelp": "Domyślnie {model}. Propozycje: {suggestions}.",
         "noKey": "Zapisz klucz Runware albo OpenRouter w Integracjach, aby AI pisało wyjaśnienia.",
         "save": "Zapisz model",
         "saved": "Model AI zapisany.",
@@ -4467,7 +4452,6 @@
         "range": "Od {min} do {max}.",
         "save": "Zapisz autopilota",
         "turnOn": "Włącz autopilota",
-        "turnOff": "Wyłącz autopilota",
         "saved": "Autopilot zapisany.",
         "confirmTitle": "Włączyć autopilota dla {name}?",
         "confirmBody": "Autopilot będzie działał sam, codziennie rano i po synchronizacjach, w tych limitach:",
@@ -4646,7 +4630,6 @@
     "hideTable": "Ukryj tabelę",
     "funnelShare": "{value} leadów",
     "funnelStep": "{value} z poprzedniego kroku",
-    "funnelDropped": "−{count}",
     "funnelDroppedLabel": "{count, plural, one {# odpadł} few {# odpadły} other {# odpadło}} po drodze"
   },
   "select": {
@@ -4833,8 +4816,10 @@
     "figure": "{sent} z {size}",
     "sendingExpect": "Zostań na tej stronie, aż film się wyśle.",
     "checking": "Sprawdzam film…",
+    "retry": "Spróbuj ponownie",
     "player": "Film do reklamy: {name}",
     "remove": "Usuń",
+    "kept": "Plik zostaje na serwerze, dopóki go nie usuniesz, najwyżej 7 dni.",
     "errors": {
       "video_too_large": "Film jest za duży. Wybierz plik do 200 MB.",
       "video_type": "To nie jest film MP4 ani MOV.",
@@ -4844,7 +4829,8 @@
       "video_too_small": "Film jest za mały. Krótszy bok musi mieć co najmniej 120 px.",
       "video_shape": "Ten film jest zbyt wąski albo zbyt szeroki. Wybierz proporcje od 9:16 do 1,91:1.",
       "video_unreadable": "Nie udało się odczytać tego filmu. Zapisz go jeszcze raz jako MP4 i spróbuj ponownie.",
-      "videos_full": "Filmy zespołu zajęły całe miejsce. Usuń niepotrzebne szkice z filmem albo poczekaj: nieużywane filmy i filmy z utworzonych reklam znikają po 7 dniach.",
+      "video_failed": "Serwer nie zdołał teraz przygotować filmu. Spróbuj ponownie za jakiś czas.",
+      "videos_full": "Filmy zespołu zajęły całe miejsce. Usuń odrzucone filmy i niepotrzebne szkice z filmem albo poczekaj: nieużywane filmy i filmy z utworzonych reklam znikają po 7 dniach.",
       "disk_full": "Na serwerze brakuje miejsca na ten film.",
       "busy": "Ta część filmu właśnie się wysyła. Spróbuj ponownie za chwilę.",
       "offset_mismatch": "Wysyłanie filmu się pogubiło. Zacznij od nowa.",

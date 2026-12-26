@@ -28,6 +28,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - Booked meetings with reminders before the meeting and a "did it take place?" prompt afterwards.
 - Trolls and tests: "Do not count in statistics" on a lead, or on several in the list. Such a lead leaves every figure, ad
   score, alert and AI manager decision and reminds nobody, stays on the list marked, and comes back with one click.
+- Call recordings: upload a call to a lead (audio or video, up to 1 GB and 2 hours) and get a transcript with speakers and a
+  summary with what was agreed and what comes next, through [OpenRouter](https://openrouter.ai).
 - Deleting a lead erases its personal data but keeps the dates, stage and value for the statistics.
 
 **Analysis**
@@ -115,16 +117,19 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 flowchart LR
     browser["Browser"] --> web["web<br/>Next.js"]
     web --> db[("PostgreSQL")]
+    web --> files[("recordings volume")]
     worker["worker<br/>pg-boss jobs"] --> db
-    web --> apis["Meta Graph API<br/>Zernio<br/>Runware"]
+    worker --> files
+    web --> apis["Meta Graph API<br/>Zernio<br/>Runware<br/>OpenRouter"]
     worker --> apis
     zernio["Zernio webhooks"] --> web
     worker --> notify["Email (SMTP)<br/>Slack"]
 ```
 
-- One Docker image runs both services: `web` (the app and its API) and `worker` (syncs, alerts, reminders,
-  digests, image generation).
-- PostgreSQL is the only datastore. The web container applies database migrations when it starts.
+- One Docker image runs both services: `web` (the app and its API) and `worker` (syncs, alerts, reminders, digests, the AI
+  manager, the AI's texts and pictures, checking videos, transcribing calls, PDF reports).
+- PostgreSQL holds the data. Large files are not in it: call recordings, your own videos and the PDF reports are on the
+  `recordings` volume, which both services use. The web container applies database migrations when it starts.
 - Every call to Meta and Zernio goes through one module with a fixed list of allowed hosts and requests. Calls that
   change an ad account are refused unless they match a change a member has just confirmed, or one an account's
   autopilot made within its stored caps.
@@ -142,6 +147,7 @@ next-intl, Tailwind CSS 4 with shadcn/ui. Tests use Vitest and Playwright with a
   - a Meta Business app with a system user token,
   - a Zernio account.
 - For texts and pictures by the AI in new ads: a Runware account (OpenRouter can write the texts too).
+- For call recordings: an OpenRouter account.
 
 ## Run locally
 
@@ -211,6 +217,10 @@ pnpm dev:worker          # in a second terminal: syncs, alerts, reminders
 pnpm cli create-member --email you@example.org --name "Your Name"
 ```
 
+The worker also needs ffmpeg (with ffprobe, version 6 or newer) on your machine, and both need a folder for files that you can
+write to: uncomment `RECORDINGS_DIR` in `.env`. Without it uploads and PDF reports fail, because the default
+`/data/recordings` belongs to the container.
+
 The native Meta connection works on localhost. The Zernio login and Zernio webhooks need a public https address, so
 test them on a deployment.
 
@@ -255,6 +265,12 @@ Open **Ad accounts** and track the accounts you want to sync. An account you no 
 
 Save a Runware API key and a monthly budget in USD in **Integrations → Runware**. Generation stops once the month's
 budget is spent.
+
+### OpenRouter (call recordings, AI texts)
+
+Save an OpenRouter API key in **Integrations → OpenRouter**. Without it call recordings cannot be uploaded. There you also
+choose the model that transcribes and the one that summarises, and set a monthly budget in USD for the AI's texts.
+Transcribing calls does not count towards it: set a limit for that on the key in OpenRouter.
 
 ### API keys
 
@@ -361,6 +377,7 @@ Each member chooses which emails they get on the **Account** page.
 | New migration after editing `src/db/schema.ts` | `pnpm db:generate` |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
 | Run one sync round now | `docker compose exec web node cli.mjs ads-sync` |
+| Make the AI manager's plan now, without the AI's texts, and run autopilot | `docker compose exec web node cli.mjs manager-run [--account <id>]` |
 | Evaluate alert rules now | `docker compose exec web node cli.mjs evaluate-alerts` |
 | Send a member's digest now | `docker compose exec web node cli.mjs send-digest --email <email> --period daily` |
 
@@ -373,10 +390,15 @@ On a server, `compose.yaml` alone is the production stack: `web` and `worker` fr
 It needs an existing PostgreSQL 18 database and the environment variables below.
 
 1. Create a PostgreSQL database and turn on regular backups. The database holds the leads.
+   Back up the `recordings` volume too: call recordings and your own videos are only there, and a database backup brings
+   back their transcripts but no files. Give it room: a recording takes up to 1 GB, the team's videos up to 2 GB, and 1 GB
+   always stays free. Below that, uploads and PDF reports are refused.
 2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `ENCRYPTION_KEYS`.
 3. Deploy `compose.yaml`. Put a reverse proxy with https in front of `web` (port 3000 in the container).
 4. Create the first member in the web container: `node cli.mjs create-member --email <email> --name <name>`.
-5. Check `https://<your-domain>/api/health`. It returns `{"ok":true,"db":"up"}`.
+5. Check `https://<your-domain>/api/health`. It returns `{"ok":true,"db":"up","worker":"up"}`. `"worker":"down"` means that
+   the worker gave no sign of life for 5 minutes: results, alerts, reports and the AI's texts stand still, and its log says
+   why. The status stays 200, because the site itself works; let your monitoring look for `"worker":"up"`.
 
 The reference deployment runs on [Coolify](https://coolify.io):
 - the Docker Compose build pack with `/compose.yaml`,
@@ -391,11 +413,13 @@ The reference deployment runs on [Coolify](https://coolify.io):
 | `BETTER_AUTH_SECRET` | Session signing secret, at least 32 random characters (web only). |
 | `BETTER_AUTH_URL` | Public URL of the app. Invite and reset links, webhook and return addresses, and cookie security derive from it. |
 | `ENCRYPTION_KEYS` | Keys for stored secrets, as `<id>:<base64 of 32 bytes>`, comma-separated, newest first. To rotate, add a new key in front and keep the old ones. |
+| `RECORDINGS_DIR` | Folder for call recordings, own videos and PDF reports, for web and worker. Default `/data/recordings`, the volume of `compose.yaml`. Set it only when you run the app outside Docker. |
 | `POSTGRES_PASSWORD` | Local stack only: password of the bundled Postgres (hex or alphanumerics; it is embedded in `DATABASE_URL`). |
 | `COMPOSE_FILE` | Local stack only: `compose.yaml:compose.dev.yaml`. Leave it out on a server. |
 
 `compose.dev.yaml` also sets test-only variables (`ADS_TEST_HOST`, `META_GRAPH_URL`, `ZERNIO_API_URL`,
-`RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). They point the app at the fake server and are never
+`RUNWARE_API_URL`, `OPENROUTER_API_URL`, `OAUTH_TEST_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`,
+`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`). They point the app at the fake server and are never
 set in production.
 
 ## Project status

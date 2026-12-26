@@ -1,5 +1,4 @@
-import { sql } from "drizzle-orm";
-import { PgBoss } from "pg-boss";
+import { type JobWithMetadata, PgBoss } from "pg-boss";
 import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/service";
 import { runWriting, waitingRuns } from "@/lib/ad-generator/writing";
 import { runBackfills } from "@/lib/ad-backfill";
@@ -9,20 +8,19 @@ import { scoreAccount, scoreDueAccounts } from "@/lib/ad-scores";
 import { checkVideo, deleteUnusedVideos, pendingVideos } from "@/lib/ad-videos";
 import { refreshAccount, runAdsSync } from "@/lib/ads-sync";
 import { evaluateAlerts } from "@/lib/alerts";
-import { db, withoutQueryValues } from "@/lib/db";
-import { sendDueDigests } from "@/lib/digest";
-import { queueLeadReminders } from "@/lib/lead-alerts";
+import { withoutQueryValues } from "@/lib/db";
+import { beatWorker } from "@/lib/health";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { runOutbox } from "@/lib/connect/outbox";
 import { OCEAN_QUEUE, RECORDINGS_QUEUE, REFRESH_QUEUE, REPORTS_QUEUE, VIDEOS_QUEUE, WRITING_QUEUE } from "@/lib/jobs";
 import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
-import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 import { cleanUpOauth } from "@/lib/oauth-grants";
 import { pendingRecordings, processRecording, sweepRecordings } from "@/lib/recordings";
 import { expireReports, makeReport, pendingReports } from "@/lib/reports";
 import { beat, beating, withTimeout } from "@/worker/job";
+import { notificationsRound } from "@/worker/notifications";
 import { safely } from "@/worker/safely";
 
 // Fail at start, not at the first sync: credentials need the key material, links need the public URL.
@@ -32,6 +30,8 @@ if (!databaseUrl) throw new Error("DATABASE_URL is not set");
 
 const boss = new PgBoss(databaseUrl);
 boss.on("error", (error) => console.error("pg-boss error", error instanceof Error ? error.message : error));
+// Also a handler that never returns: its job fails without it, and its queue stands still. Type and queue only: others quote queries.
+boss.on("warning", ({ data }: { data?: { type?: string; queue?: string; name?: string } }) => console.error(`pg-boss warning: ${data?.type ?? "unknown"} ${data?.queue ?? data?.name ?? ""}`));
 await boss.start();
 
 // Alert rules (feature 010): after every sync round that brought new figures, and hourly. One evaluation runs at a
@@ -73,8 +73,8 @@ await boss.work<{ id: string }>(REFRESH_QUEUE, { localConcurrency: 2, batchSize:
   }
 }));
 // The AI manager (feature 019), one run at a time: every tracked account at 07:30 Europe/Warsaw (with
-// the AI's texts), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.
-await boss.schedule("manager", "30 7 * * *", { daily: true }, { tz: "Europe/Warsaw" });
+// the AI's texts; late when the worker was not up by then), and after syncs those without a run for 6 hours (no AI); autopilot follows each account's run.
+await boss.schedule("manager", "30 7 * * *", { daily: true }, { tz: "Europe/Warsaw", missed: "once" });
 await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize: 1 }, safely(async ([job]) => {
   void beat();
   const daily = job.data?.daily === true;
@@ -95,17 +95,7 @@ await boss.work("leads-sync", beating(async (signal) => {
 // due are queued, then the outbox is sent (email and Slack), then digests that came due (feature 010), then old rows dropped.
 await boss.createQueue("notifications", { expireInSeconds: 300 });
 await boss.schedule("notifications", "* * * * *", null, { tz: "UTC" });
-await boss.work("notifications", beating(async (signal) => {
-  const due = await withoutQueryValues(queueLeadReminders());
-  if (due.followUps || due.sla) console.log(`notifications: ${due.followUps} follow-up reminders, ${due.sla} SLA alerts queued`);
-  signal.throwIfAborted();
-  const sent = await withoutQueryValues(sendPendingNotifications());
-  if (sent) console.log(`notifications: ${sent} sent`);
-  signal.throwIfAborted();
-  const digests = await withoutQueryValues(sendDueDigests());
-  if (digests) console.log(`notifications: ${digests} digests sent`);
-  await pruneOld();
-}));
+await boss.work("notifications", beating(notificationsRound));
 // Every minute: pending generated images are checked at Runware and stored once ready (the open page also polls).
 await boss.createQueue("ad-images", { expireInSeconds: 300 });
 await boss.schedule("ad-images", "* * * * *", null, { tz: "UTC" });
@@ -130,9 +120,9 @@ await boss.work<{ id: string } | null>(WRITING_QUEUE, { localConcurrency: 5, bat
 // Members' own videos for ads (feature 022): checked one at a time, on a queue of their own, because a member waits for
 // it and a transcription may take a quarter of an hour. Lost jobs are sent again at start and hourly.
 await boss.createQueue(VIDEOS_QUEUE, { expireInSeconds: 5400, retryLimit: 1 });
-await boss.work<{ id: string }>(VIDEOS_QUEUE, { localConcurrency: 1, batchSize: 1 }, safely(async ([job]) => {
+await boss.work(VIDEOS_QUEUE, { localConcurrency: 1, batchSize: 1, includeMetadata: true }, safely(async ([job]: JobWithMetadata<{ id: string }>[]) => {
   void beat();
-  const outcome = await withoutQueryValues(checkVideo(job.data.id));
+  const outcome = await withoutQueryValues(checkVideo(job.data.id, job.retryCount >= job.retryLimit));
   if (outcome !== "skipped") console.log(`ad-videos: one ${outcome}`);
 }));
 const requeueVideos = async () => {
@@ -178,8 +168,10 @@ await boss.work("ad-previews", beating(async (signal) => {
   if (s.due) console.log(`ad-previews: read ${s.read} of ${s.due} creatives`);
 }));
 // Events for the other Ocean apps (feature 021): sent right after a member's click, and looked for every minute. One run
-// at a time, with at most one more waiting. Types and outcomes only: events carry personal data.
-await boss.createQueue(OCEAN_QUEUE, { policy: "stately", expireInSeconds: 600 });
+// at a time, with at most one more waiting. Types and outcomes only: events carry personal data. A run that was killed
+// holds the queue until it expires, so not for long; `createQueue` leaves a queue that is there as it was.
+await boss.createQueue(OCEAN_QUEUE, { policy: "stately", expireInSeconds: 180 });
+await boss.updateQueue(OCEAN_QUEUE, { expireInSeconds: 180 });
 await boss.schedule(OCEAN_QUEUE, "* * * * *", null, { tz: "UTC" });
 await boss.work(OCEAN_QUEUE, { pollingIntervalSeconds: 1 }, beating(async (signal) => {
   // Erasures an app could not be told about at the time, because it was disconnected.
@@ -216,12 +208,12 @@ await boss.work("oauth-cleanup", beating(() => withoutQueryValues(cleanUpOauth()
 console.log("worker ready");
 
 // Heartbeat for the container healthcheck (compose.yaml): rewritten whenever pg-boss hands out a job (beating) and
-// every 30 s while the database answers within 5 s.
+// every 30 s while the database takes the sign of life that the web reads (`workerState`) within 5 s.
 async function heartbeat() {
   try {
-    await withTimeout(db.execute(sql`select 1`), 5_000);
+    await withTimeout(beatWorker(), 5_000);
   } catch (error) {
-    console.error("worker database ping failed", error instanceof Error ? error.message : error);
+    console.error(`worker heartbeat not stored (${error instanceof Error ? error.name : "unknown"})`);
     return;
   }
   await beat();

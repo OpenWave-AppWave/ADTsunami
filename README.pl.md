@@ -31,6 +31,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Trolle i zgłoszenia testowe: „Nie licz do statystyk” na leadzie albo na kilku naraz na liście. Taki lead znika ze
   statystyk, ocen reklam, alertów i decyzji menedżera AI i o niczym nie przypomina. Zostaje na liście z oznaczeniem i
   wraca jednym kliknięciem.
+- Nagrania rozmów: do leada wgrywasz rozmowę (audio albo wideo, do 1 GB i 2 godzin) i dostajesz transkrypcję z podziałem na
+  rozmówców oraz podsumowanie z ustaleniami i następnymi krokami, przez [OpenRouter](https://openrouter.ai).
 - Usunięcie leada kasuje jego dane osobowe, a zostawia daty, etap i wartość na potrzeby statystyk.
 
 **Analiza**
@@ -120,16 +122,19 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 flowchart LR
     browser["Przeglądarka"] --> web["web<br/>Next.js"]
     web --> db[("PostgreSQL")]
+    web --> files[("wolumen recordings")]
     worker["worker<br/>zadania pg-boss"] --> db
-    web --> apis["Meta Graph API<br/>Zernio<br/>Runware"]
+    worker --> files
+    web --> apis["Meta Graph API<br/>Zernio<br/>Runware<br/>OpenRouter"]
     worker --> apis
     zernio["Webhooki Zernio"] --> web
     worker --> notify["E-mail (SMTP)<br/>Slack"]
 ```
 
 - Jeden obraz Dockera uruchamia obie usługi: `web` (aplikację i jej API) i `worker` (synchronizacje, alerty,
-  przypomnienia, podsumowania, generowanie grafik).
-- PostgreSQL to jedyna baza danych. Kontener web wykonuje migracje bazy przy starcie.
+  przypomnienia, podsumowania, menedżer AI, teksty i obrazy od AI, sprawdzanie filmów, transkrypcja rozmów, raporty PDF).
+- Dane są w PostgreSQL. Dużych plików w nim nie ma: nagrania rozmów, własne filmy i raporty PDF leżą na wolumenie
+  `recordings`, z którego korzystają obie usługi. Kontener web wykonuje migracje bazy przy starcie.
 - Każde wywołanie Meta i Zernio przechodzi przez jeden moduł ze stałą listą dozwolonych adresów i zapytań. Wywołania
   zmieniające konto reklamowe są odrzucane, chyba że odpowiadają zmianie, którą członek zespołu właśnie potwierdził,
   albo zmianie autopilota konta w jego zapisanych limitach.
@@ -147,6 +152,7 @@ Tailwind CSS 4 z shadcn/ui. Testy: Vitest i Playwright z axe.
   - aplikacja Meta typu Business z tokenem użytkownika systemowego,
   - konto Zernio.
 - Do tekstów i obrazów od AI w nowych reklamach: konto Runware (teksty może pisać też OpenRouter).
+- Do nagrań rozmów: konto OpenRouter.
 
 ## Uruchomienie lokalne
 
@@ -216,6 +222,10 @@ pnpm dev:worker          # w drugim terminalu: synchronizacje, alerty, przypomni
 pnpm cli create-member --email ty@example.org --name "Imię Nazwisko"
 ```
 
+Worker potrzebuje też na Twojej maszynie ffmpeg (z ffprobe, wersja 6 lub nowsza), a web i worker folderu na pliki, w którym
+możesz zapisywać: odkomentuj `RECORDINGS_DIR` w `.env`. Bez tego wgrywanie plików i raporty PDF nie zadziałają, bo domyślny
+`/data/recordings` należy do kontenera.
+
 Natywne połączenie z Meta działa na localhost. Logowanie przez Zernio i webhooki Zernio wymagają publicznego adresu
 https, więc testuj je na wdrożeniu.
 
@@ -263,6 +273,12 @@ potrzebujesz.
 
 W **Integracje → Runware** zapisz klucz API Runware i miesięczny budżet w USD. Gdy budżet na dany miesiąc się
 wyczerpie, generowanie się zatrzymuje.
+
+### OpenRouter (nagrania rozmów, teksty od AI)
+
+W **Integracje → OpenRouter** zapisz klucz API OpenRouter. Bez niego nie wgrasz nagrania rozmowy. Tam też wybierzesz model do
+transkrypcji i model do podsumowań oraz ustawisz miesięczny budżet w USD na teksty od AI. Transkrypcja rozmów się do niego
+nie wlicza: limit na nią ustaw przy kluczu w OpenRouter.
 
 ### Klucze API
 
@@ -369,6 +385,7 @@ Każdy członek zespołu sam wybiera na stronie **Konto**, jakie e-maile chce do
 | Nowa migracja po zmianie `src/db/schema.ts` | `pnpm db:generate` |
 | Utworzenie członka zespołu | `docker compose exec web node cli.mjs create-member --email <email> --name <imię>` |
 | Jedna runda synchronizacji teraz | `docker compose exec web node cli.mjs ads-sync` |
+| Plan menedżera AI teraz, bez tekstów od AI, i autopilot | `docker compose exec web node cli.mjs manager-run [--account <id>]` |
 | Sprawdzenie reguł alertów teraz | `docker compose exec web node cli.mjs evaluate-alerts` |
 | Wysłanie podsumowania członkowi teraz | `docker compose exec web node cli.mjs send-digest --email <email> --period daily` |
 
@@ -381,10 +398,15 @@ Na serwerze sam `compose.yaml` to stos produkcyjny: `web` i `worker` z jednego o
 istniejącej bazy PostgreSQL 18 i zmiennych środowiskowych opisanych niżej.
 
 1. Utwórz bazę PostgreSQL i włącz regularne kopie zapasowe. W bazie są leady.
+   Kopię rób też z wolumenu `recordings`: nagrania rozmów i własne filmy są tylko tam, a kopia bazy przywróci transkrypcje bez
+   plików. Zostaw mu miejsce: nagranie zajmuje do 1 GB, filmy zespołu do 2 GB, a 1 GB zawsze zostaje wolny. Poniżej tej
+   granicy aplikacja nie przyjmuje plików i nie robi raportów PDF.
 2. Ustaw `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` i `ENCRYPTION_KEYS`.
 3. Wdróż `compose.yaml`. Przed `web` (port 3000 w kontenerze) postaw reverse proxy z https.
 4. Utwórz pierwszego członka zespołu w kontenerze web: `node cli.mjs create-member --email <email> --name <imię>`.
-5. Sprawdź `https://<twoja-domena>/api/health`. Odpowiedź to `{"ok":true,"db":"up"}`.
+5. Sprawdź `https://<twoja-domena>/api/health`. Odpowiedź to `{"ok":true,"db":"up","worker":"up"}`. `"worker":"down"`
+   oznacza, że worker od 5 minut nie daje znaku życia: wyniki, alerty, raporty i teksty od AI stoją, a przyczyna jest w jego
+   logu. Status odpowiedzi zostaje 200, bo sama strona działa, więc w monitoringu szukaj tekstu `"worker":"up"`.
 
 Wzorcowe wdrożenie działa na [Coolify](https://coolify.io):
 - build pack Docker Compose z `/compose.yaml`,
@@ -399,11 +421,13 @@ Wzorcowe wdrożenie działa na [Coolify](https://coolify.io):
 | `BETTER_AUTH_SECRET` | Sekret do podpisywania sesji, co najmniej 32 losowe znaki (tylko web). |
 | `BETTER_AUTH_URL` | Publiczny adres aplikacji. Wynikają z niego linki w zaproszeniach i resetach hasła, adresy webhooków i powrotów oraz bezpieczeństwo ciasteczek. |
 | `ENCRYPTION_KEYS` | Klucze do zapisanych sekretów w formacie `<id>:<base64 z 32 bajtów>`, oddzielone przecinkami, najnowszy pierwszy. Przy rotacji dodaj nowy klucz na początku i zostaw stare. |
+| `RECORDINGS_DIR` | Folder na nagrania rozmów, własne filmy i raporty PDF, dla web i workera. Domyślnie `/data/recordings`, czyli wolumen z `compose.yaml`. Ustaw tylko, gdy uruchamiasz aplikację poza Dockerem. |
 | `POSTGRES_PASSWORD` | Tylko lokalny stos: hasło dołączonego Postgresa (hex albo litery i cyfry, bo trafia do `DATABASE_URL`). |
 | `COMPOSE_FILE` | Tylko lokalny stos: `compose.yaml:compose.dev.yaml`. Na serwerze pomiń. |
 
 `compose.dev.yaml` ustawia też zmienne tylko do testów (`ADS_TEST_HOST`, `META_GRAPH_URL`, `ZERNIO_API_URL`,
-`RUNWARE_API_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`). Kierują aplikację do udawanego serwera i nigdy nie
+`RUNWARE_API_URL`, `OPENROUTER_API_URL`, `OAUTH_TEST_URL`, `SLACK_TEST_URL`, `INSECURE_MAIL_TEST_HOSTS`,
+`OCEAN_TEST_HOSTS`, `OCEAN_TEST_BASE_URL`). Kierują aplikację do udawanego serwera i nigdy nie
 są ustawiane na produkcji.
 
 ## Stan projektu

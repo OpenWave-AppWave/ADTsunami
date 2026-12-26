@@ -56,7 +56,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
   const errorText = useErrorText("newAd");
   const format = useFormatter();
   const router = useRouter();
-  const { videos, add, remove } = useOwnVideos(stored);
+  const { videos, add, retry, remove } = useOwnVideos(stored);
   // A picture made for this very text is the likely one, else the last film. The id of a picture or of a video.
   const [chosen, setChosen] = useState(videoId ?? imageId ?? images.find((i) => i.status === "done" && i.versionId === pick.versionId && i.adIndex === pick.adIndex)?.id ?? stored.find((v) => v.status === "ready")?.id ?? null);
   const [model, setModel] = useState<string>(IMAGE_MODELS[0].id);
@@ -163,6 +163,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
                     setChosen(v.id);
                     setError(null);
                   }}
+                  onRetry={() => void retry(v.id)}
                   onRemove={() => void remove(v.id)}
                 />
               ))}

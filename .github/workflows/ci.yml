@@ -34,3 +34,38 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build && pnpm build:server
+
+  # The data layer against a real Postgres: leases, budgets, publishing, access, erasure.
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+        env:
+          POSTGRES_USER: adtsunami
+          POSTGRES_DB: adtsunami
+          POSTGRES_PASSWORD: adtsunami
+        ports:
+          - "5434:5432"
+        options: --health-cmd "pg_isready -U adtsunami -d adtsunami" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pnpm install --frozen-lockfile
+      # What `src/test/own-database.ts` and the migrations read; the keys live as long as the job.
+      - run: |
+          cat > .env <<EOF
+          DATABASE_URL=postgres://adtsunami:adtsunami@localhost:5434/adtsunami
+          BETTER_AUTH_URL=http://localhost:3001
+          BETTER_AUTH_SECRET=$(openssl rand -base64 32)
+          ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)
+          EOF
+      - run: pnpm test:db

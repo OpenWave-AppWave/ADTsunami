@@ -534,7 +534,7 @@ export async function runLeadsSync(now = new Date(), signal?: AbortSignal) {
     async () => (polled = await pollZernioLeads(now, undefined, signal)),
     async () => (fromForms = await checkZernioLeadPages(now, undefined, signal)),
     async () => (nativeRead = await pollNativeLeads(now, undefined, signal)),
-    async () => (ads = await resolveAds(now)),
+    async () => (ads = await resolveAds(now, { signal, deadline: limits(1).deadline })),
   ];
   await eachAlone("leads-sync: a source", steps, (step) => step(), signal);
   // A paid lead whose ad could not be resolved in 2 days cannot be shown to be ours (FR-002): its data is not kept.

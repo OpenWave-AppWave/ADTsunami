@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ad, adAccount, adChange, adDay, adScore, adWindow, appSetting, campaign, lead, metaConnection } from "@/db/schema";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { computeScores, saveScoreRules, scoreDueAccounts, winners } from "@/lib/ad-scores";
+import { adWindowReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
@@ -113,6 +114,22 @@ describe("scoring after a sync", () => {
     expect(calls).toEqual([["951", "2026-12-10", TODAY]]);
     // Scored as of the last sync: not due again until the next one.
     expect(await scoreDueAccounts({ provider, now: NOW })).toBe(0);
+  });
+
+  it("reads no reach while the account or its connection waits, and waits as long as it is told to", async () => {
+    const { calls, provider } = reachProvider();
+    const wait = new Date(Date.now() + 3_600_000);
+    const waits = async () => (await db.select().from(adAccount).where(eq(adAccount.id, "951")))[0].waitUntil;
+    await db.update(adAccount).set({ waitUntil: wait }).where(eq(adAccount.id, "951"));
+    expect(await adWindowReach("951", TODAY, { provider })).toBeNull();
+    await db.update(adAccount).set({ waitUntil: null }).where(eq(adAccount.id, "951"));
+    await db.update(metaConnection).set({ waitUntil: wait });
+    expect(await adWindowReach("951", TODAY, { provider })).toBeNull();
+    expect(calls).toEqual([]);
+    await db.update(metaConnection).set({ waitUntil: null });
+    const limited = async () => ({ reach: async () => ({ ok: false as const, error: { kind: "rate_limited" as const, until: wait } }) }) as never;
+    expect(await adWindowReach("951", TODAY, { provider: limited })).toBeNull();
+    expect(await waits()).toEqual(wait);
   });
 
   it("judges no ad of a campaign for another goal, neither as a loser nor as tired", async () => {

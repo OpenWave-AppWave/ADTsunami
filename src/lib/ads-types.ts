@@ -122,3 +122,6 @@ export type AdInfo = {
   creativeId: string | null;
   thumbnailUrl: string | null;
 };
+
+/** Meta or Zernio does not know the object, as opposed to not answering now. Never proof that it was deleted: they answer the same for one this login may no longer see (`lookAtSwitch`). */
+export const isNotFound = (error: ProviderError) => error.kind === "invalid" && /^(meta_100_33$|zernio_(resource|ad)_not_found)/.test(error.code);

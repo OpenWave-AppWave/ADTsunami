@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { ad, adAccount, adDay, appSetting, campaign, lead, leadEvent, metaConnection, user } from "@/db/schema";
-import { resolveAds } from "@/lib/ad-creatives";
+import { type AdSource, resolveAds } from "@/lib/ad-creatives";
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo, AdInfo, Outcome } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
@@ -50,6 +50,7 @@ const zLead = (extra: Partial<ZernioLead> = {}): ZernioLead => ({
   ...extra,
 });
 
+const source = (read: AdSource["read"], connectionId: string | null = null): AdSource => ({ connectionId, read });
 const adInfo = (id: string, adAccountId: string): AdInfo => ({
   id,
   adAccountId,
@@ -165,7 +166,7 @@ describe("import", () => {
 
     const reader = async (id: string): Promise<Outcome<AdInfo | null>> => ({ ok: true, value: adInfo(id, id === theirsAd ? FOREIGN : OURS) });
     const image = { bytes: Buffer.from([0xff, 0xd8, 0xff]), type: "image/jpeg" as const };
-    const tick = await resolveAds(new Date(), { readers: [reader], thumbnail: async () => image });
+    const tick = await resolveAds(new Date(), { sources: [source(reader)], thumbnail: async () => image });
     expect(tick).toEqual({ ads: 3, thumbnails: 2 });
     expect((await db.select().from(lead).where(eq(lead.metaLeadId, mine.leadgenId)))[0]).toMatchObject({ adAccountId: OURS, adsetId: "61" });
     expect(await db.select().from(lead).where(eq(lead.metaLeadId, theirs.leadgenId))).toHaveLength(0);
@@ -180,7 +181,7 @@ describe("import", () => {
     const [bad, nul, good] = [digits(), digits(), digits()];
     for (const adId of [bad, nul, good]) await tx((t) => importZernioLead(t, zLead({ adId })));
     const reader = async (id: string): Promise<Outcome<AdInfo | null>> => ({ ok: true, value: { ...adInfo(id, OURS), ...(id === nul && { thumbnailUrl: "https://x/\0a" }), ...(id === bad && { adsetId: "6\0" }) } });
-    await resolveAds(new Date(), { readers: [reader], thumbnail: async () => null });
+    await resolveAds(new Date(), { sources: [source(reader)], thumbnail: async () => null });
     const row = async (id: string) => (await db.select().from(ad).where(eq(ad.id, id)))[0];
     expect(await row(bad)).toMatchObject({ failures: 1, fetchedAt: null });
     expect((await row(nul)).thumbnailUrl).toBe("https://x/a");
@@ -195,7 +196,7 @@ describe("import", () => {
     await db.insert(adDay).values({ adId: withDay, day: "2026-12-10", adAccountId: OURS, campaignId: "51", spend: "1", impressions: BigInt(1), clicks: BigInt(0) });
     await tx((t) => importZernioLead(t, zLead({ adId: withLead })));
     const read: string[] = [];
-    await resolveAds(new Date(), { readers: [async (id) => (read.push(id), { ok: true, value: adInfo(id, OURS) })], thumbnail: async () => null });
+    await resolveAds(new Date(), { sources: [source(async (id) => (read.push(id), { ok: true, value: adInfo(id, OURS) }))], thumbnail: async () => null });
     expect(read).toEqual([withLead, withDay]);
     await db.delete(adDay);
   });
@@ -203,11 +204,85 @@ describe("import", () => {
   it("backs off an ad no source can read", async () => {
     const adId = digits();
     await tx((t) => importZernioLead(t, zLead({ adId })));
-    await resolveAds(new Date(), { readers: [async () => ({ ok: true, value: null })], thumbnail: async () => null });
+    await resolveAds(new Date(), { sources: [source(async () => ({ ok: true, value: null }))], thumbnail: async () => null });
     const [row] = await db.select().from(ad).where(eq(ad.id, adId));
     expect(row.failures).toBe(1);
     expect(row.retryAt && row.retryAt > new Date()).toBe(true);
     expect(await db.select().from(lead)).toHaveLength(1);
+  });
+
+  it("asks a source that gives no answer once in a tick, begins nothing after the deadline and stops with the job", async () => {
+    const ids = [digits(), digits(), digits()];
+    for (const adId of ids) await tx((t) => importZernioLead(t, zLead({ adId })));
+    const asked = { silent: 0, works: 0 };
+    const silent = source(async () => (asked.silent++, { ok: false, error: { kind: "transient", code: "timeout" } }));
+    const works = source(async (id) => (asked.works++, { ok: true, value: adInfo(id, OURS) }));
+    expect(await resolveAds(new Date(), { sources: [silent, works], thumbnail: async () => null, deadline: Date.now() - 1 })).toEqual({ ads: 0, thumbnails: 0 });
+    await expect(resolveAds(new Date(), { sources: [silent, works], thumbnail: async () => null, signal: AbortSignal.abort(new Error("stopped")) })).rejects.toThrow("stopped");
+    expect(asked).toEqual({ silent: 0, works: 0 });
+    expect(await resolveAds(new Date(), { sources: [silent, works], thumbnail: async () => null })).toMatchObject({ ads: 3 });
+    expect(asked).toEqual({ silent: 1, works: 3 });
+  });
+
+  it("blames no ad for a source it was not asked about", async () => {
+    const ids = [digits(), digits(), digits()];
+    for (const adId of ids) await tx((t) => importZernioLead(t, zLead({ adId })));
+    const silent = source(async () => ({ ok: false, error: { kind: "transient", code: "timeout" } }));
+    const knowsNone = source(async () => ({ ok: true, value: null }));
+    const failures = async () => (await db.select().from(ad).where(inArray(ad.id, ids))).map((r) => r.failures).sort();
+    await resolveAds(new Date(), { sources: [silent, knowsNone], thumbnail: async () => null });
+    // The one that got no answer in time waits; the others were never asked about there: no failure, and all are left alone for 5 minutes.
+    expect(await failures()).toEqual([0, 0, 1]);
+    const knows = [source(async (id) => ({ ok: true, value: adInfo(id, OURS) }))];
+    expect(await resolveAds(new Date(Date.now() + 60_000), { sources: knows, thumbnail: async () => null })).toMatchObject({ ads: 0 });
+    expect(await resolveAds(new Date(Date.now() + 301_000), { sources: knows, thumbnail: async () => null })).toMatchObject({ ads: 3 });
+
+    // The native connection waits for its limits, and Zernio does not know the ad.
+    const late = digits();
+    await tx((t) => importZernioLead(t, zLead({ adId: late })));
+    await db.insert(metaConnection).values({ id: randomUUID(), kind: "native", label: "Native", waitUntil: new Date(Date.now() + 3_600_000) });
+    await db.insert(appSetting).values({ name: "zernio", value: JSON.stringify({ key: encryptSecret("zernio-key", "app_setting:zernio:key"), last4: "-key", workspaceId: "w", profileId: "p" }) });
+    const fetched = vi.fn(async () => new Response(JSON.stringify({ error: "not found" }), { status: 404 }));
+    vi.stubGlobal("fetch", fetched);
+    await resolveAds(new Date(), { thumbnail: async () => null });
+    vi.unstubAllGlobals();
+    expect(fetched).toHaveBeenCalledOnce();
+    const [waits] = await db.select().from(ad).where(eq(ad.id, late));
+    expect(waits.failures).toBe(0);
+    expect(waits.retryAt?.getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
+  });
+
+  it("waits as long as a source says: the ad's account when it is known, else the connection, and asks nothing meanwhile", async () => {
+    await db.delete(ad);
+    const [connection] = await db.select().from(metaConnection);
+    const until = new Date(Date.now() + 3_600_000);
+    let asked = 0;
+    const limited = source(async () => (asked++, { ok: false, error: { kind: "rate_limited", until } }), connection.id);
+    const waits = async () => [(await db.select().from(adAccount).where(eq(adAccount.id, OURS)))[0].waitUntil, (await db.select().from(metaConnection).where(eq(metaConnection.id, connection.id)))[0].waitUntil];
+
+    const [listed, other] = [digits(), digits()];
+    await db.insert(ad).values([listed, other].map((id) => ({ id, adAccountId: OURS, campaignId: "51" })));
+    await db.insert(adDay).values([listed, other].map((adId) => ({ adId, day: "2026-12-10", adAccountId: OURS, campaignId: "51", spend: "1", impressions: BigInt(1), clicks: BigInt(0) })));
+    await resolveAds(new Date(), { sources: [limited], thumbnail: async () => null });
+    expect(asked).toBe(1);
+    expect(await waits()).toEqual([until, null]);
+    await resolveAds(new Date(), { sources: [limited], thumbnail: async () => null });
+    expect(asked).toBe(1);
+
+    await tx((t) => importZernioLead(t, zLead({ adId: digits() })));
+    await resolveAds(new Date(), { sources: [limited], thumbnail: async () => null });
+    expect(asked).toBe(2);
+    expect(await waits()).toEqual([until, until]);
+    // The connection is asked nothing now: an ad that waits for it alone is not counted as failed.
+    const fetched = vi.fn();
+    vi.stubGlobal("fetch", fetched);
+    const late = digits();
+    await tx((t) => importZernioLead(t, zLead({ adId: late })));
+    await resolveAds(new Date(), { thumbnail: async () => null });
+    vi.unstubAllGlobals();
+    expect(fetched).not.toHaveBeenCalled();
+    expect((await db.select().from(ad).where(eq(ad.id, late)))[0].failures).toBe(0);
+    await db.delete(adDay);
   });
 
   it("imports lead.received from the webhook; a truncated one makes the next tick poll", async () => {

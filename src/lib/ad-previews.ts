@@ -2,8 +2,8 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-o
 import { ad, adAccount, adMedia, campaign, lead, metaConnection } from "@/db/schema";
 import { type CreativeRead, type PreviewFormat, storedCreative } from "@/lib/ad-preview";
 import { fetchThumbnail, isThumbnailType, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { Outcome } from "@/lib/ads-types";
-import { backoffMs, syncWindow } from "@/lib/ads-sync";
+import { isNotFound, type Outcome } from "@/lib/ads-types";
+import { backoffMs, later, syncWindow } from "@/lib/ads-sync";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
@@ -20,6 +20,10 @@ import * as zernio from "@/lib/zernio";
 
 const CREATIVES_PER_TICK = 20;
 const STALE_MS = 24 * 60 * 60_000;
+// An archived or deleted ad that failed this often, the last time because Meta does not know it, is given up. Any other
+// failure stops counting one short of it: an ad must not be lost to a login that is broken for a weekend. Nor to one that
+// may no longer see the ad account, for which Meta answers the same: such an account is not asked about its ads.
+const GONE_TRIES = 8;
 
 /** How one ad account's ads are read: its connection, native or through Zernio (that login's account id). */
 type Source = { kind: "native"; credentials: graph.NativeCredentials } | { kind: "zernio"; key: string; accountId: string };
@@ -66,7 +70,9 @@ const fetchImage = (url: string) => fetchThumbnail(url, MAX_MEDIA_IMAGE);
 
 /**
  * One tick: up to 20 ads of tracked accounts whose creative is missing or older than 24 h; failures back off 5 min … 6 h.
- * Ads that run or have results come before the rest; archived and deleted ones without results are never read.
+ * Ads that run or have results come before the rest. An archived or deleted one is read only until two days after its last
+ * results, the time `leadKnowledge` asks its creative for: it changes no more. Nothing is asked of an ad account that waits
+ * for Meta's or Zernio's limits, or whose connection does.
  */
 export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {}, signal?: AbortSignal) {
   const hasDay = sql`exists (select 1 from ad_day d where d.ad_id = "ad"."id")`;
@@ -74,20 +80,27 @@ export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {},
     .select({ id: ad.id, adAccountId: adAccount.id, failures: ad.creativeFailures })
     .from(ad)
     .innerJoin(adAccount, eq(adAccount.id, ad.adAccountId))
+    .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
     .where(
       and(
         eq(adAccount.tracked, true),
+        eq(adAccount.access, "ok"),
+        or(isNull(adAccount.waitUntil), lt(adAccount.waitUntil, now)),
+        or(isNull(metaConnection.waitUntil), lt(metaConnection.waitUntil, now)),
         or(isNull(ad.creativeFetchedAt), lt(ad.creativeFetchedAt, new Date(now.getTime() - STALE_MS))),
         or(isNull(ad.creativeRetryAt), lt(ad.creativeRetryAt, now)),
-        sql`(coalesce(${ad.ownStatus}, '') not in ('archived', 'deleted') or ${hasDay})`,
+        sql`(coalesce(${ad.ownStatus}, '') not in ('archived', 'deleted') or (${ad.creativeFailures} < ${GONE_TRIES} and exists (
+          select 1 from ad_day d where d.ad_id = "ad"."id" and (${ad.creativeFetchedAt} is null or d.day + 2 > ${ad.creativeFetchedAt}))))`,
       ),
     )
     .orderBy(sql`(coalesce(${ad.effectiveStatus}, '') = 'ACTIVE' or ${hasDay}) desc`, sql`${ad.creativeFetchedAt} asc nulls first`, asc(ad.id))
     .limit(CREATIVES_PER_TICK);
   const sources = new Map<string, Source | null>();
+  const limited = new Set<string>();
   let read = 0;
   for (const row of due) {
     signal?.throwIfAborted();
+    if (limited.has(row.adAccountId)) continue;
     let result: Outcome<CreativeRead | null>;
     if (deps.read) result = await deps.read(row.id, row.adAccountId);
     else {
@@ -98,10 +111,15 @@ export async function refreshCreatives(now = new Date(), deps: PreviewDeps = {},
     if (result.ok && result.value) {
       await store(row.id, result.value, now, deps.image ?? fetchImage);
       read++;
+    } else if (!result.ok && result.error.kind === "rate_limited") {
+      // As everywhere: the whole account waits, and this ad is due again with it.
+      limited.add(row.adAccountId);
+      if (!result.error.local) await db.update(adAccount).set({ waitUntil: later(adAccount.waitUntil, result.error.until) }).where(eq(adAccount.id, row.adAccountId));
     } else {
+      const failures = result.ok || isNotFound(result.error) ? row.failures + 1 : Math.min(row.failures + 1, GONE_TRIES - 1);
       await db
         .update(ad)
-        .set({ creativeFailures: row.failures + 1, creativeRetryAt: new Date(now.getTime() + backoffMs(row.failures + 1)), updatedAt: now })
+        .set({ creativeFailures: failures, creativeRetryAt: new Date(now.getTime() + backoffMs(failures)), updatedAt: now })
         .where(eq(ad.id, row.id));
     }
   }

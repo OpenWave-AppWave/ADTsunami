@@ -38,12 +38,7 @@
     "en": "English"
   },
   "authBrand": {
-    "title": "Meta Ads in one view, decisions backed by numbers.",
-    "points": {
-      "accounts": "Ad accounts connected natively or through Zernio",
-      "insights": "Spend, results and costs compared across campaigns",
-      "campaigns": "Campaigns run from one shared panel"
-    }
+    "title": "Meta Ads in one view, decisions backed by numbers."
   },
   "signIn": {
     "title": "Sign in",
@@ -145,8 +140,6 @@
     "home": "Home",
     "team": "Team",
     "account": "Account",
-    "openMenu": "Open menu",
-    "accountMenu": "Account menu",
     "integrations": "Integrations",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
@@ -234,6 +227,7 @@
       "cpl": "CPL {value}",
       "figures": "{leads, plural, one {# lead} other {# leads}}, spend {spend}"
     },
+    "workerSilent": "Background work has stopped{when, select, none {} other { (last seen {when})}}: there are no new results, alerts, reports or AI texts, and leads may come in late. Tell the person who runs the server.",
     "sync": {
       "title": "Sync",
       "last": "Last sync {time}",
@@ -605,7 +599,6 @@
       "removeBody": "ADTsunami stops using this connection. Synced results stay, marked disconnected. Also disconnect it in Zernio.",
       "removeConfirm": "Remove connection",
       "removed": "{label} removed.",
-      "webhookSetUp": "Webhooks set up.",
       "webhookFailed": "Webhooks not set up: {reason}. Until then, changes arrive with the hourly sync.",
       "leadsHint": "Leads through Zernio come from the Facebook Pages the tracked accounts' lead ads run on. Every 15 minutes we check that the login can reach those Pages and fetch their leads, including ones from before the connection (up to 90 days).",
       "leadPages": {
@@ -1392,9 +1385,6 @@
       "noEnd": "no end date"
     }
   },
-  "pageHeader": {
-    "team": "Who can sign in, open invites and a log of account changes."
-  },
   "errors": {
     "generic": "Something went wrong. Try again.",
     "invalid_email": "Enter a valid email address.",
@@ -1659,7 +1649,6 @@
       "disconnected": "Disconnected",
       "needs_reconnect": "Needs reconnect"
     },
-    "spentMeta": "Spent to date (Meta)",
     "spent30": "Last 30 days",
     "sourceFor": "Data source for {name}",
     "noSource": "No connection",
@@ -2108,20 +2097,20 @@
       },
       "batch": {
         "subject": "{count, plural, one {# new lead} other {# new leads}}",
-        "intro": "{count, plural, one {# new lead} other {# new leads}} came in at once, so here is one summary instead of separate messages.",
+        "intro": "{count, plural, one {# new lead has come in since the last message.} other {# new leads have come in since the last message, so here is one summary instead of separate messages.}}",
         "button": "Open leads"
       },
       "batchSla": {
         "subject": "{count, plural, one {# lead is} other {# leads are}} waiting without contact",
-        "intro": "{count, plural, one {# lead has} other {# leads have}} waited more than {minutes} min without a first contact, so here is one summary instead of separate messages."
+        "intro": "{count, plural, one {# lead has waited more than {minutes} min without a first contact.} other {# leads have waited more than {minutes} min without a first contact, so here is one summary instead of separate messages.}}"
       },
       "batchFollowUp": {
         "subject": "{count, plural, one {# lead is} other {# leads are}} due for a planned contact",
-        "intro": "The planned contact time has passed for {count, plural, one {# lead} other {# leads}}, so here is one summary instead of separate messages."
+        "intro": "{count, plural, one {The planned contact time has passed for # lead.} other {The planned contact time has passed for # leads, so here is one summary instead of separate messages.}}"
       },
       "batchMeeting": {
         "subject": "{count, plural, one {# meeting} other {# meetings}} soon",
-        "intro": "{count, plural, one {# meeting} other {# meetings}} with leads start soon, so here is one summary instead of separate messages."
+        "intro": "{count, plural, one {# meeting with a lead starts soon.} other {# meetings with leads start soon, so here is one summary instead of separate messages.}}"
       },
       "form": "Form: {value}",
       "campaign": "Campaign: {value}",
@@ -2426,7 +2415,8 @@
         "captions": "Transcript",
         "status": {
           "uploading": "The upload stopped partway. Delete this recording and upload the file again.",
-          "failed": "Could not transcribe: {reason}"
+          "failed": "Could not transcribe: {reason}",
+          "kept": "The file is still on the server and takes up {size}. Delete the recording if you no longer need it."
         },
         "summary": "Summary",
         "agreements": "Agreements",
@@ -2729,7 +2719,6 @@
       "a": "A ({kind})",
       "b": "B ({kind})",
       "hint": "Type to search, then pick from the list.",
-      "noMatches": "Nothing matches. Try another campaign or account name.",
       "placeholder": "Search by name or account",
       "period": "Period",
       "periodDefault": "Period (default for both)",
@@ -3084,8 +3073,7 @@
       "spend": "Spend",
       "leads": "Leads",
       "spendChart": "{unit, select, week {Weekly} other {Daily}} spend",
-      "leadsChart": "{unit, select, week {Weekly} other {Daily}} leads",
-      "leadsCount": "{count, plural, one {# lead} other {# leads}}"
+      "leadsChart": "{unit, select, week {Weekly} other {Daily}} leads"
     },
     "noCompare": "The previous period has no data, so there is nothing to compare these numbers with.",
     "partial": "Some days of this period are missing, so ROAS is not worked out. Fetch older data on the ad account's page."
@@ -3105,8 +3093,6 @@
       "window": "Period",
       "days": "Last {count, plural, one {# day} other {# days}}",
       "tired": "Tired creatives",
-      "tiredShow": "Show",
-      "tiredHide": "Hide",
       "hideTired": "Hide tired creatives"
     },
     "rule": "Winner: CPL at most {ratio} × the account average with at least {leads} leads, or cost per qualified lead at most {ratio} × the average with {qualified} qualified, over the last {days} days.",
@@ -4417,7 +4403,6 @@
         },
         "addKey": "Add a key in Integrations",
         "model": "Model",
-        "modelHelp": "Default {model}. Suggestions: {suggestions}.",
         "noKey": "Save a Runware or OpenRouter key in Integrations so the AI can write explanations.",
         "save": "Save model",
         "saved": "AI model saved.",
@@ -4467,7 +4452,6 @@
         "range": "From {min} to {max}.",
         "save": "Save autopilot",
         "turnOn": "Turn autopilot on",
-        "turnOff": "Turn autopilot off",
         "saved": "Autopilot saved.",
         "confirmTitle": "Turn autopilot on for {name}?",
         "confirmBody": "Autopilot will act on its own every morning and after syncs, within these caps:",
@@ -4646,7 +4630,6 @@
     "hideTable": "Hide table",
     "funnelShare": "{value} of leads",
     "funnelStep": "{value} of the previous step",
-    "funnelDropped": "−{count}",
     "funnelDroppedLabel": "{count, plural, one {# dropped} other {# dropped}} on the way"
   },
   "select": {
@@ -4833,8 +4816,10 @@
     "figure": "{sent} of {size}",
     "sendingExpect": "Stay on this page until the video is sent.",
     "checking": "Checking the video…",
+    "retry": "Try again",
     "player": "Video for the ad: {name}",
     "remove": "Remove",
+    "kept": "The file stays on the server until you remove it, at most 7 days.",
     "errors": {
       "video_too_large": "The video is too large. Choose a file up to 200 MB.",
       "video_type": "This is not an MP4 or MOV video.",
@@ -4844,7 +4829,8 @@
       "video_too_small": "The video is too small. Its shorter side must be at least 120 px.",
       "video_shape": "This video is too narrow or too wide. Choose a shape from 9:16 to 1.91:1.",
       "video_unreadable": "The video could not be read. Save it again as MP4 and try once more.",
-      "videos_full": "The team's videos have used up their space. Delete drafts with a video you do not need, or wait: unused videos and those of created ads go after 7 days.",
+      "video_failed": "The server could not prepare the video just now. Try again in a while.",
+      "videos_full": "The team's videos have used up their space. Remove refused videos and delete drafts with a video you do not need, or wait: unused videos and those of created ads go after 7 days.",
       "disk_full": "The server has no space for this video.",
       "busy": "This part of the video is being sent right now. Try again in a moment.",
       "offset_mismatch": "The upload lost its place. Start again.",

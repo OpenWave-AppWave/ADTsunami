@@ -8,7 +8,7 @@ deactivation, audit log, system SMTP.
 ## Stack
 
 TypeScript 6 on Node 26 in the image (Node 24 or newer on the host), pnpm 12. Next.js 16.5 App Router (standalone output). PostgreSQL 18 via Drizzle ORM 0.45.
-better-auth 1.7.30 (core only), next-intl 4 (pl/en, no URL prefixes), Tailwind 4 + shadcn/ui (Radix), next-themes.
+better-auth 1.7.31 (core only), next-intl 4 (pl/en, no URL prefixes), Tailwind 4 + shadcn/ui (Radix), next-themes.
 Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 
 ## Commands
@@ -104,7 +104,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).
   Every handler runs through `safely()` (`beating` does it): pg-boss keeps the errors of failed jobs in its own tables,
-  so only the kind of error, its code and the places in our code get there. `erasure.db.test.ts` scans every schema.
+  so only the kind of error, its code and the places in our code get there, and into the log with the queue's name.
+  `erasure.db.test.ts` scans every schema. Every 30 seconds the worker writes `worker_beat`; after 5 minutes without it
+  `/api/health` says `worker: "down"` and Home says what stands still (`src/lib/health.ts`). `createQueue` never changes a queue
+  that is there: a new option for one needs `updateQueue` too.
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
 - `messages/{pl,en}.json`: every UI string; both files keep the same keys.
@@ -210,7 +213,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   nothing used within 7 days.
 - Own videos (`ad_video`): MP4 or MOV up to 200 MB and 4 min, 2 GB for the team, in parts through `/api/uploads/videos`;
   files in `ad-videos/` on the recordings volume, never in Postgres and never at a public address of ours. The worker
-  (queue `ad-videos`) decides by content and keeps only a copy without metadata; its poster is an `ad_image` with
+  (queue `ad-videos`) decides by content and keeps only a copy without metadata; of a refused one the original stays, counts
+  towards the 2 GB and goes when a member of the team removes it or after 7 days, and one the server could not work on
+  (`video_failed`) can be checked again (`retryVideo`). The poster is an `ad_image` with
   `video_id`, which stands wherever a picture would (`flow.imageId`, a plan's `imageId`, an edit's `picture`) as the
   cover. `videoInLibrary` sends a video as one `ad_change` row (`create`, `video`, object `<ad account>:<ad_video id>`)
   with several writes: Meta's chunked `advideos`, or Zernio's own upload (its storage, `isStorageUrl`). The row stays
@@ -262,6 +267,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   verdict and gets no pause or budget proposal; so does an ad that leads there, with its ad set and campaign. Every average
   or rule that judges by the cost of a lead asks `forLeads` (`src/lib/counted.ts`) of its spend and leads.
   Shown spend, caps and the statistics take every campaign.
+- The outbox (`notifications.ts`): one row per message and channel, claimed by moving `retry_at` ahead, `sent_at` only once it
+  went, so a killed worker loses none. What fails is tried for 24 hours, only for the members it did not reach (`waiting_for`); a channel
+  that is down pauses as a whole (`notification_pause`) until the first message goes. `prepare` and `leadFacts` drop what is no
+  longer true at every try. What waited goes out as a summary or a few a minute.
 - "We do not know" is not "none". `leadKnowledge` (`src/lib/lead-access.ts`) alone says, per ad that spent, whether its leads
   are known: every form it opens read whole within the hour (`readAt` in the lead cursors) or up to its end, its creative
   read lately, and Meta counting no more leads of it than we hold. An unknown ad holds itself, its ad set, campaign and budget:
@@ -339,6 +348,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   "waiting for contact" lists leave such leads out too. A new one goes into `counted.db.test.ts`.
 - Loops over accounts, connections or sources in the worker run through `eachAlone` (`src/lib/each-alone.ts`): one whose
   data cannot be stored is logged by code and waits, and the rest go on.
+- Whatever the worker reads from Meta or Zernio respects `wait_until` of the ad account and of its connection and, told to
+  wait, sets it (`later`; not for `local`, this process's own counter). Lead polls keep a wait of their own in their cursor.
 - Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
   no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
 - Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not
@@ -350,7 +361,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   web and worker), named by the `lead_recording` id, never in Postgres. Uploads go in parts through
   `/api/uploads/recordings` (outside the proxy matcher, session and origin checked in the handler); the worker's
   `recordings` queue (one at a time) runs ffprobe/ffmpeg, then OpenRouter only through `src/lib/openrouter.ts`
-  (path allow-list, `zdr`). File names, transcripts and summaries are personal data: never logged, deleted on erasure.
+  (path allow-list, `zdr`). `judgedFile` (`media-files.ts`) alone says whether a failed ffprobe or ffmpeg refused the file
+  or was stopped by the server; whatever fails, the original stays until a member deletes it. File names, transcripts and summaries are personal data: never logged, deleted on erasure.
 - AI campaign manager (feature 019, `src/lib/manager/`): `engine.ts` computes every recommendation in code (pure,
   thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
   OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and
@@ -399,6 +411,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 
 ## Testing
 
+- CI runs lint, types, unit tests and the build (`check`), and `pnpm test:db` on a Postgres of its own (`data`).
 - After every change: `pnpm lint && pnpm typecheck && pnpm test`, plus `pnpm test:db` when `src/lib/team.ts`,
   `src/lib/system-mail.ts` or the schema changes, plus smoke.
 - E2E seeds members through the CLI (`createMember` in `e2e/fixtures.ts`). Each browser context gets its own

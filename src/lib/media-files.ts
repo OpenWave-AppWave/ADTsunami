@@ -66,9 +66,28 @@ export async function receivePart(part: string, size: number, offset: number, bo
   }
 }
 
-/** Runs ffprobe or ffmpeg on an uploaded file with at most 2 GB of memory (a normal recording takes some 200 MB). */
+/** Runs ffprobe or ffmpeg on an uploaded file with at most 2 GB of memory (a normal recording takes some 200 MB). What it throws names the `tool`. */
 export const runMedia = (tool: "ffprobe" | "ffmpeg", args: string[], options: { timeout: number }) =>
-  promisify(execFile)("sh", ["-c", 'ulimit -v 2097152 2>/dev/null; exec "$0" "$@"', tool, ...args], { ...options, maxBuffer: 4 * 1024 ** 2, killSignal: "SIGKILL" });
+  promisify(execFile)("sh", ["-c", 'ulimit -v 2097152 2>/dev/null; exec "$0" "$@"', tool, ...args], { ...options, maxBuffer: 4 * 1024 ** 2, killSignal: "SIGKILL" }).catch((error) => Promise.reject(Object.assign(error, { tool })));
+
+/** For the log: which tool failed and how it ended, never what it said; null when the error is no failed `runMedia`. */
+export function toolFailure(error: unknown): string | null {
+  const { tool, code, signal } = (error ?? {}) as { tool?: unknown; code?: unknown; signal?: unknown };
+  if (tool !== "ffprobe" && tool !== "ffmpeg") return null;
+  return `${tool}, ${signal ? `ended by ${signal}` : `exit ${code}`}`;
+}
+
+// What the tools print when the server let them down, in the words of glibc and musl; ffprobe ends with 1 whatever happened.
+const SERVER_FAULT = /out of memory|cannot allocate memory|malloc of size|get_buffer\(\) failed|memory allocation failed|no space left|quota exceeded|(input\/output|i\/o) error|no such file|permission denied|too many open files|no file descriptors|temporarily unavailable|read-only file system|received signal/i;
+
+/**
+ * Whether a failed `runMedia` says something about the file: the tool ended by itself and refused it. False when it was
+ * killed, ran out of time, memory or disk, or never started (126 and 127 are the shell's): the same file may pass later.
+ */
+export function judgedFile(error: unknown): boolean {
+  const { code, signal, stderr } = (error ?? {}) as { code?: unknown; signal?: unknown; stderr?: unknown };
+  return typeof code === "number" && code !== 126 && code !== 127 && !signal && !SERVER_FAULT.test(String(stderr));
+}
 
 /**
  * ffmpeg's options before an uploaded file: only the demuxers of the containers it may be, so it never reaches ffmpeg's
