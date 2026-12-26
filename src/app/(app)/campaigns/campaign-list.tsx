@@ -12,7 +12,7 @@ import { Select } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 // Types only: the server modules stay out of the browser bundle.
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
-import { type FigureKey, parseStats, STATS_COOKIE, TREE_VIEWS, type TreeView, VIEW_COOKIE } from "@/lib/tree-stats";
+import { type FigureKey, onPhone, parseStats, STATS_COOKIE, TREE_VIEWS, type TreeView, VIEW_COOKIE } from "@/lib/tree-stats";
 import { setCookie, useCookie } from "@/lib/use-cookie";
 import { BulkStatus } from "./bulk-status";
 import { CampaignCard } from "./campaign-card";
@@ -124,7 +124,7 @@ export function CampaignList({ rows, total, listed, sort, dir, view, stats, maxB
 
       {view === "cards" ? (
         <ul aria-label={t(`levels.${level}`)} className="grid grid-cols-1 gap-5 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @7xl/main:grid-cols-4">
-          {rows.map((row) => item(row, (props) => <CampaignCard {...props} stats={figures} />))}
+          {rows.map((row) => item(row, (props) => <CampaignCard {...props} stats={figures} phone={onPhone(figures, picked)} />))}
         </ul>
       ) : (
         <CampaignTable rows={rows} item={item} total={total} listed={listed} picked={picked} sort={sort} dir={dir} sortHref={sortHref} selection={selection} {...context} />

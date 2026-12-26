@@ -148,7 +148,7 @@ async function figure(line: ReturnType<typeof row>, column: string) {
 const totalsLine = () => table().getByRole("row").filter({ hasText: t.listed });
 
 test("reach, frequency and ROAS stand in the table; people are never added up, and a read that fails says so", async () => {
-  // Wider than the basic set, which has none of them.
+  // Wider than the basic set.
   await pickBefore(["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "roasLeads", "roasMeta", "results", "impressions", "reach", "frequency", "cpm", "linkClicks", "linkCtr", "costPerLinkClick", "uniqueOutboundCtr"]);
   await page.goto("/campaigns");
   const winter = row("Zimowa wyprzedaż");

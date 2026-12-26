@@ -57,14 +57,18 @@ export const needsPeriod = (keys: readonly string[]) => keys.some((key) => PERIO
 export const EXPLAINED = ["maxCpl", "verdict", "qualified", "cac", "results", "cpm", "ctr", "linkCtr", "landingPageViews", "hookRate", "holdRate", "reach", "frequency", "outboundClicks", "uniqueOutboundClicks", "uniqueOutboundCtr", "costPerUniqueOutboundClick", "purchases", "purchaseValue", "roasMeta", "revenue", "roasLeads"] as const satisfies Stat[];
 export const isExplained = (key: Stat): key is (typeof EXPLAINED)[number] => (EXPLAINED as readonly Stat[]).includes(key);
 
-/** The basic set answers "how is it doing" in a few lines, so that a phone shows more than one campaign at a time. */
 export const STAT_SETS = {
-  basic: ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified"],
+  basic: ["spend", "leads", "cpl", "maxCpl", "verdict", "qualified", "roasLeads", "roasMeta", "reach", "frequency"],
   clicks: ["spend", "leads", "cpl", "results", "impressions", "reach", "frequency", "cpm", "clicks", "ctr", "cpc", "linkClicks", "linkCtr", "costPerLinkClick", "landingPageViews", "costPerLandingPageView", "uniqueOutboundCtr"],
   video: ["spend", "leads", "cpl", "verdict", "impressions", "cpm", "linkClicks", "linkCtr", "hookRate", "holdRate"],
   sales: ["spend", "leads", "cpl", "qualified", "costPerQualified", "won", "cac", "revenue", "roasLeads", "purchases", "purchaseValue", "roasMeta"],
 } as const satisfies Record<string, Stat[]>;
 export type StatSet = keyof typeof STAT_SETS;
+
+const isBasic = (picked: readonly Stat[]) => picked.length === STAT_SETS.basic.length && STAT_SETS.basic.every((key) => picked.includes(key));
+const NOT_ON_A_PHONE: readonly Stat[] = ["roasLeads", "roasMeta", "reach", "frequency"];
+/** What of the picked statistics a phone shows: the basic set in a few lines, so that more than one campaign fits; any other pick whole. */
+export const onPhone = <K extends Stat>(shown: readonly K[], picked: readonly Stat[]): K[] => shown.filter((key) => !isBasic(picked) || !NOT_ON_A_PHONE.includes(key));
 
 export const STATS_COOKIE = "campaign_stats";
 export const VIEW_COOKIE = "campaign_view";

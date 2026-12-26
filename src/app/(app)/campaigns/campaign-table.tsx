@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 // Types only: the server modules stay out of the browser bundle.
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
-import { type FigureKey, isExplained, type Stat } from "@/lib/tree-stats";
+import { type FigureKey, isExplained, onPhone, type Stat } from "@/lib/tree-stats";
 import { LaneBadge } from "../analysis/analysis-parts";
 import { Budget, DeliveryBadge, isOff, type ItemProps, type ListContext, type ListRow, MainChange, MaxCpl, parentsOf, RowMenu, RowVersusTarget, StatList, StatusSwitch, useFigure, useResultType } from "./row-parts";
 import { stickyActionCell, stickyActionHead, stickyNameCell } from "./sticky-actions";
@@ -188,7 +188,7 @@ function Row({ picked, ...props }: ItemProps & { picked: Stat[] }) {
             <div className="grid w-full justify-items-start gap-1 text-xs @2xl:hidden">
               {level !== "ad" && <Budget {...props} />}
               {picked.includes("verdict") && <LaneBadge verdict={row.verdict} off={isOff(row)} />}
-              <StatList of={row} stats={picked.filter((key): key is FigureKey => key !== "verdict")} level={level} currency={currency} target={target} />
+              <StatList of={row} stats={onPhone(picked.filter((key): key is FigureKey => key !== "verdict"), picked)} level={level} currency={currency} target={target} />
             </div>
           </div>
         </div>

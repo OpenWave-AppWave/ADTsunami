@@ -434,6 +434,7 @@ async function History({ entries }: { entries: LeadHistoryEntry[] }) {
     if (e.type === "note") return "note" as const;
     return "system" as const;
   };
+  if (entries.length === 0) return <p className="max-w-prose text-sm text-text-secondary">{t("detail.history.none")}</p>;
   // Newest first, read from the top: what happened and when, and what a person wrote framed as their words.
   return (
     <TimelineList

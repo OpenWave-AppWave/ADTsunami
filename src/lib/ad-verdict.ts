@@ -41,8 +41,9 @@ export type Verdict = { lane: Lane; reasons: (ScoreReason | { kind: "noSpend"; l
 export function verdict(f: { spend: number; leads: number; qualified: number; otherGoal?: boolean; leadsUnread?: boolean; changedOn?: string; daysMissing?: boolean }, basis: Basis, accountCpq: number | null, rules: ScoreRules): Verdict {
   if (f.daysMissing && !f.otherGoal) return { lane: "unknown", reasons: [{ kind: "daysMissing" }] };
   if (!f.otherGoal && !f.leadsUnread && !(f.spend > 0)) return { lane: "unknown", reasons: [{ kind: "noSpend", leads: f.leads }] };
-  if (f.changedOn && !f.otherGoal && !f.leadsUnread) return { lane: "unknown", reasons: [{ kind: "changed", on: f.changedOn }] };
   const score = classifyAd({ ...f, frequency: null, ctrRecent: null, ctrBefore: null, cplRecent: null, cplBefore: null }, { cpl: basis.cpl, cpq: accountCpq }, rules);
+  // One that does well even without the leads it may lack would be judged, if its sums were of one ad.
+  if (f.changedOn && !f.otherGoal && (!f.leadsUnread || score.badge !== "learning")) return { lane: "unknown", reasons: [{ kind: "changed", on: f.changedOn }] };
   return { lane: LANE[score.badge], reasons: score.reasons };
 }
 

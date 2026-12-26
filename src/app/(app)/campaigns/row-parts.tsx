@@ -180,14 +180,14 @@ export function MainChange({ of, figure, quiet = false }: { of: Pick<TreeRow, "c
 }
 
 /** Statistics as label and number lines. */
-export function StatList({ of, stats, level, currency, target, className }: { of: ListRow; stats: FigureKey[]; level: TreeLevel; currency: string; target?: number | null; className?: string }) {
+export function StatList({ of, stats, phone = stats, level, currency, target, className }: { of: ListRow; stats: FigureKey[]; /** Those of them a phone shows. */ phone?: FigureKey[]; level: TreeLevel; currency: string; target?: number | null; className?: string }) {
   const t = useTranslations("campaigns.columns");
   const figure = useFigure(currency);
   const resultType = useResultType();
   return (
     <dl className={cn("grid w-full gap-x-6 gap-y-1 text-xs", className)}>
       {stats.map((key) => (
-        <div key={key} className="flex min-w-0 items-baseline justify-between gap-3">
+        <div key={key} className={cn("min-w-0 items-baseline justify-between gap-3", phone.includes(key) ? "flex" : "hidden @xl/main:flex")}>
           <dt className="min-w-0 text-text-secondary">
             {t(key)}
             {key === "results" && of.results !== null && <span className="text-muted-foreground"> ({resultType(of.resultType)})</span>}

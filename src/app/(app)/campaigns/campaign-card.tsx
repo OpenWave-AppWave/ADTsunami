@@ -14,7 +14,7 @@ import { Budget, DeliveryBadge, isOff, type ItemProps, type ListRow, MainChange,
 const MAIN = ["spend", "leads", "cpl"] as const;
 
 /** One campaign, ad set or ad as a card: what it looks like, its switch, the main figures, then the picked statistics. */
-export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey[] }) {
+export function CampaignCard({ stats, phone, ...props }: ItemProps & { stats: FigureKey[]; /** Those of them a phone shows. */ phone: FigureKey[] }) {
   const { row, level, currency, target, scope, changeable, selected, onSelect } = props;
   const t = useTranslations("campaigns");
   const all = useTranslations("adAccount.analysis");
@@ -87,7 +87,7 @@ export function CampaignCard({ stats, ...props }: ItemProps & { stats: FigureKey
             </dd>
           </div>
         </dl>
-        {rest.length > 0 && <StatList of={row} stats={rest} level={level} currency={currency} className="@sm:grid-cols-2" />}
+        {rest.length > 0 && <StatList of={row} stats={rest} phone={phone} level={level} currency={currency} className="@sm:grid-cols-2" />}
       </div>
     </li>
   );

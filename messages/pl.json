@@ -2352,6 +2352,7 @@
       },
       "history": {
         "title": "Historia",
+        "none": "Nic się tu jeszcze nie działo. Zmiany etapu, kontakty i notatki pojawią się w tym miejscu.",
         "system": "ADTsunami",
         "formerMember": "Były członek zespołu",
         "origin": {

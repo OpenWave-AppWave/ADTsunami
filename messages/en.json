@@ -2352,6 +2352,7 @@
       },
       "history": {
         "title": "History",
+        "none": "Nothing has happened here yet. Stage changes, contacts and notes will appear in this place.",
         "system": "ADTsunami",
         "formerMember": "A former member",
         "origin": {
