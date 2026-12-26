@@ -149,7 +149,7 @@ export const placeInput = z.strictObject({ ...placeShape, /** Shown in the previ
 export type Place = z.infer<typeof placeInput>;
 
 /** The ticked notes of a summary by their place: at most 10 of the AI, and every passage of another's ad (fewer than 490 even in the longest text and form). */
-export const acknowledgedNotes = z.array(z.number().int().min(0).max(499)).max(500);
+export const acknowledgedNotes = z.array(z.number().int().min(0).max(999)).max(1000);
 
 /** Everything one publish is made of, put together on the server from what is kept with the ad; the plan is built from it. */
 export const publishInput = z

@@ -139,6 +139,94 @@ test("a form is built with the AI, which leaves the member's own text, and creat
   for (const text of ["Jak duży jest ogród?", "Ponad 300 m²", `Marketing: ${start}marketingu.`]) await expect(page.getByRole("main")).toContainText(text);
 });
 
+test("Back and Forward ask before they drop a form nobody saved, and lead where they were going", async () => {
+  const name = page.locator("#form-name");
+  const question = page.getByRole("alertdialog", { name: en.leave.title });
+  const answer = (words: string) => question.getByRole("button", { name: words, exact: true }).click();
+  const go = (steps: number) => page.evaluate((n) => history.go(n), steps);
+  const newForm = async () => {
+    await page.getByRole("link", { name: t.new, exact: true }).first().click();
+    await expect(name).toBeVisible();
+  };
+  await page.goto("/campaigns/forms");
+  await newForm();
+  // Nothing typed: nothing to ask.
+  await go(-1);
+  await expect(page).toHaveURL(/\/campaigns\/forms$/);
+  await newForm();
+
+  await name.fill("Unsaved");
+  await go(-1);
+  await expect(question).toBeVisible();
+  await answer(en.leave.stay);
+  // Again at once, while the question still fades out.
+  await go(-1);
+  await settled();
+  await expect(question).toBeVisible();
+  await answer(en.leave.stay);
+  await expect(question).toBeHidden();
+  await expect(page).toHaveURL(/\/campaigns\/forms\/new$/);
+  await expect(name).toHaveValue("Unsaved");
+
+  // Leaving takes the step itself: Forward finds the form's page again.
+  await go(-1);
+  await answer(en.leave.leave);
+  await expect(page).toHaveURL(/\/campaigns\/forms$/);
+  await go(1);
+  await expect(page).toHaveURL(/\/campaigns\/forms\/new$/);
+
+  // From between two pages: Forward asks as well, and Back pressed over the question is where "leave" goes.
+  await page.getByRole("link", { name: en.nav.alerts, exact: true }).click();
+  await expect(page).toHaveURL(/\/alerts$/);
+  await go(-1);
+  await expect(page).toHaveURL(/\/campaigns\/forms\/new$/);
+  await name.fill("Unsaved again");
+  await go(1);
+  await expect(question).toBeVisible();
+  await go(-1);
+  await expect(question).toBeVisible();
+  await answer(en.leave.leave);
+  await expect(page).toHaveURL(/\/campaigns\/forms$/);
+  await go(2);
+  await expect(page).toHaveURL(/\/alerts$/);
+
+  // "Skip to content" moves the focus and leaves no step behind: one Back leaves the page.
+  await page.getByRole("link", { name: en.shell.skipToContent, exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main")).toBeFocused();
+  await expect(page).toHaveURL(/\/alerts$/);
+  await go(-1);
+  await expect(page).toHaveURL(/\/campaigns\/forms\/new$/);
+  await expect(name).toBeVisible();
+});
+
+test("the question closes once what it asked about is saved", async () => {
+  const lead = `/leads/${value(`select id from lead where meta_lead_id = 'e2e-form-${run}';`)}`;
+  await page.goto(lead);
+  await page.getByRole("link", { name: en.nav.alerts, exact: true }).click();
+  await expect(page).toHaveURL(/\/alerts$/);
+  await page.goBack();
+  const note = page.getByLabel(en.leads.detail.note.label, { exact: true });
+  await note.fill("Zadzwonić w piątek");
+  let answered = () => {};
+  const slow = new Promise<void>((done) => (answered = done));
+  await page.route(`**${lead}`, async (route) => {
+    if (route.request().method() === "POST") await slow;
+    await route.continue();
+  });
+  const sent = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith(lead));
+  await page.locator("form").filter({ has: note }).getByRole("button", { name: en.leads.detail.note.save, exact: true }).click();
+  await sent;
+  await page.evaluate(() => history.go(1));
+  await expect(dialog()).toBeVisible();
+  answered();
+  await expect(toasts(page).getByText(en.leads.detail.note.saved)).toBeVisible();
+  await expect(dialog()).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`${lead}$`));
+  await expect(note).toHaveValue("");
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("a corrected copy names what it loses; Meta's refusal leaves everything typed", async () => {
   test.setTimeout(60_000);
   const before = (await writes()).length;

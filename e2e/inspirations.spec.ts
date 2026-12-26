@@ -227,6 +227,36 @@ test("a teammate's saved ad and note stay, a changed note is never written over,
   await other.context().close();
 });
 
+test("a note half typed waits in its dialog while the member is in another tab", async ({ playwright }) => {
+  // The full browser: the headless shell of the other tests keeps every page focused, and so does Playwright until it is
+  // told not to. The page then loses its focus as with a person; only `visibilityState` stays "visible" in any headless one.
+  const browser = await playwright.chromium.launch({ channel: "chromium" });
+  try {
+    const mine = await newUserPage(browser);
+    await signIn(mine, member);
+    await mine.goto("/inspirations/saved");
+    await mine.getByRole("article").getByRole("button", { name: t.card.changeNote }).click();
+    const note = mine.getByRole("alertdialog", { name: t.note.title }).getByLabel(t.note.label);
+    await note.fill("Half a thought");
+    await (await mine.context().newCDPSession(mine)).send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    const focused = () => mine.evaluate(() => document.hasFocus());
+    await expect.poll(focused).toBe(true);
+
+    const elsewhere = await mine.context().newPage();
+    await elsewhere.goto("/alerts");
+    await elsewhere.bringToFront();
+    await expect.poll(focused).toBe(false);
+    await expect(note).toHaveValue("Half a thought");
+    await mine.bringToFront();
+    await expect.poll(focused).toBe(true);
+    await expect(note).toBeFocused();
+    await mine.keyboard.type(", and the rest");
+    await expect(note).toHaveValue("Half a thought, and the rest");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("without a connection a member hears that nothing was saved", async () => {
   await page.goto("/inspirations?q=robot");
   const card = cards("Trawnik Pro").filter({ hasText: "Film:" });
