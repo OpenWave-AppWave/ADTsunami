@@ -114,6 +114,8 @@ test("the empty states lead from connecting Meta to tracking an account and its 
       ('${run}3', 'native', '7102', '8101', '9001', '1001', ${utc} - interval '10 minutes', now(), null, 'Celina Pulpitowa', 'celina.${run}@example.com', 'new', null, null, null),
       ('${run}4', 'native', '7103', '8102', '9001', '1001', ${utc} - interval '20 minutes', now(), 'Formularz zimowy', 'Darek Pulpitowy', 'darek.${run}@example.com', 'contacted', ${utc}, '${memberId}', ${utc} - interval '1 hour');`,
   );
+  // The worker reads what an ad shows a little later; ads that lead to a website have no part in the cost of a lead.
+  knowLeads();
 });
 
 test("the last 7 days: the key numbers match the statistics for the same window", async () => {
