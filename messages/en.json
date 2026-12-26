@@ -1408,7 +1408,11 @@
       "title": "Sounds like someone else's ad",
       "passage": "“{passage}”",
       "fix": "These words stand the same way in the ad the idea comes from. Put them in your own way.",
-      "toText": "Correct the text"
+      "toText": "Correct the text",
+      "picture": "On the picture: “{passage}”",
+      "form": "In the form: “{passage}”",
+      "toPicture": "Correct the words on the picture",
+      "toForm": "Correct the form"
     }
   },
   "errors": {
@@ -1648,6 +1652,7 @@
     "report_invalid": "These figures cannot be made into a report. Create a new draft.",
     "library_page_link": "This link does not lead to any company's page. Open it in Meta's Ad Library and copy the address from the browser's address bar.",
     "library_too_many": "You already follow 50 companies, which is the most there can be. Stop following one of them first.",
+    "library_already_saved": "Someone on your team already saved this ad with another note, which stays. Add yours to it on the Saved tab.",
     "library_words": "Type a word or paste a link to a company's page in Meta's Ad Library. Other links do not work here.",
     "library_no_text": "This ad has no text, so there is nothing for the AI to break down. Choose another one."
   },

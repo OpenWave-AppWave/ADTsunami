@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { copiedFlags, copiedPassage } from "./copied-words";
+import { describe, expect, it } from "vitest";
+import { copiedFlags, copiedPassage, copiedPlaces } from "./copied-words";
 
 const THEIRS = "Nie masz czasu? Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień. Zadzwoń!";
 
@@ -26,4 +26,53 @@ it("marks every place of a package that repeats the ad", () => {
   const flags = copiedFlags({ ads: [{ ...ad, primaryText: "Nasz tekst" }, ad], form }, [THEIRS], []);
   expect(flags.map((f) => [f.ad, f.field, f.message])).toEqual([[1, "primaryText", "copied_words"], [null, "form", "copied_words"]]);
   expect(flags[0].text).toMatch(/^Nie masz czasu.*dzień. Zadzwoń$/);
+});
+
+it("sees through styled letters and invisible characters, on either side, and cuts the passage where it stands", () => {
+  const plain = "Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień";
+  const styled = "𝗪𝗲 𝗶𝗻𝘀𝘁𝗮𝗹𝗹 𝗮𝘂𝘁𝗼𝗺𝗮𝘁𝗶𝗰 𝘄𝗮𝘁𝗲𝗿𝗶𝗻𝗴 𝗮𝗻𝗱 𝗺𝗼𝘄𝗶𝗻𝗴 𝗿𝗼𝗯𝗼𝘁𝘀";
+  expect(copiedPassage("🌱 Now: we install automatic watering and mowing robots!", [styled], [])).toBe("we install automatic watering and mowing robots");
+  expect(copiedPassage(`🌱 Now: ${styled}!`, ["We install automatic watering and mowing robots"], [])).toBe(styled);
+  const hidden = plain.replace("automatyczne", "auto\u00adma\u200btyczne").replace("robota", "ro\u2060bota").replace("dzień", "dzien\u0301");
+  expect(copiedPassage(`Tak: ${plain}.`, [hidden], [])).toBe(plain);
+  expect(copiedPassage(`Tak: ${hidden}.`, [plain], [])).toBe(hidden);
+  expect(copiedPassage("Oﬁcjalny ﬁlm o ogrodzie pełnym zielonych roślin latem", ["Oficjalny film o ogrodzie pełnym zielonych roślin latem"], [])).toBe("Oﬁcjalny ﬁlm o ogrodzie pełnym zielonych roślin latem");
+});
+
+it("marks each text of the form, with a passage the database takes", () => {
+  const long = Array.from({ length: 60 }, () => "ogród🌱").join(" ");
+  const form = { type: "more_volume" as const, reason: "", intro: { headline: "", text: THEIRS }, prefill: ["email" as const], questions: [{ text: "Jaki?", kind: "multiple_choice" as const, options: ["Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień"], qualifying: true, condition: "" }], privacyNote: "", thankYou: { headline: "", text: long, cta: "" } };
+  const flags = copiedFlags({ ads: [], form }, [THEIRS, long], []);
+  expect(flags.map((f) => f.field)).toEqual(["form", "form", "form"]);
+  for (const { text } of flags) expect(text).toBe(text?.toWellFormed());
+});
+
+describe("copiedPlaces", () => {
+  const flag = (ad: number | null, field: string, text: string) => ({ ad, field, message: "copied_words" as const, text });
+  const question = (text: string) => ({ text, kind: "short_answer" as const, options: [], qualifying: false, condition: "" });
+  const form = { type: "more_volume" as const, reason: "", intro: { headline: "", text: "cudzy wstęp" }, prefill: ["email" as const], questions: [question("Nasze?"), question("cudze pytanie")], privacyNote: "", thankYou: { headline: "", text: "", cta: "" } };
+  const versions = [
+    { id: "v1", pkg: { form }, flags: [flag(0, "onImageText", "stary napis")] },
+    { id: "v2", pkg: { form }, flags: [flag(0, "headline", "cudzy nagłówek"), flag(1, "primaryText", "inny tekst"), flag(0, "onImageText", "cudzy napis"), flag(null, "form", "cudzy wstęp"), flag(null, "form", "cudze pytanie")] },
+  ];
+  const images = [{ id: "own", versionId: "v2", adIndex: 0, format: "upload" }, { id: "drawn", versionId: "v1", adIndex: 0, format: "square" }];
+  const placed = (chosen: object) => ({ form: chosen }) as never;
+  const at = (flow: object) => copiedPlaces({ flow: { goal: "leads", pick: { versionId: "v2", adIndex: 0 }, imageId: null, place: null, ...flow }, versions, images }).map(({ where, passage }) => `${where}: ${passage}`);
+
+  it("names every place people would read it, and only of the picked text", () => {
+    expect(at({})).toEqual(["passage: cudzy nagłówek", "picture: cudzy napis", "form: cudzy wstęp", "form: cudze pytanie"]);
+    expect(at({ pick: null })).toEqual([]);
+  });
+
+  it("goes by the picture that was chosen, not by the words meant for one", () => {
+    expect(at({ imageId: "own" })).toEqual(["passage: cudzy nagłówek", "form: cudzy wstęp", "form: cudze pytanie"]);
+    expect(at({ imageId: "drawn" })).toContain("picture: stary napis");
+  });
+
+  it("goes by the form that is used", () => {
+    const forms = (flow: object) => at(flow).filter((place) => place.startsWith("form"));
+    expect(forms({ place: placed({ kind: "new", questions: [0] }) })).toEqual(["form: cudzy wstęp"]);
+    expect(forms({ place: placed({ kind: "existing", id: "1" }) })).toEqual([]);
+    expect(forms({ goal: "traffic" })).toEqual([]);
+  });
 });

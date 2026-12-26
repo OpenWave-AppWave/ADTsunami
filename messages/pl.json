@@ -1408,7 +1408,11 @@
       "title": "Brzmi jak cudza reklama",
       "passage": "„{passage}”",
       "fix": "Te słowa stoją tak samo w reklamie, z której jest pomysł. Napisz je po swojemu.",
-      "toText": "Popraw tekst"
+      "toText": "Popraw tekst",
+      "picture": "Na obrazie: „{passage}”",
+      "form": "W formularzu: „{passage}”",
+      "toPicture": "Popraw napis na obrazie",
+      "toForm": "Popraw formularz"
     }
   },
   "errors": {
@@ -1648,6 +1652,7 @@
     "report_invalid": "Z tych liczb nie da się zrobić raportu. Utwórz nowy szkic.",
     "library_page_link": "Ten link nie prowadzi do strony żadnej firmy. Otwórz ją w bibliotece reklam Meta i skopiuj adres z paska przeglądarki.",
     "library_too_many": "Obserwujecie już 50 firm, więcej się nie da. Najpierw przestań obserwować którąś z listy.",
+    "library_already_saved": "Ktoś z zespołu już zapisał tę reklamę z inną notatką, która zostaje. Swoją dopisz do niej w zakładce Zapisane.",
     "library_words": "Wpisz słowo albo wklej link do strony firmy w bibliotece reklam Meta. Inne linki tu nie zadziałają.",
     "library_no_text": "Ta reklama nie ma tekstu, więc AI nie ma czego rozłożyć. Wybierz inną."
   },

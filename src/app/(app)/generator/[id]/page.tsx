@@ -11,11 +11,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { accountChoices, adPictures, placeStart, startAccount, startingAds, summaryOf } from "@/lib/ad-generator/flow";
 import { ownAt } from "@/lib/ad-generator/schema";
 import { type BriefDetail, getBrief } from "@/lib/ad-generator/service";
-import { joinOf, openStep, outcomeOf, reachedStep, STEPS } from "@/lib/ad-generator/steps";
+import { joinOf, openStep, outcomeOf, reachedStep, type Step, STEPS } from "@/lib/ad-generator/steps";
 import { targetFor } from "@/lib/ad-generator/target";
 import { writingOf } from "@/lib/ad-generator/writing";
 import { briefVideos } from "@/lib/ad-videos";
 import { briefPublishes } from "@/lib/ad-publish";
+import { copiedPlaces } from "@/lib/copied-words";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -62,7 +63,7 @@ export default async function AdPage({ params, searchParams }: Props) {
     <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />} target={
         <>
           {join && <Target ad={ad} join={join} href={`/generator/${ad.id}?step=${STEPS.indexOf(reached) >= STEPS.indexOf("place") ? "place" : "offer"}`} />}
-          {step !== "offer" && step !== "text" && <Copied ad={ad} />}
+          {step !== "offer" && step !== "text" && <Copied ad={ad} step={step} />}
         </>
       }>
       {live ? (
@@ -90,19 +91,25 @@ async function Target({ ad, join, href }: { ad: BriefDetail; join: NonNullable<R
   );
 }
 
-/** After the texts: the picked one still sounds like the ad it took its idea from. */
-async function Copied({ ad }: { ad: BriefDetail }) {
-  const { pick } = ad.flow;
-  const flags = ad.versions.find((v) => v.id === pick?.versionId)?.flags ?? [];
-  const passage = flags.find((flag) => flag.message === "copied_words" && flag.ad === pick?.adIndex && ["primaryText", "headline", "description"].includes(flag.field))?.text;
-  if (!passage) return null;
+const COPIED_AT = { passage: { step: "text", label: "toText" }, picture: { step: "image", label: "toPicture" }, form: { step: "place", label: "toForm" } } as const;
+
+/** After the texts: what still stands word for word in the ad the idea comes from, wherever people would read it. */
+async function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
   const t = await getTranslations("newAd");
+  const notes = copiedPlaces(ad);
+  if (!notes.length) return null;
   return (
-    <div className="grid max-w-prose justify-items-start gap-2">
-      <CopiedNote passage={passage} />
-      <Link href={`/generator/${ad.id}?step=text`} className="text-sm underline underline-offset-4">
-        {t("copied.toText")}
-      </Link>
+    <div className="grid max-w-prose gap-5">
+      {notes.map(({ where, passage }) => (
+        <div key={`${where} ${passage}`} className="grid justify-items-start gap-2">
+          <CopiedNote where={where} passage={passage} />
+          {COPIED_AT[where].step !== step && (
+            <Link href={`/generator/${ad.id}?step=${COPIED_AT[where].step}`} className="text-sm underline underline-offset-4">
+              {t(`copied.${COPIED_AT[where].label}`)}
+            </Link>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

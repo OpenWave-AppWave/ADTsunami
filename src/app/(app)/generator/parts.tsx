@@ -200,12 +200,12 @@ export function NoteText({ note }: { note: Note }) {
 }
 
 /** Words that stand the same way in the ad whose idea this one takes up. */
-export function CopiedNote({ passage }: { passage: string }) {
+export function CopiedNote({ passage, where = "passage" }: { passage: string; where?: "passage" | "picture" | "form" }) {
   const t = useTranslations("newAd.copied");
   return (
     <div className="grid gap-1 text-sm">
       <Badge variant="warning">{t("title")}</Badge>
-      <p className="[overflow-wrap:anywhere]">{t("passage", { passage })}</p>
+      <p className="[overflow-wrap:anywhere]">{t(where, { passage })}</p>
       <p className="text-xs text-text-secondary">{t("fix")}</p>
     </div>
   );

@@ -1,5 +1,7 @@
 import type { Flag } from "@/lib/ad-generator/enforce";
+import { UPLOAD } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
+import type { Flow, Picked } from "@/lib/ad-generator/steps";
 import { fold } from "@/lib/fold";
 
 // Feature 031, pure: whether a text of ours says what another advertiser's ad says, word for word.
@@ -8,8 +10,22 @@ import { fold } from "@/lib/fold";
 export const COPIED_WORDS = 7;
 
 type Word = { word: string; start: number; end: number };
-const wordsIn = (text: string): Word[] =>
-  [...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].filter(([word]) => !/\p{N}/u.test(word)).map((m) => ({ word: fold(m[0]), start: m.index, end: m.index + m[0].length }));
+/** The words of a text with where they stand in it: styled letters (𝗯𝗼𝗹𝗱, ﬁ) as plain ones, without characters nobody sees. */
+function wordsIn(text: string): Word[] {
+  let plain = "";
+  /** For each unit of `plain`, where the character it comes from begins and ends. */
+  const from: [number, number][] = [];
+  let at = 0;
+  for (const char of text) {
+    const shown = /\p{Cf}/u.test(char) ? "" : char.normalize("NFKC");
+    for (let i = 0; i < shown.length; i++) from.push([at, at + char.length]);
+    plain += shown;
+    at += char.length;
+  }
+  return [...plain.matchAll(/[\p{L}\p{M}\p{N}]+/gu)]
+    .filter(([word]) => !/\p{N}/u.test(word))
+    .map((m) => ({ word: fold(m[0]), start: from[m.index][0], end: from[m.index + m[0].length - 1][1] }));
+}
 const runAt = (words: Word[], at: number) => words.slice(at, at + COPIED_WORDS).map((w) => w.word).join(" ");
 const runsOf = (texts: string[]) =>
   new Set(texts.flatMap((text) => {
@@ -40,10 +56,39 @@ export function copiedFlags({ ads, form }: Pick<CopyPackage, "ads" | "form">, ot
   const foreign = foreignRuns(others, own);
   const mark = (ad: number | null, field: string, text: string): Flag[] => {
     const passage = passageIn(text, foreign);
-    return passage ? [{ ad, field, message: "copied_words", text: passage.slice(0, 300) }] : [];
+    return passage ? [{ ad, field, message: "copied_words", text: passage.slice(0, 300).replace(/[\uD800-\uDBFF]$/, "") }] : [];
   };
   return [
     ...ads.flatMap((ad, i) => [...(["primaryText", "headline", "description", "hook"] as const).flatMap((field) => mark(i, field, ad[field])), ...mark(i, "onImageText", ad.image.onImageText)]),
-    ...(form ? [form.intro.headline, form.intro.text, ...form.questions.map((q) => q.text), form.thankYou.headline, form.thankYou.text].flatMap((text) => mark(null, "form", text)).slice(0, 1) : []),
+    ...(form ? [form.intro.headline, form.intro.text, ...form.questions.flatMap((q) => [q.text, ...q.options]), form.thankYou.headline, form.thankYou.text].flatMap((text) => mark(null, "form", text)) : []),
   ];
+}
+
+type Kept = {
+  flow: Pick<Flow, "goal" | "pick" | "imageId" | "place">;
+  versions: { id: string; flags: Flag[]; pkg: Pick<CopyPackage, "form"> }[];
+  images: (Picked & { id: string; format: string })[];
+};
+export type CopiedPlace = { where: "passage" | "picture" | "form"; passage: string };
+
+/**
+ * What of an ad as it stands would show people words of the ad its idea comes from: in the picked text, on its picture
+ * (a photo of ours carries no words of the AI) and in the new form, as far as its questions were taken.
+ */
+export function copiedPlaces({ flow: { goal, pick, imageId, place }, versions, images }: Kept): CopiedPlace[] {
+  const picked = versions.find((v) => v.id === pick?.versionId);
+  if (!pick || !picked) return [];
+  const image = images.find((i) => i.id === imageId);
+  // A generated picture shows the words of the version it was made for.
+  const drawn = image ? (image.format === UPLOAD ? null : image) : pick;
+  const marks = (from: Flag[] | undefined, keep: (flag: Flag) => boolean) => (from ?? []).flatMap((flag) => (flag.message === "copied_words" && flag.text && keep(flag) ? [flag.text] : []));
+  const form = goal === "leads" && place?.form?.kind !== "existing" ? picked.pkg.form : null;
+  const chosen = place?.form?.kind === "new" ? place.form.questions : null;
+  const asked = form ? [form.intro.headline, form.intro.text, form.thankYou.headline, form.thankYou.text, ...form.questions.filter((_, i) => !chosen || chosen.includes(i)).flatMap((q) => [q.text, ...q.options])] : [];
+  const found: Record<CopiedPlace["where"], string[]> = {
+    passage: marks(picked.flags, (flag) => flag.ad === pick.adIndex && ["primaryText", "headline", "description"].includes(flag.field)),
+    picture: marks(versions.find((v) => v.id === drawn?.versionId)?.flags, (flag) => flag.ad === drawn?.adIndex && flag.field === "onImageText"),
+    form: marks(picked.flags, (flag) => flag.field === "form" && asked.some((text) => text.includes(flag.text ?? ""))),
+  };
+  return (["passage", "picture", "form"] as const).flatMap((where) => [...new Set(found[where])].map((passage) => ({ where, passage })));
 }
