@@ -17,6 +17,7 @@ import { adChange, adImage, adPublish, changePreview, metaConnection } from "@/d
 import { CREATIVE_PARTS, KEPT_SPECS, KEPT_VALUES, LINK_KEYS, MAX_CONTENT, rebuiltCreative, VIDEO_KEYS } from "@/lib/ad-content";
 import { BID_STRATEGIES, canonical, GEO_KEYS, PLACEMENTS, type Recorded, type Targeting } from "@/lib/ad-edit-text";
 import { MAX_TARGETING } from "@/lib/ad-object";
+import { LIBRARY_COUNTRIES } from "@/lib/ad-library-rows";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { GOALS, OBJECTIVES } from "@/lib/ad-goals";
 import { MAX_VIDEO_BYTES } from "@/lib/ad-generator/constants";
@@ -190,6 +191,15 @@ const ROUTES: { service: Service; method: Method; path: RegExp; query: readonly 
   { service: "zernio", method: "GET", path: /^\/ad-accounts\/act_\d{1,32}\/targeting\/search$/, query: ["connectionId", "dimension", "geoType", "q", "limit", "locale"], fixed: { dimension: ["geo"], geoType: ["all"], locale: SEARCH_LOCALES } },
   { service: "zernio", method: "GET", path: /^\/ads\/\d{1,32}\/live-status$/, query: [] },
   { service: "zernio", method: "GET", path: /^\/creatives\/\d{1,32}$/, query: ["accountId", "fields"], fixed: { fields: [CREATIVE_EDIT_FIELDS] } },
+  // Ads of other advertisers in Meta's Ad Library, with Zernio's own access (feature 031): one kind of search, nothing else of it.
+  {
+    service: "zernio",
+    method: "GET",
+    path: /^\/ad-library$/,
+    query: ["platform", "includeMedia", "limit", "status", "countries", "mediaType", "languages", "q", "pageIds", "cursor"],
+    fixed: { platform: ["meta"], includeMedia: ["true"], limit: ["25"], status: ["ACTIVE", "INACTIVE"], countries: [...LIBRARY_COUNTRIES, "ALL"] },
+    limited: { mediaType: ["IMAGE", "VIDEO"] },
+  },
   // This deployment's own webhook (feature 003).
   { service: "zernio", method: "GET", path: /^\/webhooks$/, query: ["limit", "cursor"] },
   { service: "zernio", method: "POST", path: /^\/webhooks$/, query: [] },

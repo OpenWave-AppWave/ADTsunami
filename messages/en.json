@@ -2086,6 +2086,17 @@
   "notifications": {
     "unknownProblem": "Meta or Zernio refused the connection.",
     "footer": "Sent to every active member of this ADTsunami team.",
+    "libraryNews": {
+      "subject": "Competitors: {fresh, plural, =0 {} one {# new ad} other {# new ads}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} other {# ended}}",
+      "heading": "What is new with competitors",
+      "intro": "Changes in the ads of the companies you follow since the last message, from Meta’s Ad Library. Nobody can see the results of other people’s ads.",
+      "page": "{name}: {fresh, plural, =0 {} other {# new}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} other {# ended}}",
+      "line": "“{text}”",
+      "moreAds": "and {count} more new",
+      "more": "{count, plural, one {Changes at # more company} other {Changes at # more companies}}",
+      "button": "See competitors",
+      "footer": "You get this message because you follow these companies. Turn it off in the settings on the Competitors page."
+    },
     "adChange": {
       "subject": "{outcome, select, unknown {Not known if changed in Meta Ads} stopped {Change stopped in Meta Ads} other {Changed in Meta Ads}}: {name}",
       "preheader": "{change}",

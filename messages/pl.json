@@ -2086,6 +2086,17 @@
   "notifications": {
     "unknownProblem": "Meta albo Zernio odrzuciło połączenie.",
     "footer": "Wysłano do wszystkich aktywnych członków zespołu w ADTsunami.",
+    "libraryNews": {
+      "subject": "Konkurencja: {fresh, plural, =0 {} one {# nowa reklama} few {# nowe reklamy} many {# nowych reklam} other {# nowej reklamy}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} one {# zakończona} few {# zakończone} many {# zakończonych} other {# zakończonej}}",
+      "heading": "Co nowego u konkurencji",
+      "intro": "Zmiany w reklamach obserwowanych firm od ostatniej wiadomości, według Biblioteki reklam Meta. Wyników cudzych reklam nikt nie widzi.",
+      "page": "{name}: {fresh, plural, =0 {} one {# nowa} few {# nowe} many {# nowych} other {# nowej}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} one {# zakończona} few {# zakończone} many {# zakończonych} other {# zakończonej}}",
+      "line": "„{text}”",
+      "moreAds": "{count, plural, one {i jeszcze # nowa} few {i jeszcze # nowe} many {i jeszcze # nowych} other {i jeszcze # nowej}}",
+      "more": "{count, plural, one {Zmiany także u # innej firmy} other {Zmiany także u # innych firm}}",
+      "button": "Zobacz konkurencję",
+      "footer": "Dostajesz tę wiadomość, bo obserwujesz te firmy. Wyłączysz ją w ustawieniach na stronie Konkurencja."
+    },
     "adChange": {
       "subject": "{outcome, select, unknown {Nie wiadomo, czy zmieniono w Meta Ads} stopped {Zatrzymana zmiana w Meta Ads} other {Zmiana w Meta Ads}}: {name}",
       "preheader": "{change}",

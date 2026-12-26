@@ -2,6 +2,7 @@ import { z } from "zod";
 import { accountStatus, campaignStatus } from "@/lib/ad-status";
 import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewFormat, previewSrc, withZernioMedia, type ZernioMedia, zernioPreviewHtml } from "@/lib/ad-preview";
 import type { AdObject, PeriodLevel } from "@/db/schema";
+import { type LibraryQuery, type LibraryRow, libraryRow } from "@/lib/ad-library-rows";
 import { type LiveAdset, parseLiveAdset } from "@/lib/ad-join";
 import type { Place } from "@/lib/ad-edit-text";
 import { type EditableAd, endDate, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree, switchState } from "@/lib/ad-object";
@@ -22,6 +23,7 @@ import {
   MEMBER_TIMEOUT_MS,
   type SEARCH_LOCALES,
   waitFor,
+  WORKER_TIMEOUT_MS,
 } from "@/lib/ads-http";
 import { type AdAccountInfo, type AdInfo, type AdPixel, type AdList, type AdsetInfo, type Breakdown, type BreakdownLevel, type CampaignDayRow, type CampaignInfo, type ListedAd, type Outcome, ownStatus, type ProviderError, type PeriodAnswer, type PeriodById, type VideoState, type Window } from "@/lib/ads-types";
 import { LIVE_FORM_FIELDS, type LiveForm, readLiveForm } from "@/lib/lead-form";
@@ -1036,4 +1038,39 @@ export async function adJob(key: string, jobId: string, options: Options = {}): 
   const { status, result: made, errors } = parsed.data;
   const error = status === "failed" ? `zernio_${errors?.[0]?.code ?? "job_failed"}`.slice(0, 120) : null;
   return { ok: true, value: { status, adId: made?.ads[0]?.platformAdId ?? null, adsetId: made?.platformAdSetId ?? null, campaignId: made?.platformCampaignId ?? null, error, details: status === "failed" ? (errors?.[0]?.details ?? null) : null } };
+}
+
+// ---- Meta's Ad Library (feature 031)
+
+export type LibraryRequest = Pick<LibraryQuery, "country" | "status" | "media" | "language"> & { q?: string; pageIds?: string[]; cursor: string | null };
+/** `cut`: part of the list is missing (a row without an id, or more announced without the way to it), so what is not in it may still run. */
+export type LibraryPage = { rows: LibraryRow[]; cursor: string | null; cut: boolean };
+
+/**
+ * 25 ads of other advertisers, by words or by up to 10 Pages, with links to their pictures. Zernio opens every ad in a
+ * browser for them, so an answer takes many seconds. A strange row or part of one is left out, never the page.
+ */
+export async function searchAdLibrary(key: string, { q, pageIds, country, status, media, language, cursor }: LibraryRequest): Promise<Outcome<LibraryPage>> {
+  const result = await adsRequest("zernio", "GET", "/ad-library", {
+    bearer: key,
+    query: {
+      platform: "meta",
+      includeMedia: "true",
+      limit: "25",
+      status: status === "active" ? "ACTIVE" : "INACTIVE",
+      countries: country,
+      ...(media !== "all" && { mediaType: media === "image" ? "IMAGE" : "VIDEO" }),
+      ...(language && { languages: language }),
+      ...(pageIds ? { pageIds: pageIds.join(",") } : { q: q ?? "" }),
+      ...(cursor && { cursor }),
+    },
+    timeoutMs: WORKER_TIMEOUT_MS,
+  });
+  if (!result.ok || result.status !== 200) return { ok: false, error: classifyZernioError(result) };
+  const parsed = z.object({ data: z.array(z.unknown()).max(500), pagination: cursorPage.optional().catch(undefined) }).safeParse(result.body);
+  if (!parsed.success) return { ok: false, error: { kind: "invalid", code: "invalid_response" } };
+  const { data, pagination: next } = parsed.data;
+  const rows = data.flatMap((row) => libraryRow(row) ?? []);
+  const following = nextOf(next) ?? null;
+  return { ok: true, value: { rows, cursor: following, cut: rows.length < data.length || !next || Boolean(next.hasMore && !following) } };
 }
