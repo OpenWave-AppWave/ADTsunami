@@ -179,9 +179,10 @@ export type Snapshot = {
   maxCpl?: number;
   /**
    * A cut whose saving the pauses proposed beside it bring already (`stillCovered`): what was spent a day, and by what they
-   * pause. Members do not see it, or one saving would stand there twice; autopilot makes it when the pauses are not made.
+   * pause. Members do not see it, or one saving would stand there twice; autopilot makes it when the pauses are not made, and
+   * keeps the names of those that still waited then (`waiting`).
    */
-  covered?: { spent: number; by: { id: string; name: string; spent: number }[] };
+  covered?: { spent: number; by: { id: string; name: string; spent: number }[]; waiting?: string[] };
   /** The tired ad a `swap_creative` replaces. */
   tired?: { id: string; name: string };
   frequency?: number | null;

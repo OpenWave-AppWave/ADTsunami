@@ -112,7 +112,7 @@ export async function PlanTab({ accounts, allowed }: { accounts: ManagerAccount[
                   {several && <span>{byId.get(r.adAccountId)?.name}</span>}
                   <span>{r.status === "applied" ? t("applied", { name: r.decidedByName ?? tt("changes.autopilot") }) : t("dismissed", { name: r.decidedByName ?? "—" })}</span>
                   {r.dismissReason && <span>{r.dismissReason}</span>}
-                  {r.snapshot.covered && <span>{tt("changes.list.insteadOf", { names: r.snapshot.covered.by.map((o) => o.name).join(", ") })}</span>}
+                  {r.snapshot.covered?.waiting && <span>{tt("changes.list.insteadOf", { names: r.snapshot.covered.waiting.join(", ") })}</span>}
                 </li>
               ))}
             </ul>

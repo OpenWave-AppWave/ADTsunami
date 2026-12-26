@@ -175,7 +175,9 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     // Once more right before the write: somebody may have paused the other ads in Ads Manager, and a member dismissed the
     // row or lowered a cap during the live reads.
     const last = async () => (recorded ? within(db, ...recorded) : "not_open");
-    const guard = async () => (await adsProblem(p.objectType, row.objectId, row.snapshot)) ?? (await last());
+    const tell = (waiting: string[]) =>
+      db.update(managerRecommendation).set({ snapshot: { ...row.snapshot, covered: row.snapshot.covered && { ...row.snapshot.covered, waiting } } }).where(eq(managerRecommendation.id, row.id));
+    const guard = async () => (await adsProblem(p.objectType, row.objectId, row.snapshot, tell)) ?? (await last());
     const result = await applyAutopilotChange({
       recommendationId: row.id,
       target: { type: p.objectType, id: row.objectId },

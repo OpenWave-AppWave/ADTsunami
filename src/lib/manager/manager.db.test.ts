@@ -40,7 +40,7 @@ let memberId: string;
 let connectionId: string;
 
 type LiveAdset = { id: string; status: string; end?: string; daily?: number; lifetime?: number };
-let live: Record<string, { status: string; delivery?: string; end?: string; daily?: number; lifetime?: number; adsets?: LiveAdset[] }>;
+let live: Record<string, { status: string; delivery?: string; end?: string; daily?: number; lifetime?: number; adsets?: LiveAdset[]; /** Not on the first page of what holds it. */ unlisted?: boolean }>;
 let writes: { id: string; body: URLSearchParams }[];
 // A test's hook into Meta's side: runs before each request is answered (changes a setting mid-run); "TREE" reads what an
 // object holds.
@@ -107,8 +107,8 @@ beforeEach(async () => {
       if (live[id]?.status === "UNREADABLE") return json({ error: { code: 2, message: "x" } }, 500);
       const held = await db.select().from(ad).where(or(eq(ad.campaignId, id), eq(ad.adsetId, id)));
       const adsets = [...new Set(held.map((a) => a.adsetId))].map((s) => ({ id: s, status: "ACTIVE", end_time: live[s as string]?.end }));
-      const ads = held.map((a) => ({ id: a.id, adset_id: a.adsetId, status: live[a.id]?.status ?? "ACTIVE", effective_status: live[a.id]?.delivery ?? live[a.id]?.status ?? "ACTIVE" }));
-      return json({ id, account_id: ACCOUNT, status: "ACTIVE", end_time: live[id]?.end, ...(id.startsWith("9") && { adsets: { data: adsets } }), ads: { data: ads } });
+      const ads = held.filter((a) => !live[a.id]?.unlisted).map((a) => ({ id: a.id, adset_id: a.adsetId, status: live[a.id]?.status ?? "ACTIVE", effective_status: live[a.id]?.delivery ?? live[a.id]?.status ?? "ACTIVE" }));
+      return json({ id, account_id: ACCOUNT, status: "ACTIVE", end_time: live[id]?.end, ...(id.startsWith("9") && { adsets: { data: adsets } }), ads: { data: ads, ...(ads.length < held.length && { paging: { next: "https://graph.facebook.com/next" } }) } });
     }
     if (init.method === "POST") {
       const body = new URLSearchParams(String(init.body));
@@ -782,6 +782,28 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     const [told] = await changeHistory({ accountId: ACCOUNT });
     expect(told.insteadOf).toEqual(["Przegrywa"]);
     expect(rowChanges({ t: createTranslator({ locale: "pl", messages: plMessages, namespace: "changes" }) as never, format: createFormatter({ locale: "pl" }), locale: "pl" }, told)[1]).toBe("Zamiast wstrzymania, które czeka na decyzję: Przegrywa");
+  });
+
+  it("names only what still waited when the cut was made, not the ad autopilot paused itself", async () => {
+    await db.update(adDay).set({ spend: "100" }).where(eq(adDay.adAccountId, ACCOUNT));
+    await plan();
+    expect((await covered())[0].snapshot.covered?.by.map((o) => o.name).sort()).toEqual(["Druga", "Przegrywa"]);
+    expect(await saveAutopilot(memberId, ACCOUNT, { enabled: true, actions: ["pause_ad", "cut_budget"], maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5 })).toEqual({ ok: true });
+    expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 2, refused: 1, stopped: null });
+    expect(writes.map((w) => w.body.get("status") ?? w.body.get("daily_budget"))).toEqual(["PAUSED", "8000"]);
+    const told = (await changeHistory({ accountId: ACCOUNT })).find((c) => c.field === "daily_budget");
+    expect(told?.insteadOf).toEqual([writes[0].id === LOSER ? "Druga" : "Przegrywa"]);
+  });
+
+  it.each([
+    ["makes the cut while nobody can see that the ad is off", ["cut_budget"], "8000"],
+    ["leaves the cut once it paused the ad itself", ["pause_ad", "cut_budget"], "PAUSED"],
+  ])("with more ads than one page lists, autopilot %s", async (_name, actions, sent) => {
+    await plan();
+    live[LOSER].unlisted = true;
+    expect(await saveAutopilot(memberId, ACCOUNT, { enabled: true, actions, maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5 })).toEqual({ ok: true });
+    expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 1, refused: 0, stopped: null });
+    expect(writes.map((w) => w.body.get("status") ?? w.body.get("daily_budget"))).toEqual([sent]);
   });
 
   it.each<[string, number, () => Promise<unknown> | void]>([

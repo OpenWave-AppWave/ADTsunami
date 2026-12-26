@@ -861,8 +861,8 @@ export async function saveChangeNotifications(memberId: string, enabled: boolean
 export type HistoryFilters = { accountId?: string; memberId?: string; objectType?: AdChangeObject; campaignId?: string; objectId?: string; /** Only changes listed after this one (its id). */ after?: string };
 
 /** The ads or ad sets an autopilot's cut was made instead of pausing (`Snapshot.covered`): their names; null for any other change. */
-export const INSTEAD_OF = sql<string[] | null>`(select jsonb_path_query_array(r.snapshot, '$.covered.by[*].name') from manager_recommendation r
-  where r.id = case when ${adChange.idempotencyKey} like 'autopilot:%' then substr(${adChange.idempotencyKey}, 11)::uuid end and jsonb_exists(r.snapshot, 'covered'))`;
+export const INSTEAD_OF = sql<string[] | null>`(select r.snapshot->'covered'->'waiting' from manager_recommendation r
+  where r.id = case when ${adChange.idempotencyKey} like 'autopilot:%' then substr(${adChange.idempotencyKey}, 11)::uuid end and r.snapshot->'covered' ? 'waiting')`;
 
 /** Changes, newest first (100 at most): every one, or one account's, member's, kind of object's, campaign's or object's. */
 export async function changeHistory(filters: HistoryFilters, limit = 100) {
