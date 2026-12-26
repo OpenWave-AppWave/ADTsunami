@@ -78,7 +78,7 @@ function repository(name: string) {
   cpSync("scripts/gate-check.mjs", join(tree, "scripts/gate-check.mjs"));
   // The real script, only with no needs of the machine and a quicker look.
   const script = readFileSync("scripts/gate.sh", "utf8");
-  const own = script.replace(/^NEEDS_MEMORY=.*$/m, "NEEDS_MEMORY=0 NEEDS_DOCKER=0 NEEDS_HERE=0").replace(/^LOOK=.*$/m, "LOOK=${EYES:-0.2}").replace(/^GRACE=.*$/m, "GRACE=0.2").replace(/^LIMIT_MINUTES=.*$/m, "LIMIT_MINUTES=${LIMIT:-45}").replace(/^CLEAN_LIMIT=.*$/m, "CLEAN_LIMIT=${CLEAN:-300}");
+  const own = script.replace(/^NEEDS_MEMORY=.*$/m, "NEEDS_MEMORY=0 NEEDS_DOCKER=0 NEEDS_HERE=0").replace(/^LOOK=.*$/m, "LOOK=${EYES:-0.2}").replace(/^GRACE=.*$/m, "GRACE=0.2").replace(/^TELL=.*$/m, "TELL=0.5").replace(/^LIMIT_MINUTES=.*$/m, "LIMIT_MINUTES=${LIMIT:-45}").replace(/^CLEAN_LIMIT=.*$/m, "CLEAN_LIMIT=${CLEAN:-300}");
   writeFileSync(join(tree, "scripts/gate.sh"), own);
   writeFileSync(join(tree, "scripts/own-network.mjs"), `import { spawnSync } from "node:child_process"; const [, , , file, ...args] = process.argv; process.exit(spawnSync(file, args, { stdio: "inherit" }).status);`);
   writeFileSync(join(tree, "src/app.txt"), "commit");
@@ -182,6 +182,27 @@ describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { tim
     const repo = repository("slow-clean");
     const { code, out } = await repo.start({ DO: "slow-clean", CLEAN: "2" }).ended;
     expect([code, /^GREEN/m.test(out), repo.left()]).toEqual([1, false, []]);
+  });
+
+  it.for([
+    ["the process that took it", (lock: string) => ["flock", [lock, "sleep", "2.5"]] as const, /flock \S+ sleep 2\.5/],
+    // `flock 9` takes it for the shell and is gone at once.
+    ["whoever still has it open", (lock: string) => ["bash", ["-c", `exec 9>"${lock}"; flock 9; sleep 2.5; :`]] as const, /process \d+, bash -c exec 9>.*\n?.*sleep 2\.5/],
+  ] as const)("says again and again who holds the lock it waits for: %s", async ([what, hold, shown], { expect }) => {
+    const repo = repository(what.replaceAll(" ", "-"));
+    const lock = join(repo.at, "lock");
+    const [file, args] = hold(lock);
+    const holder = spawn(file, args, { stdio: "ignore" });
+    await until(() => spawnSync("flock", ["-n", lock, "true"]).status === 1);
+    const { code, out } = await repo.start({}).ended;
+    const told = out.split("\n").filter((line) => line.startsWith(`waiting for ${lock}`));
+    expect(told.length).toBeGreaterThan(1);
+    for (const line of told.slice(0, 2)) expect(line).toMatch(shown);
+    expect(told[0]).toContain(`process ${holder.pid},`);
+    // Nobody else: neither this gate, which has the file open too, nor a process that has gone.
+    const named = out.slice(0, out.indexOf(repo.commit)).match(/process \d+, .*/g) ?? [];
+    for (const one of named) expect(one).toMatch(/sleep 2\.5/);
+    expect([code, out.includes(`GREEN ${repo.commit}`)]).toEqual([0, true]);
   });
 
   it("takes no word of the environment for its second half", async ({ expect }) => {

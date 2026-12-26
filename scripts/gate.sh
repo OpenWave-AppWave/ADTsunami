@@ -22,7 +22,28 @@ LOOK=2
 GRACE=2
 # Shared by the end-to-end tests of every project on the machine, held until the last container is gone.
 LOCK=${GATE_LOCK:-/run/lock/ocean-e2e.lock}
+# While it waits for the lock it says every so many seconds who holds it.
+TELL=180
 
+# Who has the lock: the process that took it, or, when that one has gone, those that still have the file open and do not
+# themselves wait for it.
+lock_holder() {
+  local at locks owner waiting pid held=
+  # Device and inode, as /proc/locks writes them.
+  at=$(printf '%02x:%02x:%s' $(stat -c '%Hd %Ld %i' "$LOCK"))
+  locks=$(awk -v at="$at" '$2 == "->" && $7 == at { print "waits " $6 } $2 != "->" && $6 == at { print "holds " $5 }' /proc/locks)
+  owner=$(sed -n 's/^holds //p' <<<"$locks" | head -1)
+  if [ -n "$owner" ] && [ -r "/proc/$owner/cmdline" ]; then
+    held=$owner
+  else
+    # Whoever waits, and the shell that waits for it.
+    waiting=" $$ $(for pid in $(sed -n 's/^waits //p' <<<"$locks"); do echo "$pid"; ps -o ppid= -p "$pid"; done | xargs) "
+    for pid in $(find /proc/[0-9]*/fd -lname "$(realpath "$LOCK")" 2>/dev/null | cut -d/ -f3 | sort -un); do
+      if [[ $waiting != *" $pid "* ]]; then held+=" $pid"; fi
+    done
+  fi
+  for pid in $held; do echo "process $pid, $(tr '\0' ' ' <"/proc/$pid/cmdline" | cut -c1-160)"; done 2>/dev/null
+}
 available() { awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
 # In the tree the gate was started in: it still stands at the commit, with nothing changed or added.
 unchanged() {
@@ -112,7 +133,14 @@ fi
 # First half, in the tree: take the lock, check out the commit and go on with its own copy of this script.
 if [ -z "$SECOND_HALF" ]; then
   exec 9>"$LOCK"
-  flock -n 9 || { echo "waiting for $LOCK"; flock 9; }
+  if ! flock -n 9; then
+    while :; do
+      echo "waiting for $LOCK since $((SECONDS / 60)) min, held by: $(exec 9>&-; lock_holder || true)"
+      flock -w "$TELL" 9 && break
+      # 1 is the end of the wait, anything else a lock that cannot be had.
+      [ $? = 1 ] || { echo "RED: cannot take $LOCK"; exit 1; }
+    done
+  fi
   GATE_COMMIT=$(git rev-parse HEAD) GATE_TREE=$PWD GATE_WORK=$(dirname "$PWD")/.adtgate
   export GATE_COMMIT GATE_TREE GATE_WORK
   unchanged || exit 1
