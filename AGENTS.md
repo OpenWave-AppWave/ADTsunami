@@ -473,6 +473,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - `pnpm test:db` runs files side by side, each on a database of its own, copied from one migrated for the run
   (`src/test/own-database.ts`, `file-database.ts`), so neither the running stack nor another file gets in its way. What
   Postgres shows of the whole server (`pg_locks`, `pg_stat_activity`) is asked for `current_database()` only.
+- Chromium drops what it is loading (`net::ERR_NETWORK_CHANGED`) whenever a container starts or stops on the machine, and a
+  page that lost a script never answers. The gate's browsers run in a network of their own (`scripts/own-network.mjs`); for a
+  run by hand leave Docker alone meanwhile.
 - `scripts/gate.sh` checks the current commit: types, lint, unit and database tests, one image, then every part of the e2e
   specs on a stack of its own, side by side. A red check ends it, except that every e2e part runs to its end, so that one run shows every red spec; so does a
   change of the tree under it. `scripts/gate-check.mjs` compares what ran with

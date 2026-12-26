@@ -129,7 +129,8 @@ part() {
   local specs red=
   # The parallel specs (0) go before the first part, on its stack.
   for specs in $([ "$1" = 1 ] && echo 0) "$1"; do
-    E2E_PART=$specs PLAYWRIGHT_JSON_OUTPUT_NAME=$LOGS/part-$specs.json pnpm test:e2e --reporter=list,json --retries=0 --forbid-only || red=1
+    E2E_PART=$specs PLAYWRIGHT_JSON_OUTPUT_NAME=$LOGS/part-$specs.json \
+      node scripts/own-network.mjs "$WEB_PORT,$FAKE_ADS_PORT,$IMAPS_PORT" pnpm test:e2e --reporter=list,json --retries=0 --forbid-only || red=1
   done
   [ -z "$red" ]
 }
