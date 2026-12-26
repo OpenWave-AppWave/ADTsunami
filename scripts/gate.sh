@@ -10,8 +10,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 PARTS=4
-# Free memory (MB) this needs at the start, and free room (MB) on Docker's disk and on the tree's.
-NEEDS_MEMORY=9000 NEEDS_DOCKER=2500 NEEDS_HERE=1000
+# Free memory (MB) this needs at the start, and free room (MB) on Docker's disk and on the tree's. The checkout there
+# took 106 MB at the most with pnpm's store on the same disk, which it links from; without that its packages add 820 MB.
+NEEDS_MEMORY=9000 NEEDS_DOCKER=2500 NEEDS_HERE=1800
 # A green run takes about 15 minutes. One that hangs must not keep the lock from the other projects.
 LIMIT_MINUTES=45
 # What the clean-up may take (seconds) before the gate does it itself, and ends red.
