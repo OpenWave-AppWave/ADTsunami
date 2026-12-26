@@ -151,12 +151,13 @@ SEED=$((16#${COMMIT:0:7}))
 
 echo "$COMMIT, database tests in the order of seed $SEED"
 run tree watch_tree
-run image image
-# Some unit tests measure time, and browsers on a busy machine see pages before they answer: the unit tests share the
-# processors with the build alone, the parts with nothing.
-if [ -z "$ONLY" ]; then
+# Some unit tests measure time, and browsers on a busy machine see pages before they answer: both have the processors to
+# themselves, the unit tests first and the parts last.
+if [ -n "$ONLY" ]; then
+  run image image
+else
   run listed listed
-  run unit pnpm test
+  run unit pnpm test --maxWorkers=8
 fi
 
 red=()
@@ -179,6 +180,7 @@ while ((${#name[@]} > 1)); do
   esac
   if ((code)) && [[ $job != part-* ]]; then exit 1; fi
   if [ "$job" = unit ]; then
+    run image image
     run types pnpm typecheck
     run lint pnpm lint
     run database database
