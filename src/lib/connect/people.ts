@@ -6,13 +6,15 @@ import { pii, piiHmac, type Subject, text } from "@/lib/ocean/pii";
 
 // Whose data may stand in a lead's texts.
 
-// "q1", "pytanie 2": a field somebody named without saying what it asks.
-const NAMELESS = /^[^\p{L}]*(?:(?:custom|pytanie|question|pole|field|q|p)[^\p{L}]*){0,2}$/iu;
+// The words that name a kind of field, or say which one it is, and never what it asks; also written together ("textfield").
+const FIELD_WORD = /^(?:\p{L}|(?:custom|open|short|long|extra|additional|other|optional|new|single|multi|line|questions?|answers?|replies|reply|responses?|inputs?|fields?|forms?|text|textarea|box|select|choice|options?|number|num|nr|no|pytani[ea]|odpowied(?:[zź]|zi)|pol[ea]|tekst(?:ow[yae])?|formularz|opcj[ae]|numer|dodatkow[yae]|otwart[yae]|kr[oó]tk(?:i|a|ie)|d[lł]ug(?:i|a|ie)|w[lł]asn[yae]|inn[yae]|now[yae])+)$/iu;
+/** "q1", "Pytanie 2", "short_answer_1": somebody named a field without saying what it asks. */
+const saysNothing = (name: string) => (name.match(/\p{L}+/gu) ?? []).every((word) => FIELD_WORD.test(word));
 /**
- * Whether we know the question only by its key, and the key may not say what was asked: it is as long as a cut one (which
- * may have lost a separator at either end), or says nothing. Nobody knows where Meta cuts the keys of forms made there.
+ * Whether we may not know what was asked: the question says nothing, or we know it only by a key as long as a cut one
+ * (which may have lost a separator at either end). Nobody knows where Meta cuts the keys of forms made there.
  */
-const unsure = ({ key, question }: LeadAnswer) => question === key.replace(/_/g, " ") && ([...key].length >= KEY_LENGTH - 2 || NAMELESS.test(key));
+const unsure = ({ key, question }: LeadAnswer) => saysNothing(question || key) || (question === key.replace(/_/g, " ") && [...key].length >= KEY_LENGTH - 2);
 /** "tak" and the like say nothing about a person, whatever was asked. */
 const isPlain = (answer: string) => !kindsOf({ question: "id", answer }).length;
 
