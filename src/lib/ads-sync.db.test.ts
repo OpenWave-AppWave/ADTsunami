@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adDay, adset, campaign, metaConnection } from "@/db/schema";
 import { claimDue, type Provider, relistNow, runAdsSync, storeObjects, syncAccount, syncWindow } from "@/lib/ads-sync";
+import { accountDetail, type SyncOf, syncState } from "@/lib/ad-accounts";
 import type { AdList, AdsetInfo, CampaignDayRow, ListedAd, Outcome } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
 import { db } from "@/lib/db";
@@ -95,6 +96,27 @@ describe("ad sets and ads of the account (feature 022)", () => {
   beforeEach(async () => {
     await db.execute(sql`delete from ad_day; delete from campaign_day; delete from ad; delete from adset; delete from campaign; delete from ad_account`);
     await db.insert(adAccount).values({ id: ACCOUNT, name: "Konto 2211", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId: id });
+  });
+
+  it("a page that waits for a sync sees every end of it, also the same failure again", async () => {
+    const state = async () => syncState((await accountDetail(ACCOUNT)) as SyncOf);
+    const ends: Outcome<never>[] = [
+      { ok: false, error: { kind: "transient", code: "timeout" } },
+      { ok: false, error: { kind: "transient", code: "timeout" } },
+      { ok: false, error: { kind: "rate_limited", until: new Date(Date.now() + 3_600_000) } },
+      { ok: false, error: { kind: "auth", scope: "account", code: "meta_10" } },
+    ];
+    for (const end of ends) {
+      await db.update(adAccount).set({ syncRequestedAt: new Date(Date.now() - 1000), waitUntil: null }).where(eq(adAccount.id, ACCOUNT));
+      const [claim] = (await claimDue()).filter((c) => c.id === ACCOUNT);
+      const running = await state();
+      const provider = { days: async () => end, campaigns: async () => refused, adsets: async () => refused, ads: async () => refused } as unknown as Provider;
+      expect(await syncAccount(claim, { provider: async () => provider })).toBe("failed");
+      expect(await state()).not.toBe(running);
+    }
+    // A wait that is over changes nothing in the row, but the page says it waits.
+    const waiting = { ...((await accountDetail(ACCOUNT)) as SyncOf), waitUntil: new Date("2026-12-16T12:00:00Z") };
+    expect(syncState(waiting, new Date("2026-12-16T11:59:00Z"))).not.toBe(syncState(waiting, new Date("2026-12-16T12:01:00Z")));
   });
 
   it("stores every listed object, also one without results, with its switch and budget", async () => {

@@ -3,7 +3,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 import { cn } from "cn";
-import { AutoRefresh } from "@/components/auto-refresh";
+import { RefreshOnChange } from "@/components/auto-refresh";
 import { BreakdownPanel } from "@/components/breakdown-panel";
 import { DateField } from "@/components/date-field";
 import { DeltaChange } from "@/components/delta-change";
@@ -14,7 +14,7 @@ import { StatusLine } from "@/components/status-line";
 import { buttonVariants } from "@/components/ui/button";
 import { hitClass } from "@/components/ui/control";
 import { Select } from "@/components/ui/select";
-import { accountDetail } from "@/lib/ad-accounts";
+import { accountDetail, syncState } from "@/lib/ad-accounts";
 import { parseAnalysisFilters, PERIODS } from "@/lib/ad-analysis";
 import { scoreRules } from "@/lib/ad-scores";
 import { type AnalysisPanel, analysisPanel, type PanelFigure, reachFigures } from "@/lib/analysis-panel";
@@ -110,7 +110,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
           </Link>
         )}
       </div>
-      {syncing && <AutoRefresh everyMs={5000} />}
+      {syncing && <RefreshOnChange url={`/api/accounts/${account.id}/sync`} state={syncState(detail)} everyMs={5000} />}
 
       {panel.empty ? (
         <EmptyState

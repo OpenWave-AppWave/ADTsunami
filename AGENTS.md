@@ -190,6 +190,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   the browser with `runLong("<name>", …)`: Next.js runs Server Actions one at a time per tab. A failed run returns
   `http_<status>` or `network`. Wrap the call in `useLongTask()` (`src/lib/use-long-task.ts`), never `useTransition`:
   React links async transitions, so a running action would hold every link click until it finishes.
+- A heavy page that waits for a sync uses `RefreshOnChange` with `syncState`, never `AutoRefresh`: it asks a short address and
+  renders again only when something changed. What such a page newly shows of a sync goes into `syncState`.
 - Meta and Zernio are reached only through `adsRequest` (`src/lib/ads-http.ts`): fixed hosts, credentials in the
   `Authorization` header, cursor paging against the fixed host (never a URL from a response), and a runtime allow-list
   of read calls; it refuses every write to ad objects. Changes to an ad account go only through `adsWrite`, which sends

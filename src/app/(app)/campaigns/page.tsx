@@ -6,7 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { cn } from "cn";
-import { AutoRefresh, RefreshOnce } from "@/components/auto-refresh";
+import { RefreshOnce, RefreshOnChange } from "@/components/auto-refresh";
 import { CampaignTabs } from "@/components/campaign-tabs";
 import { DateField } from "@/components/date-field";
 import { EmptyState } from "@/components/empty-state";
@@ -22,7 +22,7 @@ import { hitClass } from "@/components/ui/control";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { accountDetail } from "@/lib/ad-accounts";
+import { accountDetail, syncState } from "@/lib/ad-accounts";
 import { PERIODS } from "@/lib/ad-analysis";
 import { accessFor, BULK_MAX } from "@/lib/ad-changes";
 import { scoreRules } from "@/lib/ad-scores";
@@ -193,7 +193,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             {all("nav.analysis")}
           </Link>
         </p>
-        {syncing && <AutoRefresh everyMs={waits ? 15_000 : 2000} />}
+        {syncing && <RefreshOnChange url={`/api/accounts/${account.id}/sync`} state={syncState(detail)} everyMs={waits ? 15_000 : 2000} />}
       </section>
 
       <SectionTabs label={t("levels.label")} current={href({})} tabs={TREE_LEVELS.map((level) => ({ href: href({ level }), label: t(`levels.${level}`), count: tree.counts[level] }))} />
