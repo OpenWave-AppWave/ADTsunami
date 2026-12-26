@@ -397,7 +397,7 @@ Każdy członek zespołu sam wybiera na stronie **Konto**, jakie e-maile chce do
 
 Testy end-to-end działają na lokalnym stosie. Żeby przetestować inny adres, ustaw `BASE_URL`. `scripts/gate.sh`
 nie potrzebuje działającego stosu: buduje obraz, uruchamia osobny stos dla każdej części testów end-to-end, prowadzi
-wszystkie testy naraz i kończy się na pierwszym błędzie. Potrzebuje Linuksa, Dockera, ffmpeg i około 9 GB wolnej
+wszystkie testy naraz i kończy się na czerwono, gdy któryś się nie uda. Potrzebuje Linuksa, Dockera, ffmpeg i około 9 GB wolnej
 pamięci, a na koniec usuwa swoje kontenery.
 
 Konwencje i układ

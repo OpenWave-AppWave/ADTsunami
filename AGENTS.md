@@ -474,7 +474,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   (`src/test/own-database.ts`, `file-database.ts`), so neither the running stack nor another file gets in its way. What
   Postgres shows of the whole server (`pg_locks`, `pg_stat_activity`) is asked for `current_database()` only.
 - `scripts/gate.sh` checks the current commit: types, lint, unit and database tests, one image, then every part of the e2e
-  specs on a stack of its own, side by side. The first failure ends it red; `scripts/gate-check.mjs` compares what ran with
+  specs on a stack of its own, side by side. A red check ends it, except that every e2e part runs to its end, so that one run shows every red spec; so does a
+  change of the tree under it. `scripts/gate-check.mjs` compares what ran with
   what is listed, so a test skipped, missing or tried again is red too. It prints the order in
   which files ran; the database tests are shuffled by a seed taken from the commit
   (`pnpm test:db --sequence.shuffle.files --sequence.seed=<seed>` repeats it). It holds `/run/lock/ocean-e2e.lock` and removes its

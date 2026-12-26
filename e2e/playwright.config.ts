@@ -66,25 +66,27 @@ export const PARTS = [
   ],
 ];
 
-// E2E_PART=<1, 2, …> runs that part alone, the first with the parallel specs before it.
-const part = Number(process.env.E2E_PART ?? 0);
+// For the gate: E2E_PART=<1, 2, …> runs that part alone, 0 the parallel specs alone. A part's files still follow each other
+// (one worker), but none waits for the one before it to be green: a red run shows everything that is wrong.
+const { E2E_PART } = process.env;
+const part = E2E_PART ? Number(E2E_PART) : undefined;
 if (part && !PARTS[part - 1]) throw new Error(`E2E_PART=${part}: there are ${PARTS.length} parts`);
-const chain = part ? PARTS[part - 1] : PARTS.flat();
+const chain = part === undefined ? PARTS.flat() : part ? PARTS[part - 1] : [];
 
 // Lives with the specs to keep the project root for files tools require there.
 export default defineConfig({
   testDir: ".",
   // Emptied at every start, so each part has its own.
-  outputDir: part ? `./results/part-${part}` : "./results",
+  outputDir: part === undefined ? "./results" : `./results/part-${part}`,
   globalSetup: "./global-setup.ts",
   // The whole stack (web, worker, Postgres, GreenMail, fake APIs) runs on the same machine as the browsers: more
   // parallel browsers only slow the server past the 5 s expectations (sign-in hashing, SMTP round trips).
-  workers: 4,
+  workers: part ? 1 : 4,
   use: { baseURL: APP },
   projects: [
-    ...(part > 1 ? [] : [{ name: "app", testMatch: PARALLEL }]),
+    ...(part ? [] : [{ name: "app", testMatch: PARALLEL }]),
     // Playwright starts nothing that depends on a project before every project beside that one is done, so the parallel
     // specs are the chain's first link rather than its neighbours.
-    ...chain.map((file, i) => ({ name: file, testMatch: file, dependencies: i ? [chain[i - 1]] : part > 1 ? [] : ["app"] })),
+    ...chain.map((file, i) => ({ name: file, testMatch: file, dependencies: part ? [] : [chain[i - 1] ?? "app"] })),
   ],
 });

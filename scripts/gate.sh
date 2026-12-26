@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every check of the current commit, side by side; the first failure ends all of it red.
+# Every check of the current commit, side by side, on one image. A red check ends all of it, except that the end-to-end
+# parts all run to their end first, so that one red run shows every red spec.
 #   scripts/gate.sh            everything, the only form that ends with "GREEN <commit>"
 #   scripts/gate.sh --part 2   the image and one part of the e2e specs (PARTS in e2e/playwright.config.ts) on its own
 # Each part has a stack of its own: Compose projects adtgate-1, -2, … on ports 13011, 13021, …; the database tests use
@@ -59,11 +60,11 @@ flock -n 9 || { echo "waiting for $LOCK"; flock 9; }
 SECONDS=0
 
 COMMIT=$(git rev-parse HEAD)
-unchanged() { [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "RED: the tree is not exactly $COMMIT"; exit 1; }; }
+unchanged() { [ -z "$(git --no-optional-locks status --porcelain)" ] && [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "RED: the tree is not exactly $COMMIT"; exit 1; }; }
 unchanged
 
-export LOGS=${TMPDIR:-/tmp}/adtgate-$COMMIT APP_IMAGE=adtgate-app:$COMMIT
-rm -rf "$LOGS"; mkdir -p "$LOGS"
+LOGS=$(mktemp -d "${TMPDIR:-/tmp}/adtgate-$(date +%m%d-%H%M)-${COMMIT:0:8}-XXX")
+export LOGS APP_IMAGE=adtgate-app:$COMMIT
 # Nothing of a developer's .env gets in: this run's own secrets, and Compose does not read the file.
 export COMPOSE_DISABLE_ENV_FILE=1 COMPOSE_FILE=compose.yaml:compose.dev.yaml:scripts/gate.compose.yaml NEXT_TELEMETRY_DISABLED=1
 unset BASE_URL OCEAN_TEST_HOSTS OCEAN_TEST_BASE_URL
@@ -116,7 +117,7 @@ database() {
 }
 image() { docker build --iidfile "$LOGS/image.id" -t "$APP_IMAGE" .; }
 # What all parts together must have run, read without them.
-listed() { E2E_PART=$ONLY pnpm exec playwright test -c e2e/playwright.config.ts --list --reporter=json >"$LOGS/listed.json"; }
+listed() { E2E_PART='' pnpm exec playwright test -c e2e/playwright.config.ts --list --reporter=json >"$LOGS/listed.json"; }
 part() {
   stack "$1"
   trap 'docker compose logs --no-color --timestamps >"$LOGS/stack-$E2E_PART.log" 2>&1' EXIT
@@ -125,50 +126,72 @@ part() {
   for id in $(docker compose ps -q web worker); do
     [ "$(docker inspect -f '{{.Image}}' "$id")" = "$(<"$LOGS/image.id")" ] || { echo "another image than the one built here"; exit 1; }
   done
-  PLAYWRIGHT_JSON_OUTPUT_NAME=$LOGS/part-$1.json pnpm test:e2e --reporter=list,json --retries=0 --max-failures=1 --forbid-only
+  local specs red=
+  # The parallel specs (0) go before the first part, on its stack.
+  for specs in $([ "$1" = 1 ] && echo 0) "$1"; do
+    E2E_PART=$specs PLAYWRIGHT_JSON_OUTPUT_NAME=$LOGS/part-$specs.json pnpm test:e2e --reporter=list,json --retries=0 --forbid-only || red=1
+  done
+  [ -z "$red" ]
 }
+# Ends only when somebody changes the tree under the gate.
+watch_tree() { while unchanged; do sleep 5; done; }
 
-# The order in which a job's files began, also of a red one: with it a run can be repeated.
+# The order in which the files of a report began, also of a red one: with it a run can be repeated.
 order() {
-  local kind=playwright
-  if [ "$1" = database ]; then kind=vitest; fi
-  if [ -s "$LOGS/$1.json" ]; then node scripts/gate-check.mjs "$kind" order "$LOGS/$1.json" | tee "$LOGS/$1.order" | sed 's/^/     order: /'; fi
+  local report
+  for report in "$@"; do
+    if [ -s "$LOGS/$report.json" ]; then
+      echo "     order of $report: $(node scripts/gate-check.mjs "$([ "$report" = database ] && echo vitest || echo playwright)" order "$LOGS/$report.json")"
+    fi
+  done
 }
 # Another order of the database tests with every commit, the same one for the same commit.
 SEED=$((16#${COMMIT:0:7}))
 
 echo "$COMMIT, database tests in the order of seed $SEED"
+run tree watch_tree
 run image image
-run listed listed
 # Some unit tests measure time, and browsers on a busy machine see pages before they answer: the unit tests share the
 # processors with the build alone, the parts with nothing.
-if [ -z "$ONLY" ]; then run unit pnpm test; fi
+if [ -z "$ONLY" ]; then
+  run listed listed
+  run unit pnpm test
+fi
 
-while ((${#name[@]})); do
+red=()
+while ((${#name[@]} > 1)); do
   code=0
   wait -n -p pid "${!name[@]}" || code=$?
   job=${name[$pid]} took=$((SECONDS - began[$pid]))
   unset "name[$pid]"
   if ((code)); then
-    tail -n 60 "$LOGS/$job.log"
-    order "$job"
+    # Playwright lists what failed at the end, everything before it is progress.
+    if [[ $job = part-* ]]; then sed -n '/^  1) /,$p' "$LOGS/$job.log"; else tail -n 60 "$LOGS/$job.log"; fi
     echo "RED: $job after $took s (exit code $code)"
-    exit 1
+    red+=("$job")
+  else
+    echo "ok   $job, $took s"
   fi
-  echo "ok   $job, $took s"
-  if [[ $job = database || $job = part-* ]]; then order "$job"; fi
+  case $job in
+    part-1) order part-0 part-1 ;;
+    part-* | database) order "$job" ;;
+  esac
+  if ((code)) && [[ $job != part-* ]]; then exit 1; fi
   if [ "$job" = unit ]; then
     run types pnpm typecheck
     run lint pnpm lint
     run database database
   fi
-  if ((${#name[@]} == 0)) && [ -z "${PARTS_RUN:-}" ]; then
+  if ((${#name[@]} == 1)) && [ -z "${PARTS_RUN:-}" ]; then
     PARTS_RUN=1
     echo "     every part on $(<"$LOGS/image.id")"
     for n in ${ONLY:-$(seq "$PARTS")}; do run "part-$n" part "$n"; done
   fi
 done
 
-node scripts/gate-check.mjs playwright "$LOGS/listed.json" "$LOGS"/part-*.json || { echo "RED: the parts did not run exactly what is listed"; exit 1; }
+if [ -z "$ONLY" ]; then
+  node scripts/gate-check.mjs playwright "$LOGS/listed.json" "$LOGS"/part-*.json || { echo "RED: the parts did not run exactly what is listed"; red+=(check); }
+fi
 unchanged
+if ((${#red[@]})); then echo "RED: ${red[*]}"; exit 1; fi
 if [ -n "$ONLY" ]; then echo "part $ONLY passed; the gate is all of them"; else echo "GREEN $COMMIT"; fi
