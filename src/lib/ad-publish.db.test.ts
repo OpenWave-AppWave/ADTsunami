@@ -50,6 +50,9 @@ let instagram: { id: string; username: string } | null;
 let promotable: string[];
 let named: boolean;
 let unread: string | null;
+/** Objects the source does not know, and whether it still reads the ad account: Meta answers a lost right like a deletion. */
+let hidden: Set<string>;
+let accountRead: boolean;
 /** An ad set that was there before, in a campaign of its own per account, as Meta answers it now (`joinable` changes it). */
 const JOINED: Record<string, { campaign: string; adset: string }> = { [NATIVE]: { campaign: "96000", adset: "96001" }, [ZERNIO]: { campaign: "97000", adset: "97001" } };
 let joinable: Record<string, unknown>;
@@ -272,6 +275,8 @@ beforeEach(() => {
   promotable = [PAGE];
   named = true;
   unread = null;
+  hidden = new Set();
+  accountRead = true;
   videoAnswer = "ready";
   storage = "https://z.r2.cloudflarestorage.com/temp/a.mp4?sig=1";
   meanwhile = null;
@@ -295,6 +300,10 @@ beforeEach(() => {
         if (failing.how !== "refuse") throw new DOMException("t", "TimeoutError");
         return zernioCall ? json({ error: { code: "invalid_field_value" } }, 400) : json({ error: { message: "no", type: "OAuthException", code: 100 } }, 400);
       }
+    }
+    if (method === "GET") {
+      const lost = hidden.has(path.split("/")[zernioCall ? 2 : 1]) || (!accountRead && path.includes("/act_"));
+      if (lost) return zernioCall ? json({ error: { code: "resource_not_found" } }, 404) : json({ error: { message: "Unsupported get request", type: "GraphMethodException", code: 100, error_subcode: 33 } }, 400);
     }
     if (text.includes("upload_phase=transfer")) await meanwhile?.();
     return zernioCall ? zernio(method, path) : meta(method, path, text);
@@ -1028,6 +1037,24 @@ describe("deleting what a publish created", () => {
     expect(await deleteCreated(memberId, gone.key)).toEqual({ ok: true });
     expect(writes).toEqual([]);
     expect((await publish(gone.key)).state).toBe("deleted");
+  });
+
+  it.each([NATIVE, ZERNIO])("never calls deleted what it only lost sight of: %s", async (account) => {
+    const mine = input(account);
+    await published(mine);
+    const { progress } = await publish(mine.key);
+    hidden = new Set([progress.campaign, progress.adset, progress.ad].flatMap((o) => o?.id ?? []));
+    writes = [];
+
+    // The account is out of reach too: the right is gone, and the publish stays open.
+    accountRead = false;
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: false, error: "no_access" });
+    expect(await publish(mine.key)).toMatchObject({ state: "created", runningUntil: null });
+
+    accountRead = true;
+    expect(await deleteCreated(memberId, mine.key)).toEqual({ ok: true, missing: true });
+    expect(await publish(mine.key)).toMatchObject({ state: "deleted", errorCode: "objects_missing" });
+    expect(writes).toEqual([]);
   });
 
   it("through Zernio deletes the campaign an ad deleted elsewhere left behind", async () => {

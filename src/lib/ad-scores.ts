@@ -57,9 +57,14 @@ export const renewals = (account: Account) => sql`(
   ) c join ad a on a.ad_account_id = ${account.id} and (a.id = c.object_id or a.adset_id = c.object_id)
   group by 1)`;
 
-/** The ads that became another one within a period (`renewals`), and the day: over that period they cannot be judged. */
-export async function renewedIn(account: Account, { since, until }: { since: string; until: string }): Promise<Map<string, string>> {
-  const { rows } = await db.execute<{ id: string; day: string }>(sql`select renewed_id id, renewed_on::text as day from ${renewals(account)} n where renewed_on between ${since} and ${until}`);
+/**
+ * The ads that became another one within a period (`renewals`), and the day. `mixed`: only those with spend or leads of the
+ * period from before that day, whose figures are of both and cannot be judged; one new or off until then has no others.
+ */
+export async function renewedIn(account: Account, { since, until }: { since: string; until: string }, mixed = false): Promise<Map<string, string>> {
+  const before = sql`and (exists (select 1 from ad_day d where d.ad_id = renewed_id and d.day >= ${since} and d.day < renewed_on and d.spend > 0)
+    or exists (select 1 from lead l where l.ad_id = renewed_id and ${counted} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date >= ${since} and (l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date < renewed_on))`;
+  const { rows } = await db.execute<{ id: string; day: string }>(sql`select renewed_id id, renewed_on::text as day from ${renewals(account)} n where renewed_on between ${since} and ${until} ${mixed ? before : sql``}`);
   return new Map(rows.map((r) => [r.id, r.day]));
 }
 

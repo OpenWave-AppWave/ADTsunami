@@ -362,7 +362,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
     db.execute<Record<TreeLevel, string>>(sql`select ${sql.join(TREE_LEVELS.map((level) => sql`(select count(*) from (${listed(account.id, level, scope, f)}) v) ${sql.raw(level)}`), sql`, `)}`),
     scopeTotals(),
     comparable ? scopeBefore() : NOTHING,
-    f.level === "ad" ? renewedIn(account, f.period) : null,
+    f.level === "ad" ? renewedIn(account, f.period, true) : null,
   ]);
   // Meta's row holds everything of the scope; a list that leaves out what was shown (archived, deleted) has other sums.
   const covers = whole && !f.q && !f.state && Number(page.rows[0]?.all_impressions ?? 0) === now.sums.impressions;

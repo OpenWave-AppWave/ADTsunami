@@ -317,7 +317,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   transaction (`settleStep`). A failed Zernio ad job is sent again under a new key only when Zernio said it left nothing
   (`leftNothing`), otherwise never (`publish_parts_left`). "Delete created" removes the highest object that holds nothing else (campaign, else our ad
   set, else our ad) and refuses (`not_only_ours`) otherwise, and while nobody knows whether one of its objects was made
-  (`delete_unknown`). What was archived or deleted elsewhere is left out; with nothing left the publish closes as deleted.
+  (`delete_unknown`). What was archived or deleted elsewhere is left out; with nothing left the publish closes as deleted. An
+  object Meta or Zernio does not know is never called deleted: the ad account is read too (`lookAtSwitch`), and the publish stays
+  open (`no_access`) or closes with `objects_missing`.
 - A change (014) applies only with a preview the member saw (`change_preview`, 10 min, same key, object and value).
   The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
   read live; a value that moved meanwhile closes the row `changed_meanwhile`. Nothing is resumed without the budget it

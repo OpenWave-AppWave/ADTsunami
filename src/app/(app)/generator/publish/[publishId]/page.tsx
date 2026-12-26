@@ -36,6 +36,8 @@ export default async function PublishResultPage({ params }: Props) {
   const { plan } = detail;
   const reason = detail.errorCode && errorText(tAll, detail.errorCode);
   const objects = detail.state === "deleted" ? [] : detail.objects;
+  // Closed because Meta does not know the objects any more: nobody saw that they were deleted.
+  const missing = detail.state === "deleted" && detail.errorCode === "objects_missing";
   // A run holds a lease while it works; a running publish whose lease ran out is not moving, so it gets no water.
   const live = detail.state === "running" && detail.runningUntil !== null && detail.runningUntil > new Date();
   // Nothing went wrong: Meta or Zernio is still working on it.
@@ -66,7 +68,7 @@ export default async function PublishResultPage({ params }: Props) {
           />
         </>
       ) : (
-        <p className="max-w-prose text-sm text-text-secondary">{t(`result.intro.${detail.state}`)}</p>
+        <p className="max-w-prose text-sm text-text-secondary">{t(`result.intro.${missing ? "missing" : detail.state}`)}</p>
       )}
       {reason && detail.state === "failed" && (
         <p role="alert" className={waiting ? "max-w-prose text-sm text-warning" : "text-sm text-destructive"}>
@@ -83,7 +85,7 @@ export default async function PublishResultPage({ params }: Props) {
             </span>
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <Badge variant={s.state ? STEP_TONE[s.state] : "neutral"}>{t(`result.stepStates.${s.state ?? "notYet"}`)}</Badge>
-              {s.id && linkable(s.step) && detail.state !== "deleted" && (
+              {s.id && linkable(s.step) && (detail.state !== "deleted" || missing) && (
                 <a href={adsManagerUrl(detail.adAccountId, s.step, s.id)} target="_blank" rel="noopener noreferrer" className="text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline">
                   {t("result.openAdsManager")}
                   <span className="sr-only">
@@ -187,7 +189,7 @@ export default async function PublishResultPage({ params }: Props) {
           variant="plain"
           aria-labelledby="publish-state-title"
           title={<span id="publish-state-title">{t("result.stepsTitle")}</span>}
-          action={<Badge variant={waiting ? "neutral" : STATE_TONE[detail.state]}>{t(`result.states.${detail.state}`)}</Badge>}
+          action={<Badge variant={waiting ? "neutral" : STATE_TONE[detail.state]}>{t(`result.states.${missing ? "missing" : detail.state}`)}</Badge>}
           bodyClassName="grid gap-5"
         >
           {progress}

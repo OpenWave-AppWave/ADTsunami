@@ -449,9 +449,11 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
     basis: ads.basis,
     bestAds: ranked.best,
     weakestAds: ranked.weakest,
-    /** Ads with a verdict, of those that can get one: for leads of forms, and all of them known. */
+    /** Ads with a verdict, of those that can get one: for leads of forms, all of them known, and not changed within the period. */
     judgedAds: ranked.judged,
-    judgeableAds: ads.rows.filter((r) => !["otherGoal", "leadsUnread"].includes(r.verdict.reasons[0]?.kind)).length,
+    judgeableAds: ads.rows.filter((r) => !["otherGoal", "leadsUnread", "changed"].includes(r.verdict.reasons[0]?.kind)).length,
+    /** Ads left without a verdict because they were changed: whatever they cost, nothing here says it. */
+    changedAds: ads.rows.filter((r) => r.verdict.reasons[0]?.kind === "changed").length,
     /** Only days that were read: the others are not known, not 0. */
     series: { unit: "day" as const, points: days.filter(({ day }) => since(day) && synced !== null && day <= synced.day).map(({ day, spend, leads }) => ({ date: day, spend, leads })) },
   };

@@ -793,6 +793,19 @@ describe("autopilot", () => {
       expect(writes).toEqual([]);
     });
 
+    it("asks the switches again after the last read of the budget", async () => {
+      await turnOn(["cut_budget"]);
+      await runPlan(ACCOUNT, { ai: false, memberId: null });
+      let trees = 0;
+      onRequest = async (method, id) => {
+        if (method === "TREE") trees++;
+        // The first read after the ads were looked at the second time is the last one before the write.
+        else if (trees === 2 && id === CAMPAIGN && method === "GET") await setAutopilotAllowed(memberId, false);
+      };
+      expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 0, stopped: "autopilot_off" });
+      expect(writes).toEqual([]);
+    });
+
     it("leaves the budget of a campaign alone once none of its ads can be shown", async () => {
       await turnOn(["cut_budget"]);
       await runPlan(ACCOUNT, { ai: false, memberId: null });

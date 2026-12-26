@@ -1897,8 +1897,7 @@
         "unknown": "Not enough data",
         "otherGoal": "Other goal",
         "leadsUnread": "Not judged",
-        "changed": "Changed {date}",
-        "changedSince": "Judged from that day on"
+        "changed": "Changed {date}. Pick a period from the next day on."
       },
       "laneHelp": {
         "scale": "Cheaper than the basis: give them more budget.",
@@ -1930,7 +1929,7 @@
         "noSpend": "{leads, plural, one {# lead} other {# leads}} but no spend stored for this period",
         "otherGoal": "Not for leads from forms: not judged by cost per lead",
         "leadsUnread": "We cannot be sure we have all its leads: not judged by them",
-        "changed": "Changed within this period: the figures are of both versions of the ad"
+        "changed": "Changed within this period: to judge it, pick a period from the next day on"
       },
       "quadrant": {
         "title": "Spend and cost per lead",
@@ -4110,13 +4109,15 @@
         "running": "In progress",
         "created": "Created, paused",
         "failed": "Not finished",
-        "deleted": "Deleted"
+        "deleted": "Deleted",
+        "missing": "Not found"
       },
       "intro": {
         "running": "This publish stopped partway. What already exists in Meta is listed below. Finish it, or create the ad again from the same texts.",
         "created": "Everything was created paused.",
         "failed": "It stopped before the end. What exists is listed below: continue from there, or delete it.",
-        "deleted": "What this publish created in Meta was deleted."
+        "deleted": "What this publish created in Meta was deleted.",
+        "missing": "We can no longer find these objects at Meta, so there is nothing to delete here. If you do not know what became of them, check in Ads Manager."
       },
       "stepsTitle": "What was made in Meta",
       "steps": {
@@ -4146,6 +4147,7 @@
       "deleteBody": "Deletes the paused campaign, ad set and ad in Meta. The image, the video and the form stay if they were made, as they spend nothing. Works only while all of them are still paused.",
       "deleteConfirm": "Delete in Meta",
       "deleted": "Deleted in Meta.",
+      "missing": "We can no longer find these objects at Meta.",
       "activateTitle": "Switch the ad on",
       "activateIntro": "Each switch reads the object live from Meta and asks you to confirm. The ad delivers only when the campaign, the ad set and the ad are all active.",
       "existingCampaign": "{name} is the campaign you chose; its switch stays as it was.",
@@ -5367,6 +5369,7 @@
         "tired": "Tired"
       },
       "none": "Nothing with enough data to judge needs a reaction now.",
+      "noneOfJudged": "Nothing we judged needs a reaction now.",
       "notJudged": "Costs are not judged, because we do not have figures for the whole period.",
       "more": "{count, plural, one {Show # more} other {Show # more}}"
     },
@@ -5400,6 +5403,8 @@
       "facts": "{spend}, {leads, plural, one {# lead} other {# leads}}",
       "noBest": "No ad is clearly cheaper than the target or the average.",
       "noWeakest": "No ad is clearly too expensive.",
+      "noWeakestOfJudged": "None of the judged ads is clearly too expensive.",
+      "changed": "{count, plural, one {# ad is not judged, because it was changed in this period. To judge it, pick a period from the day after the change on.} other {# ads are not judged, because they were changed in this period. To judge them, pick a period from the day after the change on.}}",
       "notEnough": "{count, plural, =0 {There were no ads collecting leads from forms in this period.} one {Not enough data: # ad has spent too little and has too few leads to judge.} other {Not enough data: none of the # ads has enough spend or leads to judge.}}",
       "allBest": "All to scale",
       "allWeakest": "All to stop",
@@ -5501,6 +5506,7 @@
       "won": "Won"
     },
     "nothingToFix": "Nothing needs attention now.",
+    "nothingOfJudged": "Nothing that was judged needs attention now. {count, plural, one {# ad is not judged, because it was changed in this period.} other {# ads are not judged, because they were changed in this period.}}",
     "words": {
       "lead": {
         "term": "Lead",

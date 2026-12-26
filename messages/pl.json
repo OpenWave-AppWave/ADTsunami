@@ -1897,8 +1897,7 @@
         "unknown": "Za mało danych",
         "otherGoal": "Inny cel",
         "leadsUnread": "Bez oceny",
-        "changed": "Zmieniona {date}",
-        "changedSince": "Oceniamy od tego dnia"
+        "changed": "Zmieniona {date}. Wybierz okres od następnego dnia."
       },
       "laneHelp": {
         "scale": "Taniej niż punkt odniesienia: daj im większy budżet.",
@@ -1930,7 +1929,7 @@
         "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie",
         "otherGoal": "Nie zbiera leadów z formularzy: bez oceny po koszcie leada",
         "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach",
-        "changed": "Zmieniona w tym okresie: liczby są z obu wersji reklamy"
+        "changed": "Zmieniona w tym okresie: żeby ją ocenić, wybierz okres od następnego dnia"
       },
       "quadrant": {
         "title": "Wydatek a koszt leada",
@@ -4110,13 +4109,15 @@
         "running": "W toku",
         "created": "Utworzone, wstrzymane",
         "failed": "Niedokończone",
-        "deleted": "Usunięte"
+        "deleted": "Usunięte",
+        "missing": "Nie znaleziono"
       },
       "intro": {
         "running": "Ta publikacja zatrzymała się w trakcie. Poniżej widać, co już powstało w Meta. Dokończ ją albo utwórz reklamę jeszcze raz z tych samych tekstów.",
         "created": "Wszystko powstało wstrzymane.",
         "failed": "Publikacja zatrzymała się przed końcem. Poniżej widać, co już istnieje: dokończ ją albo usuń utworzone.",
-        "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte."
+        "deleted": "To, co ta publikacja utworzyła w Meta, zostało usunięte.",
+        "missing": "Nie znajdujemy już tych obiektów w Meta, więc nie ma tu czego usuwać. Jeśli nie wiesz, co się z nimi stało, sprawdź to w Menedżerze reklam."
       },
       "stepsTitle": "Co powstało w Meta",
       "steps": {
@@ -4146,6 +4147,7 @@
       "deleteBody": "Usuwa w Meta wstrzymaną kampanię, zestaw reklam i reklamę. Obraz, film i formularz zostają, jeśli powstały, bo nic nie wydają. Działa tylko wtedy, gdy wszystko jest nadal wstrzymane.",
       "deleteConfirm": "Usuń w Meta",
       "deleted": "Usunięte w Meta.",
+      "missing": "Nie znajdujemy już tych obiektów w Meta.",
       "activateTitle": "Włącz reklamę",
       "activateIntro": "Każdy przełącznik czyta obiekt na żywo z Meta i prosi o potwierdzenie. Reklama wyświetla się dopiero, gdy kampania, zestaw reklam i reklama są aktywne.",
       "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
@@ -5367,6 +5369,7 @@
         "tired": "Zmęczona"
       },
       "none": "Nic, co ma dość danych do oceny, nie wymaga teraz reakcji.",
+      "noneOfJudged": "Nic z tego, co oceniliśmy, nie wymaga teraz reakcji.",
       "notJudged": "Kosztów nie oceniamy, bo nie mamy danych z całego okresu.",
       "more": "{count, plural, one {Pokaż jeszcze #} few {Pokaż jeszcze #} many {Pokaż jeszcze #} other {Pokaż jeszcze #}}"
     },
@@ -5400,6 +5403,8 @@
       "facts": "{spend}, {leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}",
       "noBest": "Żadna reklama nie jest wyraźnie tańsza od celu lub średniej.",
       "noWeakest": "Żadna reklama nie jest wyraźnie za droga.",
+      "noWeakestOfJudged": "Żadna z ocenionych reklam nie jest wyraźnie za droga.",
+      "changed": "{count, plural, one {# reklamy nie oceniamy, bo zmieniła się w tym okresie. Żeby ją ocenić, wybierz okres od dnia po zmianie.} other {# reklam nie oceniamy, bo zmieniły się w tym okresie. Żeby je ocenić, wybierz okres od dnia po zmianie.}}",
       "notEnough": "{count, plural, =0 {W tym okresie nie było reklam zbierających leady z formularzy.} one {Za mało danych: # reklama wydała za mało i ma za mało leadów, żeby ją ocenić.} few {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} many {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.} other {Za mało danych: żadna z # reklam nie ma dość wydatków ani leadów, żeby ją ocenić.}}",
       "allBest": "Wszystkie do skalowania",
       "allWeakest": "Wszystkie do wyłączenia",
@@ -5501,6 +5506,7 @@
       "won": "Wygrane"
     },
     "nothingToFix": "Nic nie wymaga teraz uwagi.",
+    "nothingOfJudged": "Nic z tego, co oceniono, nie wymaga teraz uwagi. {count, plural, one {# reklama jest bez oceny, bo zmieniła się w tym okresie.} few {# reklamy są bez oceny, bo zmieniły się w tym okresie.} many {# reklam jest bez oceny, bo zmieniły się w tym okresie.} other {# reklamy jest bez oceny, bo zmieniły się w tym okresie.}}",
     "words": {
       "lead": {
         "term": "Lead",

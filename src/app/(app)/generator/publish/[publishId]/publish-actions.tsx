@@ -31,7 +31,7 @@ export function PublishActions({ id, joined, canContinue, canDelete }: { id: str
       if (!result.ok) return setError(errorText(result.error));
       setDeleting(false);
       // With a video on the way the page itself shows how it goes.
-      if (!("running" in result && result.running)) toast({ title: t(action === "continuePublish" ? "continued" : "deleted") });
+      if (!("running" in result && result.running)) toast({ title: t(action === "continuePublish" ? "continued" : "missing" in result && result.missing ? "missing" : "deleted") });
     });
 
   return (

@@ -713,19 +713,24 @@ async function adsIn(credentials: graph.NativeCredentials, adsetId: string): Pro
 
 /**
  * What of a publish's objects (top first) is still there, read live: all of it must be paused. What an archived or
- * deleted one held went with it.
+ * deleted one held went with it. `missing`: Meta does not know one of them, which does not say that it was deleted.
  */
-async function remaining(source: Source, objects: Created[]): Promise<{ lives: Map<string, LiveObject> } | { error: string }> {
+async function remaining(source: Source, adAccountId: string, objects: Created[]): Promise<{ lives: Map<string, LiveObject>; missing: boolean } | { error: string }> {
   const lives = new Map<string, LiveObject>();
+  let missing = false;
   for (const object of objects) {
-    const seen = await lookAtSwitch(source, object);
+    const seen = await lookAtSwitch(source, object, adAccountId);
     if (!seen.ok) return { error: readError(seen.error, source.kind) };
     const { object: live, value } = seen.value;
-    if (!live || isGone(value)) break;
+    if (isGone(value)) break;
+    if (!live) {
+      missing = true;
+      continue;
+    }
     if (value !== "paused") return { error: "not_paused" };
     lives.set(object.id, live);
   }
-  return { lives };
+  return { lives, missing };
 }
 const isGone = (value: string | null) => value === "archived" || value === "deleted";
 
@@ -746,12 +751,12 @@ async function ownTop(credentials: graph.NativeCredentials, objects: Created[], 
   return (campaignOurs ? campaignLeft : adsetOurs ? (adsetLeft ?? adLeft) : adLeft) ?? { error: "not_only_ours" };
 }
 
-/** What "Delete created" may delete as everything is now, read live, or why it may not; null when all of it is gone already. */
-async function deletable(source: Source, { plan, progress }: Pick<Row, "plan" | "progress">, objects: Created[]): Promise<Created | { error: string } | null> {
-  const left = await remaining(source, objects);
+/** What "Delete created" may delete as everything is now, read live, or why it may not; `gone` when nothing is left (`missing`: not found, instead of reported as deleted). */
+async function deletable(source: Source, { adAccountId, plan, progress }: Pick<Row, "adAccountId" | "plan" | "progress">, objects: Created[]): Promise<Created | { error: string } | { gone: "deleted" | "missing" }> {
+  const left = await remaining(source, adAccountId, objects);
   if ("error" in left) return left;
-  const { lives } = left;
-  if (!lives.size) return null;
+  const { lives, missing } = left;
+  if (!lives.size) return { gone: missing ? "missing" : "deleted" };
   if (source.kind === "native") return ownTop(source.credentials, objects, lives);
   // Zernio takes an ad set or a campaign it once made away with its last ad: one that was there before must keep another.
   const joined = plan.adset ? ({ type: "adset", id: plan.adset.id } as const) : plan.campaign.kind === "existing" ? ({ type: "campaign", id: plan.campaign.id } as const) : null;
@@ -777,12 +782,13 @@ async function deletable(source: Source, { plan, progress }: Pick<Row, "plan" | 
  * when the pending row holds the object, so that nothing switched on in between goes) and only
  * through the connection it was published with. Natively the highest object that holds nothing else goes (a campaign
  * takes its ad set and ad with it, an ad set its ad); a campaign or ad set that also holds other ad sets or ads stays.
- * What was archived or deleted elsewhere is left out; with nothing left the publish closes as deleted.
+ * What was archived or deleted elsewhere is left out; with nothing left the publish closes as deleted, or, when Meta
+ * does not know its objects any more, with `objects_missing`: nobody saw that they were deleted.
  * Refused while nobody knows whether one of its objects was made at all.
  * Through Zernio the ad, while it is there (Zernio deletes the ad set and campaign it made only once they hold nothing else). Images, videos
  * and forms stay (they spend nothing).
  */
-export async function deleteCreated(memberId: string, id: string): Promise<Result> {
+export async function deleteCreated(memberId: string, id: string): Promise<Result<{ missing?: true }>> {
   // `running` with its lease over: a run the server did not live to finish.
   const row = await claim(id, ["created", "failed", "running"]);
   if (!row) return { ok: false, error: "publish_busy" };
@@ -802,10 +808,12 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   const objects = createdObjects(row);
   if (!objects.length || (source.kind === "zernio" && !objects.some((o) => o.type === "ad"))) return done("deleted", null);
   const top = await deletable(source, row, objects);
-  if (!top) {
-    // Our copy still shows them: the sync reads that they are gone.
+  if ("gone" in top) {
+    // Our copy still shows them: the sync reads what became of them.
     await syncSoon(row.adAccountId);
-    return done("deleted", null);
+    if (top.gone === "deleted") return done("deleted", null);
+    await release(id, "deleted", "objects_missing");
+    return { ok: true, missing: true };
   }
   if ("error" in top) return done(row.state, top.error);
   // A resume still on its way, of the object itself or of one that goes with it, may switch it on after the last read.
@@ -832,7 +840,7 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
     .returning({ id: adChange.id });
   if (!change) return done(row.state, "change_in_progress");
   const still = await deletable(source, row, objects);
-  const moved = still && "error" in still ? still.error : still?.id === top.id ? null : "changed_meanwhile";
+  const moved = "error" in still ? still.error : "id" in still && still.id === top.id ? null : "changed_meanwhile";
   if (moved) {
     await closeChange(change.id, { errorCode: moved });
     return done(row.state, moved);
@@ -842,9 +850,9 @@ export async function deleteCreated(memberId: string, id: string): Promise<Resul
   if (!result.ok || result.status < 200 || result.status >= 300) {
     const code = createError(source.kind, result);
     const unanswered = code === "outcome_unknown" || code === "zernio_unavailable";
-    // Without an answer it may be deleted all the same: the object itself says.
-    const after = unanswered ? await lookAtSwitch(source, top) : null;
-    if (!after?.ok || !isGone(after.value.value)) {
+    // Without an answer it may be deleted all the same: the object itself says. It was read right before, so one that is missing now went with it.
+    const after = unanswered ? await lookAtSwitch(source, top, row.adAccountId) : null;
+    if (!after?.ok || !(isGone(after.value.value) || after.value.value === "missing")) {
       const error = unanswered ? "change_unknown" : code;
       await closeChange(change.id, { errorCode: error });
       return done(row.state, code.startsWith("meta_") || (code.startsWith("zernio_") && !unanswered) ? "delete_refused" : error);

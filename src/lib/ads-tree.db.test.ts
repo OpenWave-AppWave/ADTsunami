@@ -3,6 +3,7 @@ import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adAccountGoal, adChange, adDay, adset, campaign, campaignGoal, lead } from "@/db/schema";
 import { accountTotals, adAnalysis, analysisRows, parseAnalysisFilters, RATIOS, ratiosOf, type Sums, sumsOf } from "@/lib/ad-analysis";
+import { analysisPanel } from "@/lib/analysis-panel";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { adsTree, parseTreeFilters, TREE_LEVELS, TREE_PAGE, TREE_SORTS, type TreeLevel } from "@/lib/ads-tree";
 import { syncWindow } from "@/lib/ads-sync";
@@ -477,12 +478,15 @@ it("an ad changed within the period is not judged by the figures of both its ver
   // New in every run: the history cannot be emptied.
   const [id, now] = [`2${Date.now()}`, new Date()];
   const shop = { id: `${id}1`, timeZone: "Europe/Warsaw", currency: "PLN" };
-  const [name, before] = [`${id}3`, `${id}4`];
+  const [name, before, fresh, led] = [`${id}3`, `${id}4`, `${id}6`, `${id}7`];
+  const all = [id, name, before, fresh, led];
   await db.insert(adAccount).values({ ...shop, name: "Zmiany", status: 1, tracked: true, ...synced });
   await db.insert(adAccountGoal).values({ adAccountId: shop.id, targetCpl: "20" });
   await db.insert(campaign).values({ id: `${id}2`, adAccountId: shop.id, name: "Zima", status: "active" });
-  await db.insert(ad).values([id, name, before].map((a) => ({ id: a, adAccountId: shop.id, campaignId: `${id}2`, adsetId: `${id}5`, name: a, status: "active" as const, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
-  await db.insert(adDay).values([id, name, before].map((adId) => ({ adId, day: TODAY, adAccountId: shop.id, campaignId: `${id}2`, adsetId: `${id}5`, spend: "300", impressions: BigInt(1000), clicks: BigInt(20) })));
+  await db.insert(ad).values(all.map((a) => ({ id: a, adAccountId: shop.id, campaignId: `${id}2`, adsetId: `${id}5`, name: a, status: "active" as const, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
+  await db.insert(adDay).values([...all.map((adId) => [adId, 0, "300"]), [id, 5, "10"], [fresh, 40, "10"], [led, 5, "0"]].map(([adId, back, spend]) => ({ adId: adId as string, day: addDays(TODAY, -Number(back)), adAccountId: shop.id, campaignId: `${id}2`, adsetId: `${id}5`, spend: spend as string, impressions: BigInt(1000), clicks: BigInt(20) })));
+  // A lead from before the change is of the former ad, too.
+  await db.insert(lead).values({ metaLeadId: randomUUID(), source: "native", adAccountId: shop.id, adId: led, createdTime: new Date(now.getTime() - 5 * 86_400_000) });
   await knowLeads();
   const member = await createMember(`tree.${randomBytes(4).toString("hex")}@db-test.example`, "Tree", "db-test-password-1234");
   if (!member.ok) throw new Error("member");
@@ -493,10 +497,14 @@ it("an ad changed within the period is not judged by the figures of both its ver
   await edited(id, '{"text":"Nowa"}', 0);
   await edited(name, '{"name":"Nowa"}', 0);
   await edited(before, '{"text":"Nowa"}', 60);
+  // New, or off until then: everything it spent in the period is of the ad as it is.
+  await edited(fresh, '{"text":"Nowa"}', 0);
+  await edited(led, '{"text":"Nowa"}', 0);
   const { rows } = await adsTree(shop, parseTreeFilters({ level: "ad" }, TODAY), DEFAULT_SCORE_RULES);
   const analysis = await adAnalysis(shop, parseAnalysisFilters({}, TODAY, null), DEFAULT_SCORE_RULES);
   for (const verdicts of [new Map(rows.map((r) => [r.id, r.verdict])), new Map(analysis.rows.map((r) => [r.key, r.verdict]))]) {
-    expect(verdicts.get(id)).toEqual({ lane: "unknown", reasons: [{ kind: "changed", on: TODAY }] });
-    expect([name, before].map((a) => verdicts.get(a)?.lane)).toEqual(["stop", "stop"]);
+    for (const mixed of [id, led]) expect(verdicts.get(mixed)).toEqual({ lane: "unknown", reasons: [{ kind: "changed", on: TODAY }] });
+    expect([name, before, fresh].map((a) => verdicts.get(a)?.lane)).toEqual(["stop", "stop", "stop"]);
   }
+  expect(await analysisPanel({ ...shop, name: "Zmiany" }, parseAnalysisFilters({}, TODAY, null).period, DEFAULT_SCORE_RULES)).toMatchObject({ changedAds: 2, judgeableAds: 3, judgedAds: 3 });
 });

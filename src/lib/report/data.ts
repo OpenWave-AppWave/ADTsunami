@@ -116,6 +116,8 @@ export const teamReport = clientReport.extend({
   funnel: z.array(z.object({ step: z.enum(FUNNEL_STEPS), count: amount, rate: amount, of: z.enum(["impressions", "linkClicks", "leads"]).nullable(), change, worst: z.boolean() })),
   /** What needs attention: the object's name and why, with its number, in the report's language. */
   attention: z.array(z.object({ name: line(MAX_NAME), why: line(400) })),
+  /** Ads without a verdict because they were changed within the period; drafts from before it was counted have none. */
+  changedAds: z.number().default(0),
 });
 
 /** Digits after the point of an amount in this currency: 0 for JPY. */

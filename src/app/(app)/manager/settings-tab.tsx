@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Radio, Switch } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import type { AiProvider } from "@/db/schema";
-import { answered } from "@/lib/answered";
+import { answered, readAgain } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
 import { hormozi, type ManagerRules } from "@/lib/manager/engine";
 import type { ManagerAccount } from "@/lib/manager/view";
@@ -39,11 +39,7 @@ function useSave(okText: string) {
       const result = await answered(run());
       if (!result.ok) {
         failed?.();
-        // It may have been saved: the page shows what holds as soon as it can be read. Offline a refresh would leave the page.
-        if (result.error === "network") {
-          if (navigator.onLine) router.refresh();
-          else window.addEventListener("online", () => router.refresh(), { once: true });
-        }
+        readAgain(result.error, router.refresh);
         return setMessage({ error: errorText(result.error ?? "generic") });
       }
       setMessage({ success: okText });

@@ -393,6 +393,8 @@ export type Applied = {
   movedTo?: (value: string | null) => string | null;
   /** The guard makes other writes first, which take long: the object is read once more after it. */
   again?: boolean;
+  /** Asked after the `again` read, from the database alone: that read may have taken as long as the first. */
+  last?: () => Promise<string | null>;
   /** The code of a refused write that another write of the same change came before, when the object is surely as it was. */
   failed?: string;
   /** Further rows of ours that follow the outcome. */
@@ -586,7 +588,7 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
  * through `adsWrite`, reads the value back and records the outcome.
  */
 export async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
-  const { found, request, before, look, again, reached, failed, movedTo } = applied;
+  const { found, request, before, look, again, last, reached, failed, movedTo } = applied;
   const moved = (seen: Outcome<Look>) =>
     !seen.ok
       ? readError(seen.error, source.kind)
@@ -598,7 +600,7 @@ export async function send(changeId: string, source: Source, applied: Applied, g
   let refused = moved(live) ?? (await guard?.()) ?? null;
   if (!refused && again) {
     live = await look();
-    refused = moved(live);
+    refused = moved(live) ?? (await last?.()) ?? null;
   }
   if (refused) {
     // Nothing was sent, so the row must not read as a write that got no answer (`MAY_HAVE_LANDED`).
@@ -725,6 +727,8 @@ export type AutopilotChange = {
   check: (tx: Tx, before: string, after: string) => Promise<string | null>;
   /** Asked once more right before `adsWrite` (the switches); an error code closes the row failed with it. */
   guard: () => Promise<string | null>;
+  /** Asked after the last live read of a budget, from the database alone (`Applied.last`). */
+  last: () => Promise<string | null>;
 };
 export type AutopilotOutcome = ChangeOutcome & { changeId?: string };
 
@@ -794,7 +798,7 @@ export async function applyAutopilotChange(change: AutopilotChange): Promise<Aut
     return { ok: false, error: "change_in_progress" };
   }
   if ("error" in recorded) return { ok: false, error: recorded.error };
-  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null, look: () => lookAt(source, request), again: change.field !== "status" }, change.guard)), changeId: recorded.id };
+  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null, look: () => lookAt(source, request), again: change.field !== "status", last: change.last }, change.guard)), changeId: recorded.id };
 }
 
 // ---- The team setting: email and Slack about changes (default on)

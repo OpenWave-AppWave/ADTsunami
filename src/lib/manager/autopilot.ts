@@ -159,7 +159,8 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     };
     // Once more right before the write: somebody may have paused the other ads in Ads Manager, and a member dismissed the
     // row or lowered a cap during the live reads.
-    const guard = async () => (await adsProblem(p.objectType, row.objectId)) ?? (recorded ? within(db, ...recorded) : "not_open");
+    const last = async () => (recorded ? within(db, ...recorded) : "not_open");
+    const guard = async () => (await adsProblem(p.objectType, row.objectId)) ?? (await last());
     const result = await applyAutopilotChange({
       recommendationId: row.id,
       target: { type: p.objectType, id: row.objectId },
@@ -167,6 +168,7 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
       decide,
       check,
       guard,
+      last,
     });
     // What this run changed is read again before the next increase.
     if (p.type === "budget") budgets = null;

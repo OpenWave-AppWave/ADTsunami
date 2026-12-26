@@ -39,6 +39,7 @@ const frozen = (over: Partial<AnalysisPanel> = {}, rest: Partial<Frozen> = {}): 
     weakestAds: [ad("3", "stop")],
     judgedAds: 3,
     judgeableAds: 3,
+    changedAds: 0,
     series: { unit: "day", points: [{ date: "2026-11-01", spend: 500, leads: 10 }] },
     ...over,
   },

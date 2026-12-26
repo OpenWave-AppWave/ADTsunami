@@ -11,7 +11,7 @@ const SHOWN = 5;
 const TONE = { over: "danger", noLeads: "danger", rejected: "danger", tired: "warning" } as const;
 
 /** FR-4: what to look at first, each with why and a way to it. Nothing is changed from here. */
-export async function AttentionPanel({ panel: { account, attention, unread, whole, failed }, className }: { panel: AnalysisPanel; className?: string }) {
+export async function AttentionPanel({ panel: { account, attention, unread, whole, failed, changedAds }, className }: { panel: AnalysisPanel; className?: string }) {
   const [t, format] = await Promise.all([getTranslations("analysis"), getFormatter()]);
   const say = { t, format, currency: account.currency };
   const line = (a: Attention) => (
@@ -41,7 +41,7 @@ export async function AttentionPanel({ panel: { account, attention, unread, whol
       )}
       {attention.length === 0 ? (
         // Nothing to do is said only when everything was looked at.
-        !(whole.now && (failed.includes("rejected") || failed.includes("tired"))) && <p className="text-sm text-text-secondary">{t(whole.now ? "attention.none" : "attention.notJudged")}</p>
+        !(whole.now && (failed.includes("rejected") || failed.includes("tired"))) && <p className="text-sm text-text-secondary">{whole.now && changedAds ? `${t("attention.noneOfJudged")} ${t("ads.changed", { count: changedAds })}` : t(whole.now ? "attention.none" : "attention.notJudged")}</p>
       ) : (
         <div className="glass-dense">
           <ol className={list}>{attention.slice(0, SHOWN).map(line)}</ol>

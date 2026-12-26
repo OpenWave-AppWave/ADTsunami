@@ -441,7 +441,7 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
 export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules, known?: LeadKnowledge) {
   const [leads, whole] = await Promise.all([known ?? leadsOf(account.id, f.period), storedWhole(account.id, f.period.since)]);
   const open = f.campaign ? { type: "campaign" as const, id: f.campaign } : f.adset ? { type: "adset" as const, id: f.adset } : null;
-  const [raw, totals, max, renewed] = await Promise.all([analysisRows(account, f, whole), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open), f.level === "ad" ? renewedIn(account, f.period) : null]);
+  const [raw, totals, max, renewed] = await Promise.all([analysisRows(account, f, whole), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open), f.level === "ad" ? renewedIn(account, f.period, true) : null]);
   // One campaign open: everything in it is judged by its maximum, if it has one.
   const basis = ownBasis(max, verdictBasis(totals.target, totals.basis));
   const accountCpq = div(totals.basis.spend, totals.basis.qualified);

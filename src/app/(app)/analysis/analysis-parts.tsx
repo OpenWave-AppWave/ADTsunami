@@ -35,9 +35,9 @@ export function LaneBadge({ verdict: { lane, reasons } }: { verdict: Verdict }) 
     return (
       <span className="inline-grid justify-items-start gap-0.5">
         <Badge variant={variant} icon={<Icon aria-hidden />}>
-          {t("changed", { date: format.dateTime(new Date(reason.on), { day: "numeric", month: "short", timeZone: "UTC" }) })}
+          {t("leadsUnread")}
         </Badge>
-        <span className="text-xs font-normal text-text-secondary">{t("changedSince")}</span>
+        <span className="text-xs font-normal text-text-secondary">{t("changed", { date: format.dateTime(new Date(reason.on), { day: "numeric", month: "short", timeZone: "UTC" }) })}</span>
       </span>
     );
   return (

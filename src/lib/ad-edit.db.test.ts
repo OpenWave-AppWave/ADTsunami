@@ -789,6 +789,29 @@ describe("archiving and deleting", () => {
     expect(await applyRemove(memberId, (await removalOf({ type: "campaign", id: "100" }, "deleted", "Zima")).request)).toMatchObject({ ok: true });
   });
 
+  it.each([["111", NATIVE], ["211", ZERNIO]])("does not take an ad it lost sight of for a deleted one: %s", async (id, account) => {
+    let reads = true;
+    let gone = false;
+    const unknown = () => (account === NATIVE ? json({ error: { code: 100, error_subcode: 33 } }, 400) : json({ error: { code: "resource_not_found" } }, 404));
+    answer = (call) => {
+      if (call.path.includes(`act_${account}`) && (call.path.endsWith("/dsa-defaults") || account === NATIVE)) {
+        return !reads ? unknown() : account === NATIVE ? json({ id: `act_${NATIVE}` }) : json({ beneficiary: null, payor: null });
+      }
+      const write = account === NATIVE ? call.method === "POST" && call.path === `/${id}` : call.method === "DELETE";
+      if (write) gone = true;
+      if (write) return json({ error: { code: account === NATIVE ? 2 : "internal_error" } }, 500);
+      return gone && call.path.includes(`/${id}`) ? unknown() : null;
+    };
+    const first = await removalOf({ type: "ad", id }, "deleted", "Reklama 1");
+    reads = false;
+    expect(await applyRemove(memberId, first.request)).toEqual({ ok: false, error: "change_unknown" });
+    // With the account in sight, an ad that was there right before the write went with it.
+    gone = false;
+    const second = await removalOf({ type: "ad", id }, "deleted", "Reklama 1");
+    reads = true;
+    expect(await applyRemove(memberId, second.request)).toMatchObject({ ok: true });
+  });
+
   it("does not take an unreadable switch for a deletion", async () => {
     const { request } = await removalOf({ type: "ad", id: "211" }, "deleted", "Reklama 1");
     let asked = false;
