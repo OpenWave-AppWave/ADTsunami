@@ -203,7 +203,7 @@ export async function runBackfill(claim: Claim, deps: { provider?: (c: Connectio
     }
     const result = await provider.days(account.id, chunk.since, chunk.until, deadline);
     if (!result.ok) {
-      if (result.error.kind === "transient" && result.error.code === "deadline") await outOfTime(account.id);
+      if (result.error.kind === "transient" && result.error.code === "deadline") await outOfTime(account.id, connection.kind, "older data");
       await fail(result.error);
       break;
     }
