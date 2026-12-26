@@ -504,6 +504,8 @@ export async function takeApart(memberId: string, adId: string, locale: Locale, 
     if (!allow(`library-idea:${memberId}`, IDEAS_PER_HOUR, HOUR)) return { ok: false, error: "rate_limited" };
     // Two members at once pay once: there is one web process.
     going = (async (): Promise<Result> => {
+      // Somebody else's call may have ended between our reading of the ad and here.
+      if ((await read())?.idea) return { ok: true };
       const user = `TASK: library_idea\n${JSON.stringify({ kind, texts: bodies.slice(0, 3).map((b) => b.slice(0, 3000)), headlines: titles.slice(0, 5), descriptions: descriptions.slice(0, 5) })}`;
       const answer = await askAi({ purpose: "idea", system: ideaSystem(locale), user, schema: ideaSchema, memberId, maxTokens: 1500 });
       if (!answer.ok) return answer;
