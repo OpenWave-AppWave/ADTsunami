@@ -59,7 +59,7 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
   const [pictures, setPictures] = useState(form.pictures);
   const [picture, setPicture] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const { videos, add: addVideo, remove: removeVideo } = useOwnVideos(form.videos);
+  const { videos, add: addVideo, retry: retryVideo, remove: removeVideo } = useOwnVideos(form.videos);
   const [video, setVideo] = useState<string | null>(null);
   const [pickingVideo, setPickingVideo] = useState(false);
   const ownVideo = videos.find((v) => v.id === video && v.status === "ready");
@@ -205,7 +205,7 @@ export function AdForm({ form, back }: { form: AdEditForm; back: string }) {
                         <legend className="mb-2 text-sm font-medium">{t("video.legend")}</legend>
                         <div className="grid grid-cols-2 gap-3 @xl:grid-cols-3">
                           {videos.map((v, n) => (
-                            <VideoCell key={v.id} video={v} name={t("video.option", { n: n + 1 })} group="ad-video" checked={video === v.id} onChoose={() => setVideo(v.id)} onRemove={() => void removeVideo(v.id)} />
+                            <VideoCell key={v.id} video={v} name={t("video.option", { n: n + 1 })} group="ad-video" checked={video === v.id} onChoose={() => setVideo(v.id)} onRetry={() => void retryVideo(v.id)} onRemove={() => void removeVideo(v.id)} />
                           ))}
                         </div>
                       </fieldset>

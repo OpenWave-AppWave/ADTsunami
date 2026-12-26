@@ -2,6 +2,7 @@ import { z } from "zod";
 import { memberForRequest, unauthorized } from "@/lib/api-auth";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
+import { readCapped } from "@/lib/read-capped";
 import { startUpload } from "@/lib/recordings";
 
 const input = z.object({ name: z.string().max(1000), size: z.number().int(), type: z.string().max(200) });
@@ -10,20 +11,9 @@ const MAX_BODY = 4096;
 
 /** The JSON body, read up to MAX_BODY bytes and never further (the proxy does not cap this route); null otherwise. */
 async function readJson(request: Request): Promise<unknown> {
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY || !request.body) return null;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = request.body.getReader();
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.byteLength;
-    if (size > MAX_BODY) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(chunk.value);
-  }
+  const body = await readCapped(request, MAX_BODY);
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return body && JSON.parse(body.toString("utf8"));
   } catch {
     return null;
   }

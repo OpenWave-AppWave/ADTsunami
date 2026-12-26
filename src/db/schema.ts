@@ -165,6 +165,7 @@ export const SETTING_NAMES = [
   "manager_rules",
   "manager_autopilot_global",
   "report_brand",
+  "worker_beat",
 ] as const;
 
 /**
@@ -181,7 +182,7 @@ export const SETTING_NAMES = [
  * `openrouter` (team API key, encrypted, with the speech-to-text and summary model ids, feature 018, and the monthly AI
  * budget, feature 019), `ai_text` (the manager's AI provider and model), `manager_rules` (the plan's thresholds),
  * `manager_autopilot_global` (the team's autopilot switch, default on), `report_brand` (the colour and the logo, in base64,
- * of PDF reports, feature 028).
+ * of PDF reports, feature 028), `worker_beat` (no setting: its `updated_at` is the worker's last sign of life).
  */
 export const appSetting = pgTable(
   "app_setting",
@@ -395,7 +396,8 @@ export const NOTIFICATION_CHANNELS = ["email", "slack"] as const;
 
 /**
  * Outbox: one row per transition and channel, inserted in the transition's transaction; the worker claims and sends it
- * (up to 3 attempts when the channel fails as a whole).
+ * for 24 hours, then dropped. `retry_at` is also the claim: a row on its way has it 10 minutes ahead. `waiting_for`: once
+ * the message went to some, the ids of the members it did not reach; null means everybody it is for.
  */
 export const notification = pgTable(
   "notification",
@@ -411,6 +413,7 @@ export const notification = pgTable(
     sentAt: timestamp("sent_at"),
     attempts: integer("attempts").notNull().default(0),
     retryAt: timestamp("retry_at"),
+    waitingFor: text("waiting_for").array(),
   },
   (table) => [
     check("notification_kind_check", sql`${table.kind} in (${inList(NOTIFICATION_KINDS)})`),
@@ -418,6 +421,15 @@ export const notification = pgTable(
     index("notification_pending_idx").on(table.createdAt).where(sql`sent_at is null`),
   ],
 );
+
+/** A channel that does not work now: nothing is sent there until `paused_until`; the first message that goes deletes the row. */
+export const notificationPause = pgTable("notification_pause", {
+  channel: text("channel", { enum: NOTIFICATION_CHANNELS }).primaryKey(),
+  // In a row; 0 when nothing was tried, because no mail server is set.
+  failures: integer("failures").notNull(),
+  pausedAt: timestamp("paused_at").defaultNow().notNull(),
+  pausedUntil: timestamp("paused_until").notNull(),
+});
 
 // ---- Leads (feature 004)
 
@@ -987,7 +999,7 @@ export const adWindow = pgTable(
   (table) => [primaryKey({ columns: [table.adId, table.windowKey] }), index("ad_window_account_idx").on(table.adAccountId, table.windowKey)],
 );
 
-/** A digest claimed for a member and period (`daily:<day>` or `weekly:<monday>`): sent at most once, up to 3 attempts. */
+/** A digest claimed for a member and period (`daily:<day>` or `weekly:<monday>`): sent once, tried for as long as it is due. */
 export const digestSent = pgTable(
   "digest_sent",
   {
@@ -1460,6 +1472,8 @@ export const managerRecommendation = pgTable(
     check("manager_recommendation_status_check", sql`${table.status} in (${inList(RECOMMENDATION_STATUSES)})`),
     uniqueIndex("manager_recommendation_open_idx").on(table.adAccountId, table.kind, table.objectId).where(sql`status = 'open'`),
     index("manager_recommendation_account_idx").on(table.adAccountId, table.planDate),
+    // For deleting old runs, which looks for the rows of each.
+    index("manager_recommendation_run_idx").on(table.runId),
   ],
 );
 

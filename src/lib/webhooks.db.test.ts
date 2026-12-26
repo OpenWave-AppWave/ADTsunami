@@ -167,7 +167,7 @@ describe("ad account disabled transition", () => {
 describe("sending notifications", () => {
   beforeEach(clean);
 
-  it("emails every active member once, re-checking the state; nothing while mail is not configured", async () => {
+  it("emails every active member once, re-checking the state; waits while no mail server is set, for a day", async () => {
     const connectionId = await zernioConnection("zacc_7");
     await apply(event("account.disconnected", { object: { id: "zacc_7" } }));
     const sent: { to: string; subject: string }[] = [];
@@ -191,6 +191,18 @@ describe("sending notifications", () => {
     await apply(event("account.disconnected", { object: { id: "zacc_7" } }));
     let calls = 0;
     expect(await sendPendingNotifications(async () => (calls++, "not_configured" as const))).toBe(1);
+    expect(calls).toBe(1);
+    expect(await pending()).toHaveLength(1);
+    const pass = (minutes: number) => db.execute(sql`with p as (update notification_pause set paused_until = paused_until - ${minutes}::int * interval '1 minute') update notification set created_at = created_at - ${minutes}::int * interval '1 minute', retry_at = retry_at - ${minutes}::int * interval '1 minute' where sent_at is null`);
+    // Set within the day: it arrives at the next look, 5 minutes later.
+    await pass(6);
+    sent.length = 0;
+    expect(await sendPendingNotifications(send)).toBe(1);
+    expect(sent.map((m) => m.to)).toContain(`hooks.${tag}@db-test.example`);
+    // Not within the day: dropped.
+    await db.update(notification).set({ sentAt: null, attempts: 0, retryAt: null });
+    await pass(25 * 60);
+    expect(await sendPendingNotifications(async () => (calls++, "not_configured" as const))).toBe(0);
     expect(calls).toBe(1);
     expect(await pending()).toHaveLength(0);
   });

@@ -6,6 +6,12 @@ import { ImapFlow } from "imapflow";
 export const compose = (...args: string[]) => execFileSync("docker", ["compose", ...args], { encoding: "utf8" });
 export const sql = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-c", statement);
 
+/** Fails a spec that uploads at its start, with the reason: below 1 GB of free space the app refuses every upload and PDF report, and says so instead of what the spec waits for. */
+export function needsRoom() {
+  const free = Number(compose("exec", "-T", "web", "node", "-e", "const s = require('fs').statfsSync('/data/recordings'); console.log(s.bavail * s.bsize)"));
+  if (free < 1.1 * 1024 ** 3) throw new Error(`The recordings volume has ${(free / 1024 ** 3).toFixed(2)} GB free and this spec needs 1.1: make room on Docker's disk.`);
+}
+
 /** Every ad opens a form read whole a moment ago, and Meta counts no lead beside those a spec stored: the app judges by leads only what it knows them of. After a sync, for ads that exist. */
 export function knowLeads() {
   const read = Date.now();

@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray, like } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -16,6 +16,7 @@ import {
   deleteRecording,
   listRecordings,
   openRouterStatus,
+  pendingRecordings,
   processRecording,
   removeOpenRouterKey,
   retryRecording,
@@ -68,6 +69,7 @@ beforeAll(async () => {
   memberId = member.userId;
 });
 
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(async () => {
   await db.delete(appSetting).where(eq(appSetting.name, "openrouter"));
   const [row] = await db.insert(lead).values({ metaLeadId: `rec-${tag}-${randomBytes(4).toString("hex")}`, source: "native", organic: true, createdTime: new Date(), fullName: "Jan Test", intakeAt: new Date() }).returning({ id: lead.id });
@@ -122,7 +124,7 @@ describe("recording lifecycle", () => {
     expect(r).toMatchObject({ id, status: "done", mime: "audio/ogg", fileName: "rozmowa.ogg", error: null, summary: { agreements: ["Spotkanie w piątek"] }, createdBy: "Recording Tester" });
     expect(r.durationMs).toBeGreaterThan(1500);
     expect(r.segments?.map((s) => s.speaker)).toEqual([1, 2]);
-    expect(files(id)).toEqual(["", ".ogg"]);
+    expect(files(id)).toEqual([""]);
     const history = await db.select({ toValue: leadEvent.toValue }).from(leadEvent).where(and(eq(leadEvent.leadId, leadId), eq(leadEvent.type, "recording")));
     expect(history.map((h) => h.toValue)).toEqual(["uploaded", "transcribed"]);
 
@@ -156,11 +158,32 @@ describe("recording lifecycle", () => {
     const history = await db.select({ toValue: leadEvent.toValue, fromValue: leadEvent.fromValue }).from(leadEvent).where(and(eq(leadEvent.leadId, leadId), eq(leadEvent.toValue, "failed")));
     expect(history.map((h) => h.fromValue)).toEqual(["openrouter_unavailable", "too_long"]);
 
-    // Looks like Ogg, is not: ffprobe refuses it and the file is deleted.
+    // Looks like Ogg, is not: ffprobe refuses it, and only a member deletes the file.
     const fake = await upload(Buffer.concat([Buffer.from("OggS"), randomBytes(2000)]));
     expect(await processRecording(fake.id)).toBe("failed");
-    expect((await listRecordings(leadId))[0]).toMatchObject({ id: fake.id, status: "failed", error: "not_media" });
+    expect((await listRecordings(leadId))[0]).toMatchObject({ id: fake.id, status: "failed", error: "not_media", kept: true });
+    expect(files(fake.id)).toEqual([""]);
+    expect(await retryRecording(fake.id, async () => {})).toEqual({ ok: false, error: "not_retryable" });
+    expect(await deleteRecording(fake.id)).toEqual({ ok: true });
     expect(files(fake.id)).toEqual([]);
+  });
+
+  it("keeps a good recording for another try when the server kills ffprobe or has no room for ffmpeg", async () => {
+    const { id } = await upload(readFileSync(sine));
+    const tools = join(dir, "tools");
+    mkdirSync(tools, { recursive: true });
+    for (const [tool, script] of [["ffprobe", "kill -9 $$"], ["ffmpeg", "echo 'x: No space left on device' >&2; exit 228"]]) {
+      writeFileSync(join(tools, tool), `#!/bin/sh\n${script}\n`);
+      chmodSync(join(tools, tool), 0o755);
+      vi.stubEnv("PATH", `${tools}:${process.env.PATH}`);
+      expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("failed");
+      expect((await listRecordings(leadId))[0]).toMatchObject({ status: "failed", error: "transcode_failed", kept: true });
+      expect(files(id)).toEqual([""]);
+      expect(await retryRecording(id, async () => {})).toEqual({ ok: true });
+      vi.unstubAllEnvs();
+      rmSync(join(tools, tool));
+    }
+    expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("done");
   });
 
   it("refuses an upload without a key, and files that are no media or grow past their size, deleting them", async () => {
@@ -197,10 +220,27 @@ describe("recording lifecycle", () => {
   it("erasing the lead deletes its recordings and their files", async () => {
     const { id } = await upload(readFileSync(sine));
     await processRecording(id, { transcribe: twoSpeakers, summarize: summary });
-    expect(files(id)).toEqual(["", ".ogg"]);
+    expect(files(id)).toEqual([""]);
     expect(await eraseLead(leadId, memberId)).toEqual({ ok: true });
     expect(await listRecordings(leadId)).toEqual([]);
     expect(files(id)).toEqual([]);
+  });
+
+  it("the sweep finishes an upload whose file is whole, because the server failed at its very end", async () => {
+    const bytes = readFileSync(sine);
+    const ids = [];
+    for (const suffix of ["", ".part"]) {
+      const started = await startUpload({ leadId, memberId, fileName: "d.ogg", size: bytes.length, type: "audio/ogg" }, plenty);
+      if (!started.ok) throw new Error(started.error);
+      rmSync(join(dir, `${started.id}.part`));
+      writeFileSync(join(dir, `${started.id}${suffix}`), bytes);
+      ids.push(started.id);
+    }
+    await db.update(leadRecording).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(inArray(leadRecording.id, ids));
+    await sweepRecordings();
+    expect((await listRecordings(leadId)).map((r) => [r.status, r.mime])).toEqual([["uploaded", "audio/ogg"], ["uploaded", "audio/ogg"]]);
+    expect(await pendingRecordings()).toEqual(expect.arrayContaining(ids));
+    for (const id of ids) expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("done");
   });
 
   it("the sweep removes hour-old files without a recording and day-old unfinished uploads, and keeps the rest", async () => {
@@ -211,6 +251,10 @@ describe("recording lifecycle", () => {
     const old = new Date(Date.now() - 2 * 3_600_000);
     for (const name of [orphan, `${orphan}.ogg`, "notes.txt"]) utimesSync(join(dir, name), old, old);
     utimesSync(join(dir, kept.id), old, old);
+    // Audio left from before it was deleted with the transcript; one that is still transcribed keeps it.
+    const done = await upload(readFileSync(sine));
+    await db.update(leadRecording).set({ status: "done", transcript: "Dzień dobry." }).where(eq(leadRecording.id, done.id));
+    for (const id of [kept.id, done.id]) writeFileSync(join(dir, `${id}.ogg`), "x");
     const started = await startUpload({ leadId, memberId, fileName: "c.ogg", size: 100, type: "" }, plenty);
     if (!started.ok) throw new Error(started.error);
     await db.update(leadRecording).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(leadRecording.id, started.id));
@@ -220,7 +264,7 @@ describe("recording lifecycle", () => {
     expect(swept.abandoned).toBeGreaterThanOrEqual(1);
     expect(files(orphan)).toEqual([]);
     expect(files(fresh)).toEqual([""]);
-    expect(files(kept.id)).toEqual([""]);
+    expect([files(kept.id), files(done.id)]).toEqual([["", ".ogg"], [""]]);
     expect(files(started.id)).toEqual([]);
     expect(existsSync(join(dir, "notes.txt"))).toBe(true);
     expect(await db.select({ id: leadRecording.id }).from(leadRecording).where(inArray(leadRecording.id, [kept.id, started.id]))).toEqual([{ id: kept.id }]);

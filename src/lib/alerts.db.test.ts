@@ -359,7 +359,7 @@ describe("digests", () => {
     }
   });
 
-  it("try again after 10 minutes when sending failed, at most 3 times", async () => {
+  it("try again with a growing pause for as long as the day lasts, until the mail server is back", async () => {
     await saveNotificationPreferences(ids.c, { leadAlerts: "off", digest: "daily", alerts: true });
     const failing = async (m: SystemMessage[]) => m.map(() => "connection_refused" as const);
     await sendDueDigests(MONDAY, failing);
@@ -369,18 +369,27 @@ describe("digests", () => {
     expect((await count()).attempts).toBe(1);
     await sendDueDigests(new Date(MONDAY.getTime() + 11 * 60_000), failing);
     await sendDueDigests(new Date(MONDAY.getTime() + 22 * 60_000), failing);
-    expect((await count()).attempts).toBe(3);
+    expect((await count()).attempts).toBe(2);
+    for (const minutes of [32, 63, 104, 165, 226]) await sendDueDigests(new Date(MONDAY.getTime() + minutes * 60_000), failing);
+    expect(await count()).toMatchObject({ attempts: 7, sentAt: null });
     const out = outbox();
-    await sendDueDigests(new Date(MONDAY.getTime() + 40 * 60_000), out.send, out.post);
-    expect(ours(out.mails)).toEqual([]);
+    await sendDueDigests(new Date(MONDAY.getTime() + 287 * 60_000), out.send, out.post);
+    await sendDueDigests(new Date(MONDAY.getTime() + 400 * 60_000), out.send, out.post);
+    expect(ours(out.mails).map((m) => m.to)).toEqual([emails("c")]);
   });
 
   it("post the weekly Slack summary once when the team turned it on; the CLI helper sends one member's digest once", async () => {
     await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
     await db.insert(appSetting).values({ name: "slack_summary", value: JSON.stringify({ enabled: true, sentWeek: null }) });
     const out = outbox();
-    await sendDueDigests(MONDAY, out.send, out.post);
-    await sendDueDigests(new Date(MONDAY.getTime() + 60_000), out.send, out.post);
+    const at = (minutes: number) => new Date(MONDAY.getTime() + minutes * 60_000);
+    const down = vi.fn(async () => "slack_unavailable" as const);
+    await sendDueDigests(MONDAY, out.send, down);
+    await sendDueDigests(at(5), out.send, out.post);
+    expect([down.mock.calls.length, out.slack.length]).toEqual([1, 0]);
+    // Slack is back.
+    await sendDueDigests(at(10), out.send, out.post);
+    await sendDueDigests(at(60), out.send, out.post);
     expect(out.slack).toHaveLength(1);
     expect(out.slack[0]).toContain("Weekly summary");
 

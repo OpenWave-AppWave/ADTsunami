@@ -28,6 +28,8 @@ services:
     build: .
     command: ["node", "worker.mjs"]
     environment: *app-env
+    # Jobs that run get 30 s to end; Docker's 10 s would cut them off at every deployment.
+    stop_grace_period: 45s
     volumes:
       - recordings:/data/recordings
     # Healthy while the heartbeat file is under 90 s old: the worker rewrites it whenever pg-boss hands out a job and every

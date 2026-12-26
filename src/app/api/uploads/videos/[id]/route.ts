@@ -1,4 +1,4 @@
-import { appendVideo, cancelVideo } from "@/lib/ad-videos";
+import { appendVideo, cancelVideo, retryVideo } from "@/lib/ad-videos";
 import { memberForRequest, unauthorized } from "@/lib/api-auth";
 import { withoutQueryValues } from "@/lib/db";
 
@@ -13,7 +13,15 @@ export async function PUT(request: Request, { params }: RouteContext<"/api/uploa
   return Response.json(result, { status: result.ok ? 200 : (STATUS[result.error] ?? 400) });
 }
 
-/** Takes back the member's own upload: cancelled on the way, or refused. */
+/** Checks a refused video again after the server could not. */
+export async function POST(request: Request, { params }: RouteContext<"/api/uploads/videos/[id]">) {
+  const member = await memberForRequest(request);
+  if (!member) return unauthorized();
+  const result = await withoutQueryValues(retryVideo((await params).id));
+  return Response.json(result, { status: result.ok ? 200 : 404 });
+}
+
+/** Takes back the member's own upload on the way, or removes a refused video. */
 export async function DELETE(request: Request, { params }: RouteContext<"/api/uploads/videos/[id]">) {
   const member = await memberForRequest(request);
   if (!member) return unauthorized();

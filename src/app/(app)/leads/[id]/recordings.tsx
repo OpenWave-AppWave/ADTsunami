@@ -105,6 +105,7 @@ export async function Recordings({ leadId, recordings, configured, erased, remot
                 )}
                 {r.status === "uploading" && <p className="text-sm text-text-secondary">{t("status.uploading")}</p>}
                 {r.status === "failed" && r.error && <p className="text-sm text-destructive">{t("status.failed", { reason: reason(r.error) })}</p>}
+                {r.kept && <p className="text-sm text-text-secondary">{t("status.kept", { size })}</p>}
 
                 {r.summary && (
                   <div className="grid gap-4 text-sm">

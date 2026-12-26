@@ -21,8 +21,8 @@ import type { Result } from "@/lib/team";
 // Email digests and the weekly Slack summary (feature 010), sent by the worker in the team's time zone.
 
 const MESSAGES = { pl, en } as const;
-const MAX_ATTEMPTS = 3;
-const RETRY_MS = 10 * 60_000;
+const RETRY_MIN = 10;
+const RETRY_MAX_MIN = 60;
 // Thumbnails larger than this stay out of the email.
 const MAX_IMAGE = 300 * 1024;
 const TOP = 3;
@@ -30,7 +30,7 @@ const TOP = 3;
 // ---- Team settings
 
 const timeZoneStored = z.object({ timeZone: z.string() });
-const summaryStored = z.object({ enabled: z.boolean(), sentWeek: z.string().nullable() });
+const summaryStored = z.object({ enabled: z.boolean(), sentWeek: z.string().nullable(), retryAt: z.string().optional() });
 
 /** The team time zone digests follow (default Europe/Warsaw) and whether the weekly summary goes to Slack (default off). */
 export async function reportSettings() {
@@ -175,7 +175,7 @@ const render = (locale: Locale, timeZone: string): DigestRender => ({
 
 /**
  * Claims the period for active members matching `where` (alias `u` = user, `p` = member_preference): new rows, or
- * unsent ones whose last attempt is 10 minutes old (at most 3 attempts). Two workers never claim the same member.
+ * unsent ones whose last attempt is 10 minutes old, then 20 … at most an hour, for as long as the digest is due. Two workers never claim the same member.
  */
 async function claim(key: string, now: Date, where: SQL): Promise<Recipient[]> {
   const claimed = await db.execute<{ user_id: string }>(sql`
@@ -183,7 +183,7 @@ async function claim(key: string, now: Date, where: SQL): Promise<Recipient[]> {
     select u.id, ${key}, ${now.toISOString()} from "user" u left join member_preference p on p.user_id = u.id
     where u.deactivated_at is null and ${where}
     on conflict (user_id, period_key) do update set attempts = digest_sent.attempts + 1, attempted_at = excluded.attempted_at
-      where digest_sent.sent_at is null and digest_sent.attempts < ${MAX_ATTEMPTS} and digest_sent.attempted_at < ${new Date(now.getTime() - RETRY_MS).toISOString()}
+      where digest_sent.sent_at is null and digest_sent.attempted_at < ${now.toISOString()}::timestamp - least(digest_sent.attempts * ${RETRY_MIN}, ${RETRY_MAX_MIN}) * interval '1 minute'
     returning user_id`);
   const ids = claimed.rows.map((r) => r.user_id);
   if (!ids.length) return [];
@@ -207,14 +207,18 @@ async function deliver(key: string, recipients: Recipient[], data: DigestData, t
   return sent.length;
 }
 
-/** Claims this week for the Slack summary (once per week, while it is on). */
-async function claimSlackWeek(key: string): Promise<boolean> {
+/** Claims a try of this week's Slack summary, while it is on and not sent; the next one is 10 minutes later. */
+async function claimSlackWeek(key: string, now: Date): Promise<boolean> {
+  const next = new Date(now.getTime() + RETRY_MIN * 60_000).toISOString();
   const claimed = await db.execute(sql`
-    update app_setting set value = jsonb_set(value::jsonb, '{sentWeek}', to_jsonb(${key}::text))::text
+    update app_setting set value = jsonb_set(value::jsonb, '{retryAt}', to_jsonb(${next}::text))::text
     where name = 'slack_summary' and (value::jsonb ->> 'enabled')::boolean and (value::jsonb ->> 'sentWeek') is distinct from ${key}
+      and coalesce((value::jsonb ->> 'retryAt')::timestamptz <= ${now.toISOString()}::timestamptz, true)
     returning name`);
   return claimed.rows.length > 0;
 }
+
+const slackWeekSent = (key: string) => db.execute(sql`update app_setting set value = (jsonb_set(value::jsonb, '{sentWeek}', to_jsonb(${key}::text)) - 'retryAt')::text where name = 'slack_summary'`);
 
 /**
  * One worker tick: from 08:00 in the team time zone, the daily digest (yesterday) to members who chose daily, and on
@@ -234,9 +238,11 @@ export async function sendDueDigests(now = new Date(), send = sendSystemMails, p
     if (recipients.length) sent += await deliver(key, recipients, (data = await digestData(kind, period, previous, timeZone)), timeZone, send);
     if (kind !== "weekly" || !slackWeekly) continue;
     const slack = await slackWebhook();
-    if (!slack || !(await claimSlackWeek(key))) continue;
+    if (!slack || !(await claimSlackWeek(key, now))) continue;
     const error = await post(slack.url, digestSlack(data ?? (await digestData(kind, period, previous, timeZone)), render(slack.locale, timeZone)));
     if (error) console.error(`digest ${key}: Slack summary not sent (${error})`);
+    // An address Slack refuses is no better in 10 minutes.
+    if (error !== "slack_unavailable") await slackWeekSent(key);
   }
   return sent;
 }

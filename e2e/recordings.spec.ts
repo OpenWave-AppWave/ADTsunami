@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { createMember, expect, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, needsRoom, sql } from "./mail";
 
 // Call recordings (feature 018) against the fake OpenRouter (compose.dev.yaml: OPENROUTER_API_URL on fake-ads): the key in
 // Integrations, a 2-second audio file uploaded to a lead, transcribed by the worker with two speakers and summarised,
@@ -36,6 +36,7 @@ async function audit() {
 
 let member: ReturnType<typeof createMember>;
 test.beforeAll(async ({ browser }) => {
+  needsRoom();
   sql("delete from app_setting where name = 'openrouter';");
   leadId = value(`insert into lead (meta_lead_id, source, organic, created_time, full_name, intake_at) values ('e2e-recording-${run}', 'native', true, now(), 'Ewa Nagranie', now()) returning id;`);
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.218.0.1" } });

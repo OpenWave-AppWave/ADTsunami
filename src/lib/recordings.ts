@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { queueOceanEvents, queueRecording } from "@/lib/jobs";
 import { monthSpent } from "@/lib/ad-generator/service";
-import { CHUNK_BYTES, freeSpace, hasRoom, only, receivePart, recordingsDir, runMedia, sizeOf } from "@/lib/media-files";
+import { CHUNK_BYTES, freeSpace, hasRoom, judgedFile, only, receivePart, recordingsDir, runMedia, sizeOf, toolFailure } from "@/lib/media-files";
 import * as openrouter from "@/lib/openrouter";
 import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
@@ -236,24 +236,32 @@ export async function appendChunk(
   }
   const { received } = taken;
   if (received < row.sizeBytes) return { ok: true, received, done: false };
-  const mime = sniffMedia(await head(part), row.mime === "video/*");
-  if (!mime) {
+  const finished = await finishUpload({ id, ...row });
+  if (finished === "not_media") {
     await deleteRecording(id);
     return { ok: false, error: "not_media" };
   }
-  await rename(part, filePath(id));
-  const finished = await db.transaction(async (tx) => {
+  if (finished === "gone") return { ok: false, error: "not_found" };
+  await queue(id);
+  return { ok: true, received, done: true };
+}
+
+/** Takes a file that has arrived whole, by its first bytes, for the worker's queue; `gone`: deleted meanwhile. */
+async function finishUpload(row: Pick<typeof leadRecording.$inferSelect, "id" | "leadId" | "mime" | "createdById">): Promise<"done" | "not_media" | "gone"> {
+  const part = filePath(row.id, ".part");
+  const arrived = (await sizeOf(part)) ? part : filePath(row.id);
+  const mime = sniffMedia(await head(arrived), row.mime === "video/*");
+  if (!mime) return "not_media";
+  if (arrived === part) await rename(part, filePath(row.id));
+  return db.transaction(async (tx) => {
     const [updated] = await tx
       .update(leadRecording)
       .set({ status: "uploaded", mime })
-      .where(and(eq(leadRecording.id, id), eq(leadRecording.status, "uploading")))
+      .where(and(eq(leadRecording.id, row.id), eq(leadRecording.status, "uploading")))
       .returning({ id: leadRecording.id });
-    if (updated) await recordingEvent(tx, { leadId: row.leadId, actorId: memberId, toValue: "uploaded" });
-    return Boolean(updated);
+    if (updated) await recordingEvent(tx, { leadId: row.leadId, actorId: row.createdById, toValue: "uploaded" });
+    return updated ? "done" : "gone";
   });
-  if (!finished) return { ok: false, error: "not_found" };
-  await queue(id);
-  return { ok: true, received, done: true };
 }
 
 // ---- Lead page
@@ -261,12 +269,12 @@ export async function appendChunk(
 export type RecordingView = Pick<
   typeof leadRecording.$inferSelect,
   "id" | "fileName" | "mime" | "sizeBytes" | "durationMs" | "status" | "error" | "transcript" | "segments" | "summary" | "createdAt"
-> & { createdBy: string | null };
+> & { createdBy: string | null; /** A failed one whose file is still on the volume, until a member deletes it. */ kept: boolean };
 
 /** A lead's recordings, newest first, with their transcripts and summaries (personal data: shown to members only). */
 export async function listRecordings(leadId: string): Promise<RecordingView[]> {
   if (!isId(leadId)) return [];
-  return db
+  const rows = await db
     .select({
       id: leadRecording.id,
       fileName: leadRecording.fileName,
@@ -285,6 +293,7 @@ export async function listRecordings(leadId: string): Promise<RecordingView[]> {
     .leftJoin(user, eq(user.id, leadRecording.createdById))
     .where(eq(leadRecording.leadId, leadId))
     .orderBy(desc(leadRecording.createdAt), desc(leadRecording.id));
+  return Promise.all(rows.map(async (r) => ({ ...r, kept: r.status === "failed" && (await sizeOf(filePath(r.id))) !== undefined })));
 }
 
 /** The stored original for playback, once it is complete. */
@@ -360,24 +369,23 @@ const INPUT = only("mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,wav,avi,flac,amr,a
 
 export type Probe = { durationMs: number; audio: boolean; video: boolean };
 
-/** Duration and streams from ffprobe; null when it is no media file ffprobe can read. */
+/** Duration and streams from ffprobe; null when it is no media file ffprobe can read. Throws when ffprobe could not say (`judgedFile`). */
 export async function probeMedia(path: string): Promise<Probe | null> {
-  try {
-    const { stdout } = await runMedia("ffprobe", ["-v", "error", ...INPUT, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000 });
-    const info = z
-      .object({ format: z.object({ duration: z.coerce.number().optional() }), streams: z.array(z.object({ codec_type: z.string().optional(), disposition: z.object({ attached_pic: z.number().optional() }).optional() })) })
-      .parse(JSON.parse(stdout));
-    const duration = info.format.duration;
-    if (duration === undefined || !Number.isFinite(duration)) return null;
-    return {
-      durationMs: Math.round(duration * 1000),
-      audio: info.streams.some((s) => s.codec_type === "audio"),
-      // A cover picture in an audio file is no video.
-      video: info.streams.some((s) => s.codec_type === "video" && !s.disposition?.attached_pic),
-    };
-  } catch {
-    return null;
-  }
+  const answer = await runMedia("ffprobe", ["-v", "error", ...INPUT, "-print_format", "json", "-show_format", "-show_streams", path], { timeout: 120_000 }).catch((error) => {
+    if (judgedFile(error)) return null;
+    throw error;
+  });
+  if (!answer) return null;
+  const { data: info } = z
+    .object({ format: z.object({ duration: z.coerce.number() }), streams: z.array(z.object({ codec_type: z.string().optional(), disposition: z.object({ attached_pic: z.number().optional() }).optional() })) })
+    .safeParse(JSON.parse(answer.stdout));
+  if (!info) return null;
+  return {
+    durationMs: Math.round(info.format.duration * 1000),
+    audio: info.streams.some((s) => s.codec_type === "audio"),
+    // A cover picture in an audio file is no video.
+    video: info.streams.some((s) => s.codec_type === "video" && !s.disposition?.attached_pic),
+  };
 }
 
 /**
@@ -402,6 +410,7 @@ type ProcessDeps = {
 /**
  * Transcribes one recording (ffprobe → Opus → speech-to-text with speakers) and summarises it. A recording that has
  * its transcript is only summarised; a summary that fails keeps the transcript (done, summary null, the error code).
+ * Whatever fails, the original stays: only a member deletes it.
  * Transcript and summary are personal data: nothing of them is logged.
  */
 export async function processRecording(id: string, deps: ProcessDeps = {}): Promise<"done" | "failed" | "skipped"> {
@@ -412,7 +421,8 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
     .where(and(eq(leadRecording.id, id), inArray(leadRecording.status, ["uploaded", "processing"])))
     .returning();
   if (!row) return "skipped";
-  const fail = async (error: string) => {
+  const fail = async (error: string, thrown?: unknown) => {
+    console.error(`recordings: ${error}${thrown ? ` (${toolFailure(thrown) ?? "unknown"})` : ""}`);
     await db.transaction(async (tx) => {
       const [failed] = await tx.update(leadRecording).set({ status: "failed", error }).where(eq(leadRecording.id, id)).returning({ id: leadRecording.id });
       if (failed) await recordingEvent(tx, { leadId: row.leadId, toValue: "failed", fromValue: error });
@@ -424,19 +434,22 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
 
   let { transcript, segments } = row;
   if (transcript === null) {
-    const probe = await (deps.probe ?? probeMedia)(filePath(id));
-    if (!probe) {
-      await removeRecordingFiles([id]);
-      return fail("not_media");
+    let probe: Probe | null;
+    try {
+      probe = await (deps.probe ?? probeMedia)(filePath(id));
+    } catch (error) {
+      return fail("transcode_failed", error);
     }
+    if (!probe) return fail("not_media");
     const mime = sniffMedia(await head(filePath(id)), probe.video) ?? row.mime;
     if (probe.durationMs > MAX_DURATION_MS) return fail("too_long");
     await db.update(leadRecording).set({ durationMs: probe.durationMs, mime }).where(eq(leadRecording.id, id));
     if (!probe.audio) return fail("no_audio");
     try {
       await (deps.transcode ?? transcodeAudio)(filePath(id), filePath(id, ".ogg"));
-    } catch {
-      return fail("transcode_failed");
+    } catch (error) {
+      await rm(filePath(id, ".ogg"), { force: true });
+      return fail("transcode_failed", error);
     }
     if ((await stat(filePath(id, ".ogg"))).size > MAX_STT_BYTES) {
       await rm(filePath(id, ".ogg"), { force: true });
@@ -460,6 +473,8 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
       await removeRecordingFiles([id]);
       return "skipped";
     }
+    // Nothing reads the audio made for the transcription again.
+    await rm(filePath(id, ".ogg"), { force: true });
   }
 
   const [author] = row.createdById ? await db.select({ locale: user.locale }).from(user).where(eq(user.id, row.createdById)) : [];
@@ -483,10 +498,14 @@ export async function pendingRecordings() {
 const HOUR = 3_600_000;
 
 /**
- * Daily: uploads abandoned for a day are deleted, then files without a row (a lead deleted with its recordings, a
- * recording deleted mid-run) once they are an hour old, so an upload in progress is never touched.
+ * Daily, before what waits for the worker is queued: an upload whose file is whole, because the server failed at its very
+ * end, is finished. Uploads abandoned for a day are deleted, then files without a row (a lead deleted with its recordings, a
+ * recording deleted mid-run) once they are an hour old, so an upload in progress is never touched. The audio made for a
+ * transcript that is there goes too.
  */
 export async function sweepRecordings(now = new Date()): Promise<{ abandoned: number; orphans: number }> {
+  const open = await db.select({ id: leadRecording.id, leadId: leadRecording.leadId, mime: leadRecording.mime, createdById: leadRecording.createdById, sizeBytes: leadRecording.sizeBytes }).from(leadRecording).where(and(eq(leadRecording.status, "uploading"), lt(leadRecording.createdAt, new Date(now.getTime() - HOUR))));
+  for (const row of open) if (((await sizeOf(filePath(row.id))) ?? (await sizeOf(filePath(row.id, ".part")))) === row.sizeBytes) await finishUpload(row);
   const abandoned = await db
     .delete(leadRecording)
     .where(and(eq(leadRecording.status, "uploading"), lt(leadRecording.createdAt, new Date(now.getTime() - 24 * HOUR))))
@@ -499,9 +518,10 @@ export async function sweepRecordings(now = new Date()): Promise<{ abandoned: nu
     if (isId(id)) byId.set(id, [...(byId.get(id) ?? []), name]);
   }
   if (!byId.size) return { abandoned: abandoned.length, orphans: 0 };
-  const known = new Set((await db.select({ id: leadRecording.id }).from(leadRecording).where(inArray(leadRecording.id, [...byId.keys()]))).map((r) => r.id));
+  const known = new Map((await db.select({ id: leadRecording.id, transcribed: isNotNull(leadRecording.transcript).mapWith(Boolean) }).from(leadRecording).where(inArray(leadRecording.id, [...byId.keys()]))).map((r) => [r.id, r.transcribed]));
   let orphans = 0;
   for (const [id, files] of byId) {
+    if (known.get(id)) await rm(filePath(id, ".ogg"), { force: true });
     if (known.has(id)) continue;
     for (const name of files) {
       const path = join(recordingsDir(), name);

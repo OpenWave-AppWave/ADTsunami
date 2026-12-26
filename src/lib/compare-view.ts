@@ -77,8 +77,6 @@ export function compareQuery(p: CompareParams): URLSearchParams {
   return q;
 }
 
-export const periodDays = (p: Period) => daysBetween(p.since, p.until) + 1;
-
 /** One side's totals over its period (money in its account currency). */
 export type SideTotals = {
   spend: number;

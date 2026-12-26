@@ -48,9 +48,12 @@ export async function pauseFor(pressure: Window["pressure"] | undefined, adAccou
   if (pressure === "connection") await db.update(metaConnection).set({ waitUntil: later(metaConnection.waitUntil, pause) }).where(eq(metaConnection.id, connectionId));
 }
 
-/** One period read of an ad account; null when it failed. */
+/** One period read of an ad account; null when it failed, or while the account or its connection waits for the source's limits. */
 async function periodOf(provider: Provider | null, connection: Connection, level: PeriodLevel, adAccountId: string, since: string, until: string): Promise<PeriodById | null> {
+  const [account] = await db.select({ waitUntil: adAccount.waitUntil }).from(adAccount).where(eq(adAccount.id, adAccountId));
+  if ([account?.waitUntil, connection.waitUntil].some((wait) => wait && wait > new Date())) return null;
   const result = provider ? await withoutQueryValues(provider.reach(level, adAccountId, since, until)) : null;
+  if (result?.ok === false && result.error.kind === "rate_limited" && !result.error.local) await db.update(adAccount).set({ waitUntil: later(adAccount.waitUntil, result.error.until) }).where(eq(adAccount.id, adAccountId));
   if (!result?.ok) return null;
   await pauseFor(result.value.pressure, adAccountId, connection.id);
   return result.value.objects;

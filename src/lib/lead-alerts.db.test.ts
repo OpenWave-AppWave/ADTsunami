@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { appSetting, lead, leadEvent, memberPreference, metaConnection, notification, user } from "@/db/schema";
+import { adChange, appSetting, lead, leadEvent, memberPreference, metaConnection, notification, notificationPause, user } from "@/db/schema";
+import { UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
 import { applyAd } from "@/lib/ad-creatives";
 import { applyListing } from "@/lib/ad-accounts";
 import type { AdAccountInfo } from "@/lib/ads-types";
@@ -9,7 +10,7 @@ import { db } from "@/lib/db";
 import { queueLeadReminders, saveAlertSettings, saveNotificationPreferences, saveRouting, saveSlack } from "@/lib/lead-alerts";
 import { logContact, setFollowUp, updateLead } from "@/lib/leads";
 import { importZernioLead } from "@/lib/leads-import";
-import { sendPendingNotifications } from "@/lib/notifications";
+import { pruneOld, sendPendingNotifications } from "@/lib/notifications";
 import type { SystemMessage } from "@/lib/system-mail";
 import { createMember } from "@/lib/team";
 import type { ZernioLead } from "@/lib/zernio";
@@ -67,10 +68,13 @@ function outbox() {
     post: async (_url: string, text: string) => (slack.push(text), null),
   };
 }
+/** Lets time go by for everything that waits. */
+const pass = (minutes: number) => db.execute(sql`update notification_pause set paused_at = paused_at - ${sql.raw(String(minutes))} * interval '1 minute', paused_until = paused_until - ${sql.raw(String(minutes))} * interval '1 minute'; update app_setting set updated_at = updated_at - ${sql.raw(String(minutes))} * interval '1 minute' where name = 'slack'; ${passed(minutes)}`);
+const passed = (minutes: number) => sql.raw(`update notification set created_at = created_at - ${minutes} * interval '1 minute', retry_at = retry_at - ${minutes} * interval '1 minute' where sent_at is null`);
 const ours = (mails: SystemMessage[]) => mails.filter((m) => m.to.endsWith(`.${tag}@db-test.example`)).map((m) => m.to);
 
 async function clean() {
-  await db.execute(sql`delete from lead_event; delete from lead; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from notification`);
+  await db.execute(sql`delete from lead_event; delete from lead; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from notification; delete from notification_pause`);
   await db.delete(appSetting).where(sql`${appSetting.name} in ('lead_routing', 'lead_alerts', 'slack', 'zernio')`);
 }
 
@@ -183,21 +187,178 @@ describe("new-lead alerts", () => {
     expect(await pending()).toHaveLength(0);
   });
 
-  it("retry a failed Slack post up to 3 attempts without resending the email", async () => {
+  it("retry a failed Slack post for 24 hours with a growing pause, without resending the email", async () => {
     await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "pl");
     await importLead();
     let posts = 0;
     let mails = 0;
     const send = async (messages: SystemMessage[]) => ((mails += messages.length), messages.map(() => null));
     const post = async () => (posts++, "slack_unavailable" as const);
-    for (let i = 0; i < 4; i++) {
-      await sendPendingNotifications(send, post);
-      await db.update(notification).set({ retryAt: null });
-    }
-    expect(posts).toBe(3);
-    const sentOnce = mails;
     await sendPendingNotifications(send, post);
+    const sentOnce = mails;
+    const at: number[] = [];
+    for (let minute = 5; minute <= 25 * 60; minute += 5) {
+      const before = posts;
+      await pass(5);
+      await sendPendingNotifications(send, post);
+      if (posts > before) at.push(minute);
+    }
+    expect(at.slice(0, 5)).toEqual([5, 15, 30, 50, 75]);
+    // Then every hour, until the alert is a day old.
+    expect(at.slice(-2).map((m) => m - at.at(-3)!)).toEqual([60, 120]);
+    expect(at.at(-1)).toBeGreaterThan(22 * 60);
+    expect(at.at(-1)).toBeLessThanOrEqual(24 * 60);
+    expect(await pending()).toHaveLength(0);
     expect(mails).toBe(sentOnce);
+  });
+
+  it("arrive after an outage of the mail server: what waited as one summary, each member's own and only what is still true", async () => {
+    await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
+    await saveAlertSettings(ids.a, { slaMinutes: 15, includeContact: false });
+    const out = outbox();
+    let tries = 0;
+    const down = async (messages: SystemMessage[]) => (tries++, messages.map(() => "connection_refused" as const));
+    const leads = [];
+    for (let i = 0; i < 6; i++) leads.push((await importLead()).row);
+    // One try in a round, not one for each row.
+    await sendPendingNotifications(down, out.post);
+    expect(tries).toBe(1);
+    // Slack works: it got them all, and gets none again.
+    expect(out.slack).toHaveLength(6);
+    for (let i = 0; i < 45; i++) {
+      await pass(1);
+      await sendPendingNotifications(down, out.post);
+    }
+    expect(tries).toBeLessThan(8);
+    expect(out.slack).toHaveLength(6);
+
+    await updateLead(leads[0].id, ids.a, leads[0].version, { ownerId: ids.a });
+    await db.delete(lead).where(eq(lead.id, leads[1].id));
+    await pass(60);
+    await sendPendingNotifications(out.send, out.post);
+    const got = (key: keyof typeof ids) => out.mails.filter((m) => m.to === emails(key)).map((m) => Number(/\d+/.exec(m.subject)?.[0]));
+    expect([got("a"), got("b")]).toEqual([[5], [4]]);
+    expect(await pending()).toHaveLength(0);
+    await pass(60);
+    await sendPendingNotifications(out.send, out.post);
+    expect([got("a"), out.slack.length]).toEqual([[5], 6]);
+  });
+
+  it("of another kind go out a few a minute after an outage", async () => {
+    const connections = await db.insert(metaConnection).values(Array.from({ length: 12 }, (_, i) => ({ id: randomUUID(), kind: "zernio" as const, label: `Login ${i}`, zernioAccountId: `zacc_out_${i}`, status: "needs_reconnect" as const, problem: "meta_190" }))).returning({ id: metaConnection.id });
+    await db.insert(notification).values(connections.map((c) => ({ kind: "connection_broken" as const, subjectId: c.id })));
+    await pass(30);
+    const rounds = [];
+    for (let i = 0; i < 4; i++) {
+      const out = outbox();
+      await sendPendingNotifications(out.send, out.post);
+      rounds.push(out.mails.filter((m) => m.to === emails("a")).length);
+    }
+    expect(rounds).toEqual([5, 5, 2, 0]);
+  });
+
+  it("reach a member the server dropped in the middle, and nobody twice", async () => {
+    await saveNotificationPreferences(ids.b, { leadAlerts: "all", digest: "weekly", alerts: true });
+    const { row } = await importLead();
+    await updateLead(row.id, ids.a, row.version, { ownerId: ids.a });
+    const got: string[] = [];
+    /** The owner's mails are lost while the others' go. */
+    const half = async (messages: SystemMessage[]) => messages.map((m) => (m.to === emails("a") ? ("timeout" as const) : (got.push(m.to), null)));
+    const out = outbox();
+    await sendPendingNotifications(half, out.post);
+    expect(ours(got.map((to) => ({ to }) as SystemMessage))).toEqual([emails("b")]);
+    await pass(5);
+    await sendPendingNotifications(out.send, out.post);
+    expect(ours(out.mails)).toEqual([emails("a")]);
+
+    // As one summary: only the owner of these is left.
+    got.length = 0;
+    out.mails.length = 0;
+    for (let i = 0; i < 4; i++) {
+      const more = (await importLead()).row;
+      await updateLead(more.id, ids.a, more.version, { ownerId: ids.a });
+    }
+    await pass(11);
+    await sendPendingNotifications(half, out.post);
+    expect(got.filter((to) => to === emails("b"))).toHaveLength(1);
+    await pass(5);
+    await sendPendingNotifications(out.send, out.post);
+    expect(ours(out.mails)).toEqual([emails("a")]);
+    expect(out.mails[0].subject).toContain("4");
+    expect(await pending()).toHaveLength(0);
+  });
+
+  it("wait for the channel together: one try a pause however many there are, everything due after the first that goes, or a new setting", async () => {
+    const connections = await db.insert(metaConnection).values(Array.from({ length: 40 }, (_, i) => ({ id: randomUUID(), kind: "zernio" as const, label: `Login ${i}`, zernioAccountId: `zacc_pause_${i}`, status: "needs_reconnect" as const, problem: "meta_190" }))).returning({ id: metaConnection.id });
+    await db.insert(notification).values(connections.map((c) => ({ kind: "connection_broken" as const, subjectId: c.id })));
+    let tries = 0;
+    const refused = async (messages: SystemMessage[]) => (tries++, messages.map(() => "wrong_password" as const));
+    const out = outbox();
+    for (let minute = 0; minute < 12 * 60; minute += 5) {
+      await sendPendingNotifications(refused, out.post);
+      await pass(5);
+    }
+    // At 0, 5, 15 … 390 minutes, then every hour.
+    expect(tries).toBe(18);
+    // The password is corrected: not an hour later, but now.
+    await db.insert(appSetting).values({ name: "system_smtp", value: JSON.stringify({ trusted: true }), updatedAt: new Date() });
+    await db.update(notificationPause).set({ pausedUntil: new Date(Date.now() + 3_600_000) });
+    const { row } = await importLead();
+    await sendPendingNotifications(out.send, out.post);
+    await db.delete(appSetting).where(eq(appSetting.name, "system_smtp"));
+    expect(out.mails.some((m) => m.text.includes(row.id))).toBe(true);
+    expect(await db.select().from(notificationPause)).toEqual([]);
+    for (let i = 0; i < 7; i++) await sendPendingNotifications(out.send, out.post);
+    expect(await pending()).toHaveLength(0);
+  });
+
+  it("are no news after a day or once somebody took care of the lead", async () => {
+    const [old, contacted, moved, waiting] = [(await importLead()).row, (await importLead()).row, (await importLead()).row, (await importLead()).row];
+    await db.update(notification).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(notification.subjectId, old.id));
+    await logContact(contacted.id, ids.a, "call");
+    await updateLead(moved.id, ids.a, moved.version, { stage: "qualified" });
+    const out = outbox();
+    await sendPendingNotifications(out.send, out.post);
+    expect([old, contacted, moved, waiting].map((l) => out.mails.some((m) => m.text.includes(l.id)))).toEqual([false, false, false, true]);
+    expect(await pending()).toHaveLength(0);
+  });
+
+  it("about what autopilot changed, and every change of unknown outcome, outlast an outage and the clean-up", async () => {
+    const made = [];
+    for (const errorCode of [null, ...UNKNOWN_OUTCOMES]) {
+      const objectId = digits();
+      const [{ id }] = await db.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: OURS, objectType: "ad", objectId, objectName: `Ad ${objectId}`, field: "status", before: "active", after: "paused", actor: "autopilot", idempotencyKey: `autopilot:${randomUUID()}` }).returning({ id: adChange.id });
+      await db.update(adChange).set(errorCode ? { state: "failed", errorCode } : { state: "applied", readBack: "paused", appliedAt: new Date() }).where(eq(adChange.id, id));
+      await db.insert(notification).values({ kind: "ad_change", subjectId: id });
+      made.push({ objectId, errorCode });
+    }
+    const out = outbox();
+    await sendPendingNotifications(async (messages) => messages.map(() => "connection_refused" as const), out.post);
+    await pass(12 * 60);
+    await pruneOld();
+    for (let i = 0; i < 2; i++) await sendPendingNotifications(out.send, out.post);
+    const mails = out.mails.filter((m) => m.to === emails("a"));
+    for (const { objectId, errorCode } of made) {
+      const about = mails.filter((m) => m.subject.includes(objectId));
+      expect(about, String(errorCode)).toHaveLength(1);
+      expect(/^(Not known|Nie wiadomo)/.test(about[0].subject), `${errorCode}: ${about[0].subject}`).toBe(errorCode !== null);
+    }
+    expect(await pending()).toHaveLength(0);
+  });
+
+  it("claimed by a worker that was killed come back", async () => {
+    const { row } = await importLead();
+    // As a kill leaves it: the mail server never answers.
+    let started = () => {};
+    const sending = new Promise<void>((resolve) => (started = resolve));
+    void sendPendingNotifications(() => (started(), new Promise(() => {})), async () => null);
+    await sending;
+    const out = outbox();
+    await sendPendingNotifications(out.send, out.post);
+    expect(out.mails).toHaveLength(0);
+    await pass(11);
+    await sendPendingNotifications(out.send, out.post);
+    expect(out.mails.some((m) => m.text.includes(row.id))).toBe(true);
   });
 
   it("a row that throws is put back for another try and the rest of the batch is still sent", async () => {

@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { flat, pdfPages } from "../src/test/pdf-text";
 import { createMember, expect, newUserPage, openFields, signIn, test, toasts } from "./fixtures";
-import { compose, knowLeads, sql } from "./mail";
+import { compose, knowLeads, needsRoom, sql } from "./mail";
 
 // PDF reports (feature 028) against the fake Meta: the figures of the last 7 days, the worker's real PDF.
 test.describe.configure({ mode: "serial" });
@@ -29,6 +29,7 @@ async function download() {
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
+  needsRoom();
   sql(
     "delete from report; delete from ad_score; delete from ad_window; delete from lead; delete from ad_day; delete from campaign_day; delete from adset; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from app_setting where name in ('zernio', 'zernio_webhook');",
   );

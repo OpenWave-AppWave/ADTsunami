@@ -5,7 +5,7 @@ import { ad, adChange, type AdObject, adset, campaign, changePreview } from "@/d
 import { type Applied, byKey, type ChangeOutcome, type ChangeTarget, reachable, read, readError, readTree, recordChange, recordPreview, type Refused, send, shownPreview, type Source, syncSoon } from "@/lib/ad-changes";
 import { sameName } from "@/lib/ad-change-text";
 import { adStatus } from "@/lib/ad-preview";
-import { ownStatus } from "@/lib/ads-types";
+import { isNotFound, ownStatus } from "@/lib/ads-types";
 import { counted } from "@/lib/counted";
 import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
@@ -106,7 +106,7 @@ export async function lookAtSwitch(source: Source, target: ChangeTarget, adAccou
     const { status, delivery } = live.value;
     return { ok: true as const, value: { object: live.value, value: status === "other" ? ownStatus(delivery) : status } };
   }
-  if (live.error.kind !== "invalid" || !/^(meta_100_33$|zernio_(resource|ad)_not_found)/.test(live.error.code)) return live;
+  if (!isNotFound(live.error)) return live;
   // Any small live read of the account itself: its answer does not matter here.
   const account = source.kind === "native" ? await graph.dsaDefaults(source.credentials, adAccountId) : await zernio.dsaDefaults(source.key, source.accountId, adAccountId);
   if (account.ok) return { ok: true as const, value: { object: null, value: "missing" } };

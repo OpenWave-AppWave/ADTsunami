@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, signIn, test, toasts } from "./fixtures";
-import { compose, sql } from "./mail";
+import { compose, needsRoom, sql } from "./mail";
 
 // A member's own video (feature 022, FR-10) against the fake Runware, Meta and Zernio: uploaded in parts, checked by the
 // worker, chosen for a new ad and put into one that runs. Every write is a change the member confirmed; the film goes to
@@ -88,6 +88,7 @@ async function create() {
 const created = () => expect(page.getByText(t.states.created, { exact: true })).toBeVisible({ timeout: 60_000 });
 
 test.beforeAll(async ({ browser }) => {
+  needsRoom();
   sql(
     "delete from ad_video; delete from ad_publish; delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from ad_day; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook');",
   );

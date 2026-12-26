@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adAccount, adDay, adMedia } from "@/db/schema";
+import { ad, adAccount, adDay, adMedia, metaConnection } from "@/db/schema";
 import type { CreativeRead } from "@/lib/ad-preview";
 import { adForTeam, mediaFor, refreshCreativeNow, refreshCreatives, videoUrlFor } from "@/lib/ad-previews";
 import type { Outcome } from "@/lib/ads-types";
@@ -19,7 +20,7 @@ const carousel: CreativeRead = {
 };
 
 async function clean() {
-  await db.execute(sql`delete from lead_event; delete from lead; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account`);
+  await db.execute(sql`delete from lead_event; delete from lead; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`);
 }
 
 beforeEach(async () => {
@@ -89,9 +90,85 @@ describe("refreshCreatives (worker)", () => {
     expect(rows.every((r) => r.failures === 1)).toBe(true);
   });
 
+  it("asks nothing while the account or its connection waits, and leaves an account that has to wait alone", async () => {
+    const connectionId = randomUUID();
+    await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native" });
+    await db.update(adAccount).set({ connectionId }).where(eq(adAccount.id, "801"));
+    const later = new Date(now.getTime() + 3_600_000);
+    const read: string[] = [];
+    const works = { read: async (id: string) => (read.push(id), { ok: true as const, value: carousel }), image };
+    const wait = async (account: Date | null, connection: Date | null) => {
+      await db.update(adAccount).set({ waitUntil: account }).where(eq(adAccount.id, "801"));
+      await db.update(metaConnection).set({ waitUntil: connection });
+    };
+    await wait(later, null);
+    expect(await refreshCreatives(now, works)).toEqual({ due: 0, read: 0 });
+    await wait(null, later);
+    expect(await refreshCreatives(now, works)).toEqual({ due: 0, read: 0 });
+    expect(read).toEqual([]);
+
+    // Two accounts: the one that reached its limit is asked once, the other goes on.
+    await wait(null, null);
+    await db.update(adAccount).set({ tracked: true }).where(eq(adAccount.id, "802"));
+    const asked: string[] = [];
+    await refreshCreatives(now, { read: async (id, account) => (asked.push(id), account === "801" ? { ok: false, error: { kind: "rate_limited", until: later } } : { ok: true, value: carousel }), image });
+    expect(asked.sort()).toEqual(["11", "21"]);
+    const [limited] = await db.select().from(adAccount).where(eq(adAccount.id, "801"));
+    expect(limited.waitUntil).toEqual(later);
+    expect((await db.select().from(ad).where(eq(ad.id, "11")))[0]).toMatchObject({ creativeFailures: 0, creativeRetryAt: null });
+    expect(await refreshCreatives(new Date(now.getTime() + 60_000), works)).toEqual({ due: 0, read: 0 });
+    expect(await refreshCreatives(new Date(later.getTime() + 1000), works)).toEqual({ due: 2, read: 2 });
+  });
+
+  it("reads an ad that is gone until two days after its last results, then never again, and gives up on one Meta no longer has", async () => {
+    await db.delete(ad);
+    const day = (adId: string, at: string) => ({ adId, day: at, adAccountId: "801", campaignId: "c1", spend: "1", impressions: BigInt(1), clicks: BigInt(0) });
+    const gone = { adAccountId: "801", campaignId: "c1", ownStatus: "deleted" as const, effectiveStatus: "DELETED" };
+    await db.insert(ad).values([
+      { id: "51", ...gone },
+      { id: "52", ...gone },
+      { id: "53", ...gone, creativeFailures: 7 },
+      { id: "54", ...gone, creativeFailures: 8 },
+    ]);
+    // Older data was fetched for 51, 53 and 54; 52 ran until yesterday.
+    await db.insert(adDay).values([day("51", "2024-06-30"), day("52", "2026-12-15"), day("53", "2024-06-30"), day("54", "2024-06-30")]);
+    const reads = async (days: number) => {
+      const read: string[] = [];
+      await refreshCreatives(new Date(now.getTime() + days * 86_400_000), { read: async (id) => (read.push(id), id === "53" ? { ok: true, value: null } : { ok: true, value: carousel }), image: async () => null });
+      return read.sort();
+    };
+    expect(await reads(0)).toEqual(["51", "52", "53"]);
+    expect(await reads(1.1)).toEqual(["52"]);
+    expect(await reads(2.2)).toEqual([]);
+    expect(await reads(30)).toEqual([]);
+  });
+
+  it("does not give an ad up because the login was broken, only when Meta has no such ad", async () => {
+    await db.delete(ad);
+    await db.insert(ad).values({ id: "55", adAccountId: "801", campaignId: "c1", ownStatus: "active", effectiveStatus: "ACTIVE" });
+    await db.insert(adDay).values({ adId: "55", day: "2026-12-15", adAccountId: "801", campaignId: "c1", spend: "1", impressions: BigInt(1), clicks: BigInt(0) });
+    const answer = async (hours: number, error: { kind: "auth"; scope: "connection"; code: string } | { kind: "invalid"; code: string } | null) => {
+      const { due } = await refreshCreatives(new Date(now.getTime() + hours * 3_600_000), { read: async () => (error ? { ok: false, error } : { ok: true, value: carousel }), image: async () => null });
+      return [due, (await db.select().from(ad).where(eq(ad.id, "55")))[0].creativeFailures];
+    };
+    for (let hours = 0; hours < 100; hours += 7) await answer(hours, { kind: "auth", scope: "connection", code: "meta_190" });
+    await db.update(ad).set({ ownStatus: "archived", effectiveStatus: "ARCHIVED" });
+    expect(await answer(105, { kind: "auth", scope: "connection", code: "meta_190" })).toEqual([1, 7]);
+    // The login is repaired.
+    expect(await answer(112, null)).toEqual([1, 0]);
+
+    // Without access to the account Meta says of every ad that it does not know it.
+    await db.update(ad).set({ creativeFetchedAt: null, creativeFailures: 7, creativeRetryAt: null });
+    await db.update(adAccount).set({ access: "no_access" }).where(eq(adAccount.id, "801"));
+    expect(await answer(119, { kind: "invalid", code: "meta_100_33" })).toEqual([0, 7]);
+    await db.update(adAccount).set({ access: "ok" }).where(eq(adAccount.id, "801"));
+    expect(await answer(119, { kind: "invalid", code: "meta_100_33" })).toEqual([1, 8]);
+    expect(await answer(200, null)).toEqual([0, 8]);
+  });
+
   it("reads ads that run or have results before the rest, and archived or deleted ones only with results (feature 022)", async () => {
     await db.delete(ad);
-    const day = (adId: string) => ({ adId, day: "2026-12-10", adAccountId: "801", campaignId: "c1", spend: "1", impressions: BigInt(1), clicks: BigInt(0) });
+    const day = (adId: string) => ({ adId, day: "2026-12-14", adAccountId: "801", campaignId: "c1", spend: "1", impressions: BigInt(1), clicks: BigInt(0) });
     const old = new Date(now.getTime() - 48 * 3_600_000);
     await db.insert(ad).values([
       ...Array.from({ length: 25 }, (_, i) => ({ id: `1${i}`, adAccountId: "801", campaignId: "c1", ownStatus: "paused" as const, effectiveStatus: "PAUSED" })),

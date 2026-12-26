@@ -24,12 +24,6 @@ export function localTime(now: Date, timeZone: string): { date: string; hour: nu
   return { date, hour: Number(parts.hour), weekday: ((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 };
 }
 
-/** The last `days` days ending today in the time zone (an alert window: 1 = today only). */
-export function lastDays(days: number, now: Date, timeZone: string): Period {
-  const { date } = localTime(now, timeZone);
-  return { since: addDays(date, -(days - 1)), until: date };
-}
-
 /**
  * The last complete period of a digest, in the team time zone: yesterday (daily) or the Monday–Sunday week before the
  * current one (weekly), with the period before it for the changes and its key in `digest_sent`.
