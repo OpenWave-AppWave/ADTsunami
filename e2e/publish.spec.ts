@@ -220,6 +220,8 @@ test("natively: activating goes through the 014 confirmation, one switch at a ti
     await dialog().getByRole("button", { name: confirm }).click();
     await expect(dialog()).toBeHidden();
     await expect(row.getByRole("button", { name: /^Pause\W/ })).toBeVisible();
+    // The page says which level still keeps the ad from running.
+    await expect(activation).toContainText(label === t.result.steps.ad ? "Still paused: campaign, ad set." : label === t.result.steps.adset ? "Still paused: campaign." : t.result.allOn);
   }
   const writes = adWrites(await fake("/__log")).slice(6);
   const ids = JSON.parse(value(`select progress from ad_publish where created_by_id = '${memberId}';`));

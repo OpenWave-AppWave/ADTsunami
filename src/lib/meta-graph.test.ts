@@ -245,14 +245,14 @@ describe("adsets and ads (feature 022)", () => {
     vi.stubGlobal("fetch", async (url: URL) => {
       asked.push(new URL(url));
       return asked.length === 1
-        ? json({ data: [{ id: "1", name: "Pol\u0000ska", campaign_id: "9", status: "ACTIVE", effective_status: "campaign_paused", daily_budget: "5000", lifetime_budget: "0" }], paging: { cursors: { after: "c" }, next: "https://x" } })
-        : json({ data: [{ id: "2", name: "Niemcy", campaign_id: "9", status: "ARCHIVED", effective_status: "ARCHIVED" }] });
+        ? json({ data: [{ id: "1", name: "Pol\u0000ska", campaign_id: "9", status: "ACTIVE", effective_status: "campaign_paused", daily_budget: "5000", lifetime_budget: "0", end_time: "2026-12-31T23:59:00+0100" }], paging: { cursors: { after: "c" }, next: "https://x" } })
+        : json({ data: [{ id: "2", name: "Niemcy", campaign_id: "9", status: "ARCHIVED", effective_status: "ARCHIVED", end_time: "1970-01-01T00:00:00+0000" }] });
     });
     expect(await adsets(credentials, "42", "PLN")).toEqual({
       ok: true,
       value: [
-        { id: "1", name: "Polska", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.00", lifetimeBudget: null },
-        { id: "2", name: "Niemcy", campaignId: "9", ownStatus: "archived", effectiveStatus: "ARCHIVED", dailyBudget: null, lifetimeBudget: null },
+        { id: "1", name: "Polska", campaignId: "9", ownStatus: "active", effectiveStatus: "CAMPAIGN_PAUSED", dailyBudget: "50.00", lifetimeBudget: null, endTime: new Date("2026-12-31T22:59:00Z") },
+        { id: "2", name: "Niemcy", campaignId: "9", ownStatus: "archived", effectiveStatus: "ARCHIVED", dailyBudget: null, lifetimeBudget: null, endTime: null },
       ],
     });
     expect(asked[1].searchParams.get("after")).toBe("c");

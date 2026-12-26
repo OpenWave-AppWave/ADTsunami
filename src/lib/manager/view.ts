@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { ad, adAccount, adAccountGoal, adChange, managerAutopilot, managerRecommendation, managerTest, user } from "@/db/schema";
 import { gapOf } from "@/lib/ad-backfill";
-import { accessFor, applyChange, type ChangeAccess, type ChangeOutcome, type ChangeRequest } from "@/lib/ad-changes";
+import { accessFor, applyChange, byKey, type ChangeAccess, type ChangeOutcome, type ChangeRequest } from "@/lib/ad-changes";
 import { compareObject, sideFigures } from "@/lib/compare";
 import { metricValues, significance, type SideTotals, type Test } from "@/lib/compare-view";
 import { counted, forLeads } from "@/lib/counted";
@@ -81,7 +81,8 @@ export async function closeRate90(accountId: string, campaignId?: string) {
   return won >= 3 ? Math.round((won / num(rows[0].leads)) * 10_000) / 100 : null;
 }
 
-export type PlanRow = typeof managerRecommendation.$inferSelect & { decidedByName: string | null };
+/** `instead`: the cut autopilot may make while this pause is not made (`Snapshot.covered`). */
+export type PlanRow = typeof managerRecommendation.$inferSelect & { decidedByName: string | null; instead?: typeof managerRecommendation.$inferSelect };
 
 /** The plan: open rows and today's decided ones of all these accounts, most money at stake first, with each account's latest run. */
 export async function planRows(accountIds: string[]): Promise<{ rows: PlanRow[]; runs: Map<string, PlanRun> }> {
@@ -101,7 +102,9 @@ export async function planRows(accountIds: string[]): Promise<{ rows: PlanRow[];
     latestRuns(accountIds),
     statsScopes(),
   ]);
-  return { rows: byStake(rows.map((r) => ({ ...r.row, decidedByName: r.decidedBy })), currencies.map((c) => c.currency)), runs };
+  const hidden = rows.flatMap(({ row }) => (row.status === "open" && row.snapshot.covered ? [row] : []));
+  const insteadOf = (r: typeof managerRecommendation.$inferSelect) => (r.status === "open" ? hidden.find((h) => h.snapshot.covered?.by.some((o) => o.id === r.objectId)) : undefined);
+  return { rows: byStake(rows.filter((r) => !hidden.includes(r.row)).map((r) => ({ ...r.row, decidedByName: r.decidedBy, instead: insteadOf(r.row) })), currencies.map((c) => c.currency)), runs };
 }
 
 /**
@@ -110,8 +113,10 @@ export async function planRows(accountIds: string[]): Promise<{ rows: PlanRow[];
  * plan saw is refused, because the proposal's amount may then raise what it meant to cut; a raise keeps the account's caps.
  */
 export async function applyRecommendation(memberId: string, id: string, request: ChangeRequest): Promise<ChangeOutcome> {
-  const [row] = await db.select().from(managerRecommendation).where(and(eq(managerRecommendation.id, id), eq(managerRecommendation.status, "open")));
+  const [row] = await db.select().from(managerRecommendation).where(eq(managerRecommendation.id, id));
   if (!row) return { ok: false, error: "not_found" };
+  // Pressed again after a lost answer: what became of the first press, as in every change dialog.
+  if (row.status !== "open") return (await byKey(request.key, request, memberId)) ?? { ok: false, error: "not_open" };
   const p = row.proposed;
   if (p.type === "link" || p.type === "info") return { ok: false, error: "invalid" };
   const asked = p.type === "budget" ? request.field === "daily_budget" : request.field === "status" && request.after === (p.type === "pause" ? "paused" : "active");
@@ -148,7 +153,7 @@ export async function dismissRecommendation(memberId: string, id: string, reason
     .set({ status: "dismissed", dismissReason: reason || null, decidedById: memberId, decidedAt: new Date() })
     .where(and(eq(managerRecommendation.id, id), eq(managerRecommendation.status, "open")))
     .returning({ id: managerRecommendation.id });
-  return row ? { ok: true } : { ok: false, error: "not_found" };
+  return row ? { ok: true } : { ok: false, error: "not_open" };
 }
 
 // ---- Test log

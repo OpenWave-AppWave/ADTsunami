@@ -342,7 +342,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
   read live; a value that moved meanwhile closes the row `changed_meanwhile`. Nothing is resumed without the budget it
   may spend: the live budgets that apply (`ChangePreview.spends`) are shown, recorded with the preview and read again
-  right before the write (`resume_budget_unknown`, `resume_budget_changed`).
+  right before the write (`resume_budget_unknown`, `resume_budget_changed`). `spends.heldBy` says what still keeps it from
+  running (campaign or ad set off, ended), in every text about resuming. A key that was answered is spent: the dialog reads
+  anew and keeps the typed amount. `change_limit` and `provider_limit` (`LIMITS`) also end a bulk change.
 - A write without an answer whose value does not show afterwards closes `failed` with `change_unknown`: the history calls
   it "Not known" (`shownState`), the team is told, a sync is asked for, and `MAY_HAVE_LANDED` counts it as a change. For 5
   minutes no other change of that budget goes out while Meta still shows the old amount (`change_settling`). A new code
@@ -393,10 +395,19 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   whose ads can be shown: `adsProblem` (`running-ads.ts`) reads the ads' delivery live, first of all and right before the
   write, and nothing is changed when it cannot be read. A dismissal holds `DISMISSED_DAYS` for the same kind and object
   (`dismissedLately`, in the plan and under autopilot's lock). A daily budget never gets more room than a seventh of the
-  weekly cap (`weekRoom`). Autopilot leaves an ad set with an open or lately dismissed `pause_adset` alone, its ads and budget too. An ad is
-  judged only by the days after it last became another ad (`renewals`: an edit of more than its name, a new audience of
-  its ad set; for the plan also being switched on) by the plan and the scores; the campaigns view and the
-  analysis say `changed` instead of Stop or Scale for an ad changed within their period (`renewedIn`). Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+  weekly cap (`weekRoom`). Autopilot leaves an ad set with an open or lately dismissed `pause_adset` alone, its ads and
+  budget too. An ad is judged only by the days after it last became another ad (`renewals`: an edit of more than its name,
+  a new audience of its ad set; for the plan, `renewals(account, true)`, also being switched on) by the plan and the
+  scores; the campaigns view and the analysis say `changed` instead of Stop or Scale for an ad whose figures of their
+  period are of both versions (`renewedIn`). `campaign`,
+  `adset` and `ad.changed_at` keep when the sync last found another switch or budget than ours (Ads Manager): quiet days
+  and autopilot's cooldown take the later of that and our own change. Ad sets whose `end_time` has passed, and campaigns
+  whose ad sets all have (`allEnded`), count in no card, budget or cap. A budget cut that the pauses
+  beside it already cover is kept as a row with `snapshot.covered`: no list or count for members shows it
+  (`shownToMembers`), and autopilot makes it unless what covers it is
+  off already, read live (`stillCovered` in `adsProblem`). The waiting pause card says so before (`PlanRow.instead`), the
+  history, the message and "done today" after (`INSTEAD_OF`). `changes-lost` in the worker closes changes interrupted over
+  10 minutes ago, every minute. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - Maximum CPL of a campaign (feature 025): `campaign_goal`, only through `saveCampaignGoal` (`src/lib/campaign-goal.ts`),
   which keeps its `cpl_above` alert rule in step. It replaces the account's target for the campaign and what is in it, in
   every verdict (`ownBasis`, `src/lib/ad-verdict.ts`) and in the manager's engine (`basis: "campaign"`). Autopilot leaves

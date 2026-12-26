@@ -4,7 +4,7 @@ import { type CreativeRead, parseZernioCreative, parseZernioMedia, type PreviewF
 import type { AdObject, PeriodLevel } from "@/db/schema";
 import { type LiveAdset, parseLiveAdset } from "@/lib/ad-join";
 import type { Place } from "@/lib/ad-edit-text";
-import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree, switchState } from "@/lib/ad-object";
+import { type EditableAd, endDate, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree, switchState } from "@/lib/ad-object";
 import {
   ADSET_EDIT_FIELDS,
   ADSET_FIELDS,
@@ -58,7 +58,8 @@ export function classifyZernioError(result: HttpResult, now = Date.now()): Provi
   if (code === "reconnect_required") return { kind: "auth", scope: "connection", code: "reconnect_required" };
   if (code === "insufficient_permissions") return { kind: "auth", scope: "connection", code: "zernio_key_scope" };
   if (result.status >= 500) return { kind: "transient", code: `zernio_${code}` };
-  if (result.status === 402) return { kind: "invalid", code: "zernio_payment_required" };
+  // A team's free ads allowance that is used up comes as a 403.
+  if (result.status === 402 || code === "ads_allowance_exceeded") return { kind: "invalid", code: "zernio_payment_required" };
   // A refused field names itself (Zernio's `param`), so the cause shows next to the generic message.
   const param = parsed.success && parsed.data.error.param ? `_${parsed.data.error.param.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}` : "";
   return { kind: "invalid", code: `zernio_${code}${param}`.slice(0, 120) };
@@ -357,6 +358,7 @@ const liveAdset = z.object({
   configuredStatus: statusWord,
   dailyBudget: amount,
   lifetimeBudget: amount,
+  schedule: z.object({ endDate: z.string().max(40).nullish() }).nullish().catch(undefined),
 });
 // Without DELETED, as natively: an ad set no longer listed is deleted.
 const ADSET_STATUSES = "ACTIVE,PAUSED,IN_PROCESS,WITH_ISSUES,CAMPAIGN_PAUSED,ARCHIVED";
@@ -375,6 +377,7 @@ export async function liveAdsets(key: string, accountId: string, adAccountId: st
       effectiveStatus: s.platformAdSetStatus?.toUpperCase() ?? null,
       dailyBudget: budget(s.dailyBudget),
       lifetimeBudget: budget(s.lifetimeBudget),
+      endTime: endDate(s.schedule?.endDate),
     })),
   };
 }

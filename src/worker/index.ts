@@ -1,6 +1,7 @@
 import { type JobWithMetadata, PgBoss } from "pg-boss";
 import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/service";
 import { runWriting, waitingRuns } from "@/lib/ad-generator/writing";
+import { closeInterrupted } from "@/lib/ad-changes";
 import { runBackfills } from "@/lib/ad-backfill";
 import { eachAlone } from "@/lib/each-alone";
 import { fillQuestions } from "@/lib/form-words";
@@ -84,6 +85,13 @@ await boss.work<{ daily?: boolean }>("manager", { localConcurrency: 1, batchSize
     const pilot = run.ok ? await withoutQueryValues(runAutopilot(id)) : null;
     console.log(`manager: ${run.ok ? `${run.count} recommendations, AI ${run.ai}` : run.error}${pilot?.applied || pilot?.stopped ? `, autopilot ${pilot.applied} changes${pilot.stopped ? ` (stopped: ${pilot.stopped})` : ""}` : ""}`);
   });
+}));
+// Every minute: changes in ad accounts that a restart cut off are closed as unknown, and the team is told.
+await boss.createQueue("changes-lost", { policy: "stately", expireInSeconds: 60 });
+await boss.schedule("changes-lost", "* * * * *", null, { tz: "UTC" });
+await boss.work("changes-lost", beating(async () => {
+  const closed = await withoutQueryValues(closeInterrupted());
+  if (closed) console.log(`changes-lost: ${closed} interrupted changes closed`);
 }));
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });

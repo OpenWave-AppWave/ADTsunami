@@ -906,6 +906,39 @@ describe("an ad with the member's own video (feature 022)", () => {
   });
 });
 
+describe("switching on what a publish created", () => {
+  it("shows which level is still off, also one that was there before", async () => {
+    const existing = JOINED[NATIVE];
+    await db.insert(campaign).values({ id: existing.campaign, name: "Dawna kampania", adAccountId: NATIVE, objective: "OUTCOME_LEADS", status: "active" }).onConflictDoUpdate({ target: campaign.id, set: { status: "active", dailyBudget: null } });
+    await db.insert(adset).values({ id: existing.adset, name: "Dawny zestaw", campaignId: existing.campaign, adAccountId: NATIVE, ownStatus: "active", effectiveStatus: "ACTIVE", dailyBudget: "50" }).onConflictDoUpdate({ target: adset.id, set: { ownStatus: "active" } });
+    const request: PublishInput = { ...input(), campaign: { kind: "existing", id: existing.campaign, adsetId: existing.adset }, dailyBudget: "" };
+    await published(request);
+    const adId = (await publish(request.key)).progress.ad?.id ?? "";
+    const levels = async () => {
+      const page = await publishForPage(request.key, memberId);
+      return [page?.above.map((o) => [o.type, o.id, o.status]), page?.objects.map((o) => [o.type, o.status])];
+    };
+    expect(await levels()).toEqual([[], [["ad", "paused"]]]);
+
+    // Switched on here; meanwhile somebody paused the campaign in Ads Manager, and the sync read it.
+    await db.update(ad).set({ ownStatus: "active" }).where(eq(ad.id, adId));
+    await db.update(campaign).set({ status: "paused" }).where(eq(campaign.id, existing.campaign));
+    expect(await levels()).toEqual([[["campaign", existing.campaign, "paused"]], [["ad", "active"]]]);
+    for (const [effectiveStatus, review] of [["CAMPAIGN_PAUSED", null], ["PENDING_REVIEW", "in_review"], ["DISAPPROVED", "rejected"]] as const) {
+      await db.update(ad).set({ effectiveStatus }).where(eq(ad.id, adId));
+      expect((await publishForPage(request.key, memberId))?.review).toBe(review);
+    }
+  });
+
+  it("says that a used-up allowance at Zernio is about billing, also when deleting", async () => {
+    const request = input(ZERNIO);
+    await published(request);
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => (init.method === "DELETE" ? json({ error: { code: "ads_allowance_exceeded" } }, 403) : fetched(url, init)));
+    expect(await deleteCreated(memberId, request.key)).toEqual({ ok: false, error: "zernio_payment_required" });
+  });
+});
+
 describe("deleting what a publish created", () => {
   it("deletes only this publish's objects, and only while they are all paused", async () => {
     const mine = input();

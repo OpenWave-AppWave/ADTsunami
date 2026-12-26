@@ -24,6 +24,8 @@ export function heldBudget(daily: string | null, lifetime: string | null, curren
 /** Codes of an `ad_change` row that say nobody knows whether the change was made: for the history, the team's message and the sync. */
 export const UNKNOWN_OUTCOMES = ["change_unknown", "interrupted", "copy_unknown", "copy_lost", "copy_running", "form_unknown", "outcome_unknown"] as const;
 export const isUnknown = (code: string | null | undefined): code is (typeof UNKNOWN_OUTCOMES)[number] => (UNKNOWN_OUTCOMES as readonly (string | null | undefined)[]).includes(code);
+/** Limits that last longer than a minute: the member's own (20 changes in 10 minutes), and Meta's or Zernio's. Whatever is asked next is refused too. */
+export const LIMITS: string[] = ["change_limit", "provider_limit"];
 /** How the history names a change's state: one whose outcome nobody knows is stored as `failed`, but it may have been made. */
 export const shownState = ({ state, errorCode }: { state: "pending" | "applied" | "failed"; errorCode: string | null }) =>
   state === "failed" && isUnknown(errorCode) ? ("unknown" as const) : state;
@@ -39,7 +41,9 @@ export type HeldBudget = { id: string; daily: string | null; lifetime: string | 
  * What an object may spend once it runs: the budgets that apply to it, read live, and who holds them (`adsets`: the
  * switched-on ad sets of a campaign without a budget of its own). A budget has its holder's id, as several objects may share it.
  */
-export type Spending = { from: "campaign" | "adset" | "adsets"; budgets: HeldBudget[] };
+export type Spending = { from: "campaign" | "adset" | "adsets"; budgets: HeldBudget[]; heldBy: Hold[] };
+/** Why an object that is switched on would still not run: its campaign or ad set is off, its ad set has ended, no ad set of the campaign can run, Meta rejected the ad or still reviews it. */
+export type Hold = "campaign" | "adset" | "ended" | "adsets" | "rejected" | "in_review";
 
 const total = (amounts: (string | null)[]) => amounts.reduce((sum, units) => sum + BigInt(units ?? 0), BigInt(0));
 /** Budgets together: "PLN 50.00 a day", "PLN 1,000.00 in total (PLN 20.00 left)", or both. */
@@ -57,6 +61,8 @@ export function spendingMoved(shown: Spending, now: Spending): boolean {
   return (
     shown.from !== now.from ||
     before.size !== now.budgets.length ||
+    // It would run at once now, which nobody was told. (A dialog open during the update that brought `heldBy` recorded none.)
+    (now.heldBy.length === 0 && Boolean(shown.heldBy?.length)) ||
     now.budgets.some((b) => {
       const was = before.get(b.id);
       return !was || was.daily !== b.daily || was.lifetime !== b.lifetime || BigInt(b.left ?? 0) > BigInt(was.left ?? 0);
@@ -77,12 +83,16 @@ export function nothingToConfirm(
   return preview.dailyBudget === null && preview.lifetimeBudget === null ? "noBudget" : null;
 }
 
-/** What resuming an object may spend, as a sentence. */
-export function spendingText(t: ChangeT, format: ChangeFormat, type: AdObject, { from, budgets }: Spending, currency: string): string {
+/** Why an object will not run yet although it is switched on, as a sentence; empty when it will. */
+export const heldText = (t: ChangeT, { heldBy }: Pick<Spending, "heldBy">) => (heldBy.length ? t("spends.held", { why: heldBy.map((hold) => t(`spends.why.${hold}`)).join(", ") }) : "");
+
+/** What resuming an object may spend, and what still holds it back, in sentences. */
+export function spendingText(t: ChangeT, format: ChangeFormat, type: AdObject, spends: Spending, currency: string): string {
+  const { from, budgets } = spends;
   if (!budgets.length) return t("spends.none");
   const budget = budgetsInWords(t, format, budgets, currency);
-  if (from === "adsets") return t("spends.adsets", { count: budgets.length, budget });
-  return t(from === type ? "spends.own" : from === "adset" ? "spends.ofAdset" : "spends.ofCampaign", { type, budget });
+  const may = from === "adsets" ? t("spends.adsets", { count: budgets.length, budget }) : t(from === type ? "spends.own" : from === "adset" ? "spends.ofAdset" : "spends.ofCampaign", { type, budget });
+  return [heldText(t, spends), may].filter(Boolean).join(" ");
 }
 
 /** What resuming several objects may spend together: a budget they share counts once. */
@@ -136,7 +146,7 @@ export function changeEffect(t: ChangeT, format: ChangeFormat, c: EffectInput): 
   const spend = format.number(c.spendToday, { style: "currency", currency: c.currency });
   if (c.field === "status") {
     if (c.after === "paused") return t("effect.pause", { type: c.type, spend });
-    return `${t("effect.resume", { type: c.type, spend })}${c.spends ? ` ${spendingText(t, format, c.type, c.spends, c.currency)}` : ""}`;
+    return `${t(c.spends?.heldBy.length ? "effect.resumeHeld" : "effect.resume", { type: c.type, spend })}${c.spends ? ` ${spendingText(t, format, c.type, c.spends, c.currency)}` : ""}`;
   }
   const before = BigInt(c.before);
   const after = BigInt(c.after);

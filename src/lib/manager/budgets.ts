@@ -1,5 +1,5 @@
-import { and, eq, gte, sql } from "drizzle-orm";
-import { adAccount, adAccountGoal, adChange, adDay, metaConnection } from "@/db/schema";
+import { and, eq, gte, type SQL, sql } from "drizzle-orm";
+import { adAccount, adAccountGoal, adChange, adDay, campaign, metaConnection } from "@/db/schema";
 import { livePlanCampaign, STALE } from "@/lib/ad-changes";
 import { providerFor, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
@@ -18,10 +18,14 @@ export const UNSURE_PAUSE = sql`(${adChange.state} = 'failed' and ${adChange.fie
 /** What surely spends nothing; any other status, an unknown one too, may. */
 const STILL = new Set(["paused", "archived", "deleted"]);
 
+/** A campaign whose switched-on ad sets have all ended, by our copy: Meta still calls it active, but it spends nothing. */
+export const allEnded = (campaignId: SQL) => sql`(exists (select 1 from adset e where e.campaign_id = ${campaignId} and e.own_status = 'active' and e.end_time <= now())
+  and not exists (select 1 from adset e where e.campaign_id = ${campaignId} and coalesce(e.own_status, 'active') = 'active' and coalesce(e.end_time > now(), true)))`;
+
 /**
  * The daily budgets of everything on an account that may spend now, by the campaign or ad set that holds them, read live.
  * Null when one of them could not be read, or when something spends without a daily budget (a lifetime one): then nobody
- * can say what the account may spend in a day, and autopilot raises nothing.
+ * can say what the account may spend in a day, and autopilot raises nothing. What has ended spends nothing.
  */
 export async function activeDailyBudgets(accountId: string): Promise<Map<string, number> | null> {
   const [row] = await db.select({ currency: adAccount.currency, connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(eq(adAccount.id, accountId));
@@ -31,19 +35,27 @@ export async function activeDailyBudgets(accountId: string): Promise<Map<string,
   const campaigns = await provider.campaigns(accountId, row.currency, deadline);
   if (!campaigns.ok) return null;
   const budgets = new Map<string, number>();
+  // Looked at live before they are left out: an end may have been moved since the sync.
+  const over = new Set((await db.select({ id: campaign.id }).from(campaign).where(and(eq(campaign.adAccountId, accountId), allEnded(sql`${campaign.id}`)))).map((c) => c.id));
   let reads = 0;
   for (const c of campaigns.value) {
     if (c.status !== null && STILL.has(c.status)) continue;
-    if (c.lifetimeBudget !== null) return null;
-    if (c.dailyBudget !== null) {
+    const own = c.dailyBudget !== null || c.lifetimeBudget !== null;
+    if (own && !over.has(c.id)) {
+      if (c.dailyBudget === null) return null;
       budgets.set(c.id, Number(c.dailyBudget));
       continue;
     }
     if (++reads > MAX_CAMPAIGN_READS || Date.now() > deadline) return null;
     const live = await livePlanCampaign(c.id);
     if (!live || live.adsets.length >= ADSETS_READ) return null;
-    for (const s of live.adsets) {
-      if (s.status === "paused") continue;
+    const going = live.adsets.filter((s) => s.status !== "paused" && !(s.end && Date.parse(s.end) <= Date.now()));
+    if (own) {
+      if (going.length && c.dailyBudget === null) return null;
+      if (going.length) budgets.set(c.id, Number(c.dailyBudget));
+      continue;
+    }
+    for (const s of going) {
       if (s.status !== "active" || s.lifetimeBudget !== null || s.dailyBudget === null) return null;
       budgets.set(s.id, Number(metaAmountToMajor(s.dailyBudget, row.currency)));
     }
@@ -79,8 +91,8 @@ export async function roomThisWeek(tx: Tx | typeof db, accountId: string, cap: n
 
 /**
  * Whether anything else on the account may spend more than `since` read: a budget changed, or an object switched on, by
- * anyone since then, on its way now, or without an answer a moment ago: it may land after the read. What the read did not
- * see must not make room for an increase.
+ * anyone since then, on its way now, or a moment ago without an answer or without Meta showing it yet: the read may still
+ * have had the old amount. What the read did not see must not make room for an increase.
  */
 export async function movedSince(tx: Tx | typeof db, accountId: string, objectId: string, since: Date) {
   const { rows } = await tx.execute(sql`
@@ -88,7 +100,8 @@ export async function movedSince(tx: Tx | typeof db, accountId: string, objectId
     where c.ad_account_id = ${accountId} and c.object_id <> ${objectId}
       and (c.field in ('daily_budget', 'lifetime_budget') or (c.field = 'status' and c.after = 'active'))
       and ((c.state = 'pending' and c.requested_at > now() - ${STALE}::interval) or c.requested_at >= ${since.toISOString()}::timestamptz at time zone 'UTC' or c.applied_at >= ${since.toISOString()}::timestamptz at time zone 'UTC'
-        or (c.error_code = 'change_unknown' and c.requested_at > now() - ${STALE}::interval))
+        or (c.error_code = 'change_unknown' and c.requested_at > now() - ${STALE}::interval)
+        or (c.state = 'applied' and c.read_back is distinct from c.after and c.applied_at > now() - ${STALE}::interval))
     limit 1`);
   return rows.length > 0;
 }

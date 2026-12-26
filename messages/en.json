@@ -1415,6 +1415,9 @@
     "reset_invalid": "The link is no longer valid. Request a new one.",
     "smtp_password_required": "Enter the password: the server or login changed.",
     "rate_limited": "Too many attempts in a short time. Try again in a minute.",
+    "change_limit": "At most 20 changes in 10 minutes, and you have made them. Try again in a few minutes.",
+    "copy_limit": "Too much copied at once: at most 100 campaigns, ad sets and ads in 10 minutes. Try again in a few minutes.",
+    "provider_limit": "Meta or Zernio asks us to wait after too many requests. That can take from a few minutes to several hours, so try again later.",
     "meta_secret_required": "Enter the app secret and the access token: nothing is saved for this App ID yet.",
     "meta_app_refused": "Meta refused the App ID or app secret. Check both in the app's Basic settings.",
     "token_invalid": "Meta says the access token is not valid or has expired. Generate a new one.",
@@ -1491,7 +1494,7 @@
     "name_mismatch": "The name does not match. Type it exactly as shown to confirm this large change.",
     "budget_invalid": "Enter the budget as an amount above zero, with no more decimals than the currency has.",
     "budget_not_here": "The budget is not set at this level. Change it on the campaign or on its ad sets.",
-    "budget_refused": "Meta did not accept this budget, for example below its minimum. Enter a higher amount.",
+    "budget_refused": "Meta did not accept this budget. One reason can be an amount below its minimum.",
     "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
     "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or turned on.",
     "interrupted": "Interrupted before the result was known. Check the current state on the object’s page or in Meta.",
@@ -1596,6 +1599,7 @@
     "publish_parts_left": "Meta did not accept this ad, and part of it may have stayed there. It is not sent again, so that nothing is made twice. Check Ads Manager, then confirm a new summary.",
     "plan_outdated": "The budget at Meta is no longer the one this proposal was made for. Close this and click “Refresh” in the plan to get a new proposal.",
     "daily_cap": "With this raise the account’s daily budgets would go over its daily spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
+    "not_open": "Someone has already decided on this proposal, or a new plan replaced it. Close this and reload the page.",
     "raise_most": "You can set at most {amount} a day now.",
     "raise_none": "No raise fits within the cap now.",
     "weekly_cap": "With this raise the account could go over its weekly spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
@@ -1999,7 +2003,7 @@
         "objects": "{type, select, campaign {{count, plural, one {# campaign} other {# campaigns}}} adset {{count, plural, one {# ad set} other {# ad sets}}} other {{count, plural, one {# ad} other {# ads}}}}",
         "title": "{after, select, paused {Pause} other {Turn on}} {objects}?",
         "reading": "Reading what you selected from Meta…",
-        "description": "{after, select, paused {Each one is paused on its own, checked against Meta again right before, and gets its own line in the change history.} other {They start showing ads and spending their budget again. Each one is turned on separately, checked against Meta again right before, and gets its own line in the change history.}}",
+        "description": "{after, select, paused {Each one is paused on its own, checked against Meta again right before, and gets its own line in the change history.} other {They are turned on and may spend their budget again. Each one is turned on separately, checked against Meta again right before, and gets its own line in the change history.}}",
         "resultsIntro": "What happened to each one:",
         "results": "Result for each one",
         "toPause": "Will be paused",
@@ -2016,6 +2020,9 @@
         "resumed": "Turned on",
         "done": "{after, select, paused {Paused} other {Turned on}} {objects}.",
         "partial": "{after, select, paused {Paused} other {Turned on}} {done} of {count}: the dialog says what stopped the rest.",
+        "left": "{after, select, paused {Paused} other {Turned on}} {done} of {count}. Left as they were: {left}.",
+        "notAsked": "Left as it was",
+        "held": "{count} of them will not run yet: the dialog says why.",
         "close": "Close",
         "errors": {
           "too_many_ads": "Select at most 20 at a time."
@@ -3440,6 +3447,7 @@
     "effect": {
       "pause": "The {type, select, campaign {campaign} adset {ad set} other {ad}} stops showing ads. Spent today so far: {spend}.",
       "resume": "The {type, select, campaign {campaign} adset {ad set} other {ad}} starts showing ads and spending again. Spent today so far: {spend}.",
+      "resumeHeld": "The {type, select, campaign {campaign} adset {ad set} other {ad}} is turned on. Spent today so far: {spend}.",
       "daily": "Daily budget: {before} → {after} ({change}).",
       "dailySpend": "Meta spends about {amount} a day on average: up to 75% more on some days, never more than 7 times it in a week.",
       "lifetime": "Lifetime budget: {before} → {after} ({change}).",
@@ -3450,6 +3458,15 @@
       "daily": "{amount} a day",
       "lifetime": "{amount} in total ({left} left)",
       "both": "{daily} and {lifetime}",
+      "held": "It will not run yet: {why}.",
+      "why": {
+        "campaign": "the campaign is paused",
+        "adset": "the ad set is paused",
+        "ended": "the ad set has ended",
+        "adsets": "no ad set in it can run now",
+        "rejected": "Meta rejected the ad",
+        "in_review": "Meta has not finished reviewing the ad"
+      },
       "own": "It may spend the budget set on this {type, select, campaign {campaign} other {ad set}}: {budget}.",
       "adsets": "{count, plural, one {It may spend the budget of its one switched-on ad set: {budget}.} other {It may spend the budgets of its # switched-on ad sets, together {budget}.}}",
       "ofAdset": "It may spend the ad set's budget: {budget}. All ads in the ad set share it.",
@@ -3514,7 +3531,8 @@
       "readBack": "Read from Meta right after: {value}",
       "createdIdLabel": "Meta ID:",
       "changed": "{label}: {before} → {after}",
-      "copied": "Copy named “{name}”"
+      "copied": "Copy named “{name}”",
+      "insteadOf": "Instead of a pause that waits for a decision: {names}"
     },
     "columns": {
       "when": "When",
@@ -4171,6 +4189,10 @@
       "deleted": "Deleted in Meta.",
       "missing": "We can no longer find these objects at Meta.",
       "activateTitle": "Switch the ad on",
+      "stillPaused": "The ad does not run yet. Still paused: {levels}. Turn on what is missing here.",
+      "rejected": "Meta rejected this ad, so it does not run even when everything is on. The reason is in Ads Manager.",
+      "in_review": "Meta is still reviewing this ad. It runs only after that.",
+      "allOn": "The campaign, the ad set and the ad are all turned on.",
       "activateIntro": "Each switch reads the object live from Meta and asks you to confirm. The ad delivers only when the campaign, the ad set and the ad are all active.",
       "existingCampaign": "{name} is the campaign you chose; its switch stays as it was.",
       "back": "Back to the texts",
@@ -4213,7 +4235,8 @@
       "rowError": "Autopilot did not do this: {error}",
       "rowUnknown": "Autopilot tried to do this but got no answer, so nobody knows whether it was done. Check the current state in Campaigns.",
       "waiting": "{count, plural, one {One losing ad set waits for your decision} other {# losing ad sets wait for your decision}}: autopilot does not pause whole ad sets.",
-      "adsetWaits": "Autopilot will not do this. The ad set keeps spending until you decide."
+      "adsetWaits": "Autopilot will not do this. The ad set keeps spending until you decide.",
+      "mayCut": "If you do not apply this, autopilot may cut the {level, select, adset {ad set} other {campaign}}’s budget to {after} a day instead."
     },
     "setTarget": {
       "title": "Set a target cost per lead",
@@ -4361,6 +4384,7 @@
       "last_ad": "This is the last ad this ad set still shows. Pausing it stops the whole ad set, so the decision is yours.",
       "no_running_ad": "No ad on this budget is being shown now, so autopilot does not change it.",
       "ads_unread": "We could not check which ads are being shown now, so autopilot changed nothing.",
+      "changed_meanwhile": "The value at Meta changed after the plan was made, so autopilot left it alone. The next plan works it out again.",
       "own_max_cpl": "This proposal was judged by the campaign's own max CPL, or the campaign has one now, and autopilot was confirmed for the target of the whole account. The decision is yours."
     },
     "tests": {

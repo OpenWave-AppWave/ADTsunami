@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, ne, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   accountEvent,
@@ -18,14 +18,14 @@ import {
   notification,
   user,
 } from "@/db/schema";
-import type { LiveObject, ObjectSetup, ObjectTree } from "@/lib/ad-object";
+import { endDate, type LiveObject, type ObjectSetup, type ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type HeldBudget, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
+import { type HeldBudget, type Hold, isUnknown, LIMITS, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
-import { type Outcome, ownStatus, type ProviderError } from "@/lib/ads-types";
+import { type Outcome, ownStatus, type ProviderError, ZERNIO_BILLING } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
@@ -179,7 +179,7 @@ export async function readTree(source: Source, target: ChangeTarget): Promise<Ou
 
 /** A failed read as a code members see. */
 export function readError(error: ProviderError, source: Source["kind"]): string {
-  if (error.kind === "rate_limited") return "rate_limited";
+  if (error.kind === "rate_limited") return "provider_limit";
   if (error.kind === "transient") return source === "native" ? "meta_unavailable" : "zernio_unavailable";
   if (error.kind === "auth") return error.scope === "connection" ? "reconnect_required" : "no_access";
   return "change_read_failed";
@@ -218,7 +218,8 @@ const held = ({ id, dailyBudget, lifetimeBudget, budgetRemaining }: LiveObject):
 
 /**
  * The budgets a paused object may spend once it is resumed, read live: a campaign's own or those of its switched-on ad
- * sets that have not ended, an ad set's own or its campaign's, an ad's ad set's or campaign's. An error code when they
+ * sets that have not ended, an ad set's own or its campaign's, an ad's ad set's or campaign's; and what would still keep
+ * it from running. An error code when they
  * cannot be told: a read failed, no budget was found, a campaign has more ad sets than Meta lists, or Zernio does not
  * confirm the account's currency.
  */
@@ -230,22 +231,29 @@ async function spendingOf(source: Source, type: AdObject, found: Found, live: Li
     if (!seen.ok) return { error: readError(seen.error, source.kind) };
     return seen.value.accountId && seen.value.accountId !== found.adAccountId ? { error: "not_found" } : seen.value;
   };
+  const ended = ({ end }: LiveObject) => Boolean(end && Date.parse(end) <= Date.now());
   const own = held(live);
-  if (own && type !== "ad") return { from: type, budgets: [own] };
   if (type === "campaign") {
-    if (live.adsets.length >= LISTED_ADSETS) return { error: "too_many_adsets" };
-    const budgets = live.adsets.filter((s) => s.status === "active" && !(s.end && Date.parse(s.end) <= Date.now())).map(held);
-    return budgets.every((b) => b !== null) ? { from: "adsets", budgets } : { error: "budget_missing" };
+    const more = live.adsets.length >= LISTED_ADSETS;
+    const running = live.adsets.filter((s) => s.status === "active" && !ended(s));
+    const heldBy: Hold[] = running.length || more ? [] : ["adsets"];
+    if (own) return { from: type, budgets: [own], heldBy };
+    if (more) return { error: "too_many_adsets" };
+    const budgets = running.map(held);
+    return budgets.every((b) => b !== null) ? { from: "adsets", budgets, heldBy } : { error: "budget_missing" };
   }
   const parent = await readOnce({ type: "campaign", id: live.campaignId ?? found.campaignId });
   if ("error" in parent) return parent;
+  const set = type === "adset" ? live : found.adsetId ? (parent.adsets.find((s) => s.id === found.adsetId) ?? (await readOnce({ type: "adset", id: found.adsetId }))) : null;
+  if (set && "error" in set) return set;
+  const heldBy: Hold[] = [...(parent.status === "active" ? [] : (["campaign"] as const)), ...(type === "ad" && set && set.status !== "active" ? (["adset"] as const) : []), ...(set && ended(set) ? (["ended"] as const) : [])];
+  const review = type === "ad" ? adStatus(live.delivery) : null;
+  if (review === "rejected" || review === "in_review") heldBy.push(review);
+  // Only one of the two holds a budget.
   const shared = held(parent);
-  if (shared) return { from: "campaign", budgets: [shared] };
-  if (type === "adset" || !found.adsetId) return { error: "budget_missing" };
-  const adsetLive = parent.adsets.find((s) => s.id === found.adsetId) ?? (await readOnce({ type: "adset", id: found.adsetId }));
-  if ("error" in adsetLive) return adsetLive;
-  const its = held(adsetLive);
-  return its ? { from: "adset", budgets: [its] } : { error: "budget_missing" };
+  if (shared) return { from: "campaign", budgets: [shared], heldBy };
+  const its = set && held(set);
+  return its ? { from: "adset", budgets: [its], heldBy } : { error: "budget_missing" };
 }
 
 export type ChangePreview = {
@@ -322,7 +330,8 @@ export type ChangeRequest = z.infer<typeof changeRequest>;
  * daily budget (major units) that still fits the caps; null: no raise fits.
  */
 export type Refused = { ok: false; error: string; detail?: string; most?: number | null };
-export type ChangeOutcome = { ok: true; readBack: string | null } | Refused;
+/** `heldBy`: what kept a resumed object from running right before the write, when something did. */
+export type ChangeOutcome = { ok: true; readBack: string | null; heldBy?: Hold[] } | Refused;
 
 type Row = typeof adChange.$inferSelect;
 const outcome = (row: Pick<Row, "state" | "errorCode" | "readBack">): ChangeOutcome =>
@@ -352,7 +361,7 @@ export async function currencyProblem(source: Source, found: Pick<Found, "adAcco
   return currency.value === found.currency ? null : "currency_unknown";
 }
 
-const REFUSED: Partial<Record<AdChangeField, string>> = { status: "change_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused", create: "form_refused" };
+const REFUSED: Record<AdChangeField, string> = { status: "change_refused", daily_budget: "budget_refused", lifetime_budget: "budget_refused", edit: "edit_refused", copy: "copy_refused", delete: "remove_refused", create: "form_refused" };
 
 const platformError = z.object({ message: z.string().optional(), error_user_title: z.string().nullish(), error_user_msg: z.string().nullish() });
 const explained = z.object({ error: platformError.extend({ details: z.object({ platformError: platformError.optional() }).nullish().catch(undefined) }) });
@@ -361,19 +370,23 @@ const explained = z.object({ error: platformError.extend({ details: z.object({ p
 export function refusalDetail(body: unknown): string | undefined {
   const error = explained.safeParse(body).data?.error;
   const said = [error?.details?.platformError, error].map((e) => [e?.error_user_title, e?.error_user_msg].filter(Boolean).join(": ") || e?.message).find(Boolean);
-  return said && toStorable(said.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(), 300);
+  // Nothing that could be a token or a key: Meta's start with EAA, others are long and have digits.
+  const plain = said?.replace(/<[^>]*>/g, " ").replace(/\bEAA[A-Za-z0-9]{6,}|(?=[A-Za-z_+=-]*\d)[A-Za-z0-9_+=-]{32,}/g, "…");
+  return plain && toStorable(plain.replace(/\s+/g, " ").trim(), 300);
 }
 
-/** A failed write as a code members see (null: Meta took it). Zernio's 403 is a missing right to change, not a broken login. */
+/** A failed write as a code members see (null: Meta took it). Zernio's 403 is a missing right to change, not a broken login, unless its code speaks of billing. */
 export function writeError(source: Source["kind"], result: HttpResult, field: AdChangeField): string | null {
   if (result.ok && result.status >= 200 && result.status < 300) return null;
-  if (source === "zernio" && result.ok && result.status === 403) return "no_write_permission";
-  if (source === "zernio" && result.ok && result.status === 409 && (field === "daily_budget" || field === "lifetime_budget")) return "budget_not_here";
   const error = source === "native" ? graph.classifyGraphError(result, false) : zernio.classifyZernioError(result);
-  if (error.kind === "rate_limited") return "rate_limited";
+  if (error.kind === "invalid" && ZERNIO_BILLING.has(error.code)) return error.code;
+  if (source === "zernio" && result.ok && result.status === 403) return "no_write_permission";
+  // shortcut: any 409, as Zernio's documentation names no code for "the budget is on the other level"; narrow it to that code once a real answer showed it (`error.code` and `error.param`).
+  if (source === "zernio" && result.ok && result.status === 409 && (field === "daily_budget" || field === "lifetime_budget")) return "budget_not_here";
+  if (error.kind === "rate_limited") return "provider_limit";
   if (error.kind === "transient") return source === "native" ? "meta_unavailable" : "zernio_unavailable";
   if (error.kind === "auth") return /^meta_(10|2\d\d)$/.test(error.code) || error.code === "zernio_key_scope" ? "no_write_permission" : "reconnect_required";
-  return REFUSED[field] ?? "budget_refused";
+  return REFUSED[field];
 }
 
 /** What Meta has now: the object for our copy (null when it is gone or the read did not cover it) and the value the change compares. */
@@ -407,12 +420,23 @@ async function lookAt(source: Source, request: ChangeRequest): Promise<Outcome<L
   return live.ok ? { ok: true, value: { object: live.value, value: liveValue(live.value, request.field) } } : live;
 }
 
-/** Closes a change of an object that a crash left pending: its outcome is unknown (the history says so), the object free. */
-export const closeStale = (tx: Tx | typeof db, objectId: string) =>
-  tx
-    .update(adChange)
-    .set({ state: "failed", errorCode: "interrupted" })
-    .where(and(eq(adChange.objectId, objectId), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+/** Closes changes a crash left pending: their outcome is unknown (the histories and the team's message say so), the objects are free. */
+async function closePending(tx: Tx, which: SQL, after = STALE): Promise<number> {
+  const rows = await tx
+    .select()
+    .from(adChange)
+    .where(and(which, eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${after}::interval`))
+    .for("update", { skipLocked: true });
+  for (const row of rows) {
+    await closeChange(row.id, { errorCode: "interrupted" }, tx);
+    const asked = { type: row.objectType, id: row.objectId, field: row.field, after: row.after };
+    await tx.insert(accountEvent).values({ type: "ad_change_failed", actorId: row.requestedBy, detail: eventDetail(asked, row.before, row.objectName, row.currency ?? "", row.requestedBy, "interrupted") });
+  }
+  return rows.length;
+}
+export const closeStale = (tx: Tx, objectId: string) => closePending(tx, eq(adChange.objectId, objectId));
+/** The same for every object, for the worker, once not even a slow copy can still be running; what makes something (a publish, a video, a form) has its own way on. */
+export const closeInterrupted = () => db.transaction((tx) => closePending(tx, ne(adChange.field, "create"), "10 minutes"));
 
 /**
  * Records a member's confirmed change as pending while holding their limit (20 per 10 minutes, counted under a lock);
@@ -432,7 +456,7 @@ export async function recordChange(
         .select({ recent: sql<number>`count(*)::int` })
         .from(adChange)
         .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
-      const refused = recent >= CHANGES_PER_WINDOW ? "rate_limited" : await within?.(tx);
+      const refused = recent >= CHANGES_PER_WINDOW ? "change_limit" : await within?.(tx);
       if (refused) return { ok: false, error: refused };
       await closeStale(tx, request.id);
       const [row] = await tx
@@ -516,14 +540,18 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
     return seen;
   };
   const warned = request.field === "lifetime_budget" && BigInt(request.after) > BigInt(before) ? await shownPreview(request.key, USED_UP, memberId, request.type, request.id) : null;
+  let heldBy: Hold[] = [];
   const sameBudget = async () => {
     // Used up since the dialog, which did not say that a new budget starts it again.
     if (warned && live && outOfBudget(live) && warned.value !== "true") return "changed_meanwhile";
     if (!spends?.value) return null;
     const now = live ? await spendingOf(source, request.type, found, live) : { error: "change_read_failed" };
-    return "error" in now ? "resume_budget_unknown" : spendingMoved(JSON.parse(spends.value) as Spending, now) ? "resume_budget_changed" : null;
+    if ("error" in now) return "resume_budget_unknown";
+    heldBy = now.heldBy;
+    return spendingMoved(JSON.parse(spends.value) as Spending, now) ? "resume_budget_changed" : null;
   };
-  return send(recorded.id, source, { found, request, before, name, memberId, look }, sameBudget);
+  const result = await send(recorded.id, source, { found, request, before, name, memberId, look }, sameBudget);
+  return result.ok && heldBy.length ? { ...result, heldBy } : result;
 }
 
 // ---- Pausing or resuming several objects at once (features 020, 022): one live preview and one `applyChange` for each.
@@ -551,7 +579,7 @@ export async function previewBulkStatus(memberId: string, adAccountId: string, t
     .from(adAccount)
     .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
     .where(eq(adAccount.id, adAccountId));
-  if ([waits?.account, waits?.connection].some((d) => d && d > new Date())) return { ok: false, error: "rate_limited" };
+  if ([waits?.account, waits?.connection].some((d) => d && d > new Date())) return { ok: false, error: "provider_limit" };
   const names = new Map(known.map((a) => [a.id, a.name ?? a.id]));
   const reads: LiveReads = new Map();
   const objects = await Promise.all(
@@ -574,11 +602,19 @@ export const bulkStatusRequest = z.object({
     .max(BULK_MAX),
 });
 
-/** Confirms a bulk pause or resume: each previewed object through `applyChange`, one after another, each with its own outcome. */
+/**
+ * Confirms a bulk pause or resume: each previewed object through `applyChange`, one after another, each with its own
+ * outcome. After a limit nothing more is asked: the rest has the same outcome, and stays as it was.
+ */
 export async function applyBulkStatus(memberId: string, { type, after, items }: z.infer<typeof bulkStatusRequest>): Promise<{ id: string; outcome: ChangeOutcome }[]> {
   const before = after === "active" ? "paused" : "active";
   const results: { id: string; outcome: ChangeOutcome }[] = [];
-  for (const { key, id } of items) results.push({ id, outcome: await applyChange(memberId, { key, type, id, field: "status", before, after }) });
+  let limit: ChangeOutcome | null = null;
+  for (const { key, id } of items) {
+    const outcome: ChangeOutcome = limit ?? (await applyChange(memberId, { key, type, id, field: "status", before, after }));
+    if (!outcome.ok && LIMITS.includes(outcome.error)) limit = outcome;
+    results.push({ id, outcome });
+  }
   return results;
 }
 
@@ -615,7 +651,7 @@ export async function send(changeId: string, source: Source, applied: Applied, g
   const there = (seen: Outcome<Look>) => seen.ok && seen.value.value !== null && (reached ? reached(seen.value.value) : seen.value.value === request.after);
   const unknown = problem?.endsWith("_unavailable") ?? false;
   let back = await look();
-  if ((unknown || (problem === null && reached)) && back.ok && !there(back)) {
+  if ((unknown || problem === null) && back.ok && !there(back)) {
     // Meta may answer the old value for a moment.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     back = await look();
@@ -625,7 +661,10 @@ export async function send(changeId: string, source: Source, applied: Applied, g
   const refusal = problem === null ? (reached && back.ok && !there(back) ? (request.field === "delete" ? "remove_refused" : "edit_not_kept") : null) : !unknown ? problem : there(back) ? null : "change_unknown";
   // Without an answer the write may still land: only a refused one surely left the object as it was.
   const error = failed && refusal !== null && refusal !== "edit_not_kept" && !unknown && readBack === before ? failed : refusal;
-  await finish(changeId, error, readBack, back.ok ? back.value.object : null, applied);
+  // A switch or budget Meta took but still shows as before: our copy does not take the old value, the next sync reads it.
+  const lagging = error === null && readBack === before;
+  await finish(changeId, error, readBack, back.ok && !lagging ? back.value.object : null, applied);
+  if (lagging) await syncSoon(found.adAccountId);
   if (error === null) return { ok: true, readBack };
   const detail = refusal === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
   return { ok: false, error, ...(detail && { detail }) };
@@ -642,6 +681,10 @@ function inWords({ type, field, after }: Asked, before: string, currency: string
   const shown = (value: string) => (field === "status" || field === "delete" ? value : `${metaAmountToMajor(BigInt(value), currency)} ${currency}`);
   return `${field}: ${shown(before)} → ${shown(after)}`;
 }
+
+/** The line of a change in the team history; a code ends it when the change was not made, or nobody knows. */
+const eventDetail = (request: Asked, before: string, name: string, currency: string, memberId: string | null, problem: string | null) =>
+  `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${inWords(request, before, currency)}${problem ? ` · ${problem}` : ""}`;
 
 /** Queues the team's message about a change. */
 async function tell(tx: Tx, changeId: string) {
@@ -695,12 +738,11 @@ export async function finish(changeId: string, problem: string | null, readBack:
       // `other` is archived or deleted: Meta's effective_status says which.
       const own = live.status === "other" ? ownStatus(live.delivery) : live.status;
       const state = { ...(own && { ownStatus: own, effectiveStatus: live.delivery?.toUpperCase() ?? null, statusAt: now }), ...(live.name && { name: live.name }), updatedAt: now };
-      if (request.type === "adset") await tx.update(adset).set({ ...state, dailyBudget: major(live.dailyBudget, found.currency), lifetimeBudget: major(live.lifetimeBudget, found.currency) }).where(eq(adset.id, request.id));
+      if (request.type === "adset") await tx.update(adset).set({ ...state, dailyBudget: major(live.dailyBudget, found.currency), lifetimeBudget: major(live.lifetimeBudget, found.currency), endTime: endDate(live.end) }).where(eq(adset.id, request.id));
       else await tx.update(ad).set({ ...state, ...(live.delivery && { status: adStatus(live.delivery) }) }).where(eq(ad.id, request.id));
     }
     await also?.(tx, now, problem);
-    const detail = `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${inWords(request, before, found.currency)}${problem ? ` · ${problem}` : ""}`;
-    await tx.insert(accountEvent).values({ type: problem ? "ad_change_failed" : "ad_change_applied", actorId: memberId, detail });
+    await tx.insert(accountEvent).values({ type: problem ? "ad_change_failed" : "ad_change_applied", actorId: memberId, detail: eventDetail(request, before, name, found.currency, memberId, problem) });
     if (isUnknown(problem)) await syncSoon(found.adAccountId, tx);
     if (notify) await tell(tx, changeId);
   });
@@ -768,10 +810,7 @@ export async function applyAutopilotChange(change: AutopilotChange): Promise<Aut
       if (again) return { error: "change_in_progress" };
       const refused = await change.check(tx, before, after);
       if (refused) return { error: refused };
-      await tx
-        .update(adChange)
-        .set({ state: "failed", errorCode: "interrupted" })
-        .where(and(eq(adChange.objectId, request.id), eq(adChange.state, "pending"), sql`${adChange.requestedAt} < now() - ${STALE}::interval`));
+      await closeStale(tx, request.id);
       const [row] = await tx
         .insert(adChange)
         .values({
@@ -821,6 +860,10 @@ export async function saveChangeNotifications(memberId: string, enabled: boolean
 
 export type HistoryFilters = { accountId?: string; memberId?: string; objectType?: AdChangeObject; campaignId?: string; objectId?: string; /** Only changes listed after this one (its id). */ after?: string };
 
+/** The ads or ad sets an autopilot's cut was made instead of pausing (`Snapshot.covered`): their names; null for any other change. */
+export const INSTEAD_OF = sql<string[] | null>`(select jsonb_path_query_array(r.snapshot, '$.covered.by[*].name') from manager_recommendation r
+  where r.id = case when ${adChange.idempotencyKey} like 'autopilot:%' then substr(${adChange.idempotencyKey}, 11)::uuid end and jsonb_exists(r.snapshot, 'covered'))`;
+
 /** Changes, newest first (100 at most): every one, or one account's, member's, kind of object's, campaign's or object's. */
 export async function changeHistory(filters: HistoryFilters, limit = 100) {
   return db
@@ -841,6 +884,7 @@ export async function changeHistory(filters: HistoryFilters, limit = 100) {
       readBack: adChange.readBack,
       requestedAt: adChange.requestedAt,
       actor: adChange.actor,
+      insteadOf: INSTEAD_OF,
       memberName: user.name,
     })
     .from(adChange)

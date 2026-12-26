@@ -40,6 +40,11 @@ const object = node.extend({ adsets: z.object({ data: z.array(node).max(500) }).
 
 // Meta answers the epoch for an ad set without an end.
 const endOf = (time: string | undefined) => (time && Date.parse(time) > 0 ? time : null);
+/** The same as a date; one nobody can read is no end. */
+export function endDate(time: string | null | undefined): Date | null {
+  const end = endOf(time ?? undefined);
+  return end ? new Date(end) : null;
+}
 
 // Meta answers "0" for a budget the object does not hold (it lives one level up or down).
 const units = (value: string | number | undefined) => (value === undefined || BigInt(value) === BigInt(0) ? null : BigInt(value));

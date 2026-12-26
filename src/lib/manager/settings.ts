@@ -21,6 +21,9 @@ export function planDay(now = new Date()) {
 /** Proposals a member dismissed within `DISMISSED_DAYS`: they hold for the plan and for autopilot. */
 export const dismissedLately = (now: Date) => and(eq(managerRecommendation.status, "dismissed"), gt(managerRecommendation.decidedAt, new Date(now.getTime() - DISMISSED_DAYS * 86_400_000)));
 
+/** Without the cuts kept for autopilot alone (`Snapshot.covered`). */
+export const shownToMembers = sql`not jsonb_exists(${managerRecommendation.snapshot}, 'covered')`;
+
 const isAccountId = (id: unknown): id is string => typeof id === "string" && /^\d{1,32}$/.test(id);
 const invalid = { ok: false, error: "invalid" } as const;
 

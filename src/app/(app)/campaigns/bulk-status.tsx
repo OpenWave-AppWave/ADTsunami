@@ -9,13 +9,14 @@ import { Button } from "@/components/ui/button";
 // Types only: the server modules stay out of the browser bundle.
 import type { AdObject } from "@/db/schema";
 import type { BulkPreviewObject } from "@/lib/ad-changes";
-import { spendingText, spendingTotal } from "@/lib/ad-change-text";
+import { heldText, type Hold, LIMITS, spendingText, spendingTotal } from "@/lib/ad-change-text";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { READ_AGAIN } from "./change-controls";
+import { MetaSays } from "./refusal";
 
-type Outcome = { id: string; outcome: { ok: true } | { ok: false; error: string } };
+type Outcome = { id: string; outcome: { ok: true; heldBy?: Hold[] } | { ok: false; error: string; detail?: string } };
 
 /**
  * Pause or resume the selected campaigns, ad sets or ads after one confirmation: each is read live now, the ones that
@@ -88,6 +89,11 @@ export function BulkStatus({
   const other = preview?.filter((o) => o.status === "other") ?? [];
   const unreadable = preview?.filter((o) => o.error) ?? [];
   const names = new Map(preview?.map((o) => [o.id, o.name]));
+  /** What still holds an object back once it is switched on, as it was right before that. */
+  const heldOf = ({ id, outcome }: Outcome) => {
+    const heldBy = resuming && outcome.ok && (outcome.heldBy ?? preview?.find((o) => o.id === id)?.spends?.heldBy);
+    return heldBy ? heldText(changes, { heldBy }) : "";
+  };
   const objects = (n: number) => t("objects", { type, count: n });
 
   const confirm = () =>
@@ -97,11 +103,15 @@ export function BulkStatus({
       setResults(result.results);
       const done = result.results.filter((r) => r.outcome.ok).length;
       if (done) changed.current = true;
-      if (done === result.results.length) toast({ title: t("done", { after, objects: objects(done) }) });
+      const waiting = result.results.filter((r) => heldOf(r)).length;
+      if (done === result.results.length) toast({ title: `${t("done", { after, objects: objects(done) })}${waiting ? ` ${t("held", { count: waiting })}` : ""}` });
       else toast({ title: t("partial", { after, done, count: result.results.length }), variant: "error" });
     });
 
-  const again = results ? results.filter((r) => !r.outcome.ok && READ_AGAIN.includes(r.outcome.error)).map((r) => r.id) : noBudget.length > 0 && preview ? preview.map((o) => o.id) : [];
+  // A limit stopped the run: what is left was not asked for.
+  const limited = results?.filter((r) => !r.outcome.ok && LIMITS.includes(r.outcome.error)) ?? [];
+  const limit = limited[0]?.outcome;
+  const again = results ? results.filter((r) => !r.outcome.ok && (READ_AGAIN.includes(r.outcome.error) || LIMITS.includes(r.outcome.error))).map((r) => r.id) : noBudget.length > 0 && preview ? preview.map((o) => o.id) : [];
   const group = (title: string, list: BulkPreviewObject[], line: (o: BulkPreviewObject) => string | null, below?: (o: BulkPreviewObject) => string | null) =>
     list.length > 0 && (
       <div className="grid gap-1">
@@ -147,11 +157,18 @@ export function BulkStatus({
           <div className="grid max-h-[50dvh] gap-4 overflow-y-auto">
             {results ? (
               <>
+                {limit && !limit.ok && (
+                  <p className="text-sm text-warning">
+                    {t("left", { after, done: results.filter((r) => r.outcome.ok).length, count: results.length, left: limited.length })} {errorText(limit.error)}
+                  </p>
+                )}
                 <ul aria-label={t("results")} className="grid gap-1 text-sm">
                   {results.map((r) => (
                     <li key={r.id} className="flex min-w-0 flex-wrap justify-between gap-x-3">
                       <span className="min-w-0 break-words">{names.get(r.id) ?? r.id}</span>
-                      <span className={r.outcome.ok ? "text-success" : "text-destructive"}>{r.outcome.ok ? t(after === "paused" ? "paused" : "resumed") : errorText(r.outcome.error)}</span>
+                      <span className={r.outcome.ok ? "text-success" : "text-destructive"}>{r.outcome.ok ? t(after === "paused" ? "paused" : "resumed") : LIMITS.includes(r.outcome.error) ? t("notAsked") : errorText(r.outcome.error)}</span>
+                      {heldOf(r) && <span className="w-full text-xs text-text-secondary">{heldOf(r)}</span>}
+                      {!r.outcome.ok && <MetaSays detail={r.outcome.detail} />}
                     </li>
                   ))}
                 </ul>

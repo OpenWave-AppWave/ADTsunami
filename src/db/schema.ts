@@ -339,6 +339,8 @@ export const campaign = pgTable(
     dailyBudget: numeric("daily_budget", { precision: 20, scale: 2 }),
     lifetimeBudget: numeric("lifetime_budget", { precision: 20, scale: 2 }),
     budgetRemaining: numeric("budget_remaining", { precision: 20, scale: 2 }),
+    // When the sync last found another switch or budget than ours: somebody changed it in Ads Manager. No later than that.
+    changedAt: timestamp("changed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [index("campaign_account_idx").on(table.adAccountId), check("campaign_status_check", sql`${table.status} in (${inList(CAMPAIGN_STATUSES)})`)],
@@ -465,6 +467,8 @@ export const ad = pgTable(
     ownStatus: text("own_status", { enum: OWN_STATUSES }),
     effectiveStatus: text("effective_status"),
     statusAt: timestamp("status_at"),
+    // As on campaign.
+    changedAt: timestamp("changed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
@@ -720,6 +724,10 @@ export const adset = pgTable(
     // Major units of the account currency; null when the campaign holds the budget.
     dailyBudget: numeric("daily_budget", { precision: 20, scale: 2 }),
     lifetimeBudget: numeric("lifetime_budget", { precision: 20, scale: 2 }),
+    // When it stops; null without an end, or not read yet.
+    endTime: timestamp("end_time"),
+    // As on campaign.
+    changedAt: timestamp("changed_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [index("adset_account_idx").on(table.adAccountId), check("adset_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`)],

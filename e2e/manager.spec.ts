@@ -149,9 +149,8 @@ test("recomputing shows the recommendations with their numbers and the AI's text
   await expect.poll(async () => plain(await pauseA.innerText())).toContain("PLN 120.00");
   await expect(pauseA).toContainText("Wyjaśnienie AI (pause_ad).");
   await expect(pauseCard("Test - haczyk B")).toContainText("PLN 60.00");
-  const cut = card("Cut the budget of campaign “Leady testowe” to PLN 80 a day");
-  await cut.locator("summary").click();
-  await expect.poll(async () => plain(await cut.innerText())).toContain("PLN 100.00 → PLN 80.00");
+  // The two pauses leave nothing of the campaign's spend to cut: one saving stands in the plan once.
+  await expect(card("Cut the budget of campaign “Leady testowe” to PLN 80 a day")).toHaveCount(0);
   await expect(plan()).toContainText("Fokus od AI: najpierw zatrzymaj to, co traci pieniądze.");
   // The AI read numbers and object names only, through OpenRouter with zero data retention.
   const chat = (await fake("/__log")).filter((r: { path: string }) => r.path === "/openrouter/api/v1/chat/completions").at(-1);

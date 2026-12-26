@@ -1415,6 +1415,9 @@
     "reset_invalid": "Link jest już nieważny. Poproś o nowy.",
     "smtp_password_required": "Podaj hasło: zmienił się serwer albo login.",
     "rate_limited": "Za dużo prób w krótkim czasie. Spróbuj ponownie za minutę.",
+    "change_limit": "W ciągu 10 minut można wprowadzić najwyżej 20 zmian i ten limit jest wykorzystany. Spróbuj za kilka minut.",
+    "copy_limit": "Za dużo kopiowania naraz: najwyżej 100 kampanii, zestawów reklam i reklam w ciągu 10 minut. Spróbuj za kilka minut.",
+    "provider_limit": "Meta albo Zernio prosi o przerwę, bo zapytań było za dużo. Może to potrwać od kilku minut do kilku godzin, więc spróbuj później.",
     "meta_secret_required": "Podaj klucz tajny aplikacji i token dostępu: dla tego App ID nic jeszcze nie zapisano.",
     "meta_app_refused": "Meta odrzuciła App ID albo klucz tajny aplikacji. Sprawdź oba w ustawieniach podstawowych aplikacji.",
     "token_invalid": "Według Meta token dostępu jest nieważny albo wygasł. Wygeneruj nowy.",
@@ -1491,7 +1494,7 @@
     "name_mismatch": "Nazwa się nie zgadza. Wpisz ją tak, jak jest pokazana, aby potwierdzić dużą zmianę.",
     "budget_invalid": "Wpisz budżet jako kwotę większą od zera, z najwyżej tyloma miejscami po przecinku, ile ma waluta.",
     "budget_not_here": "Budżet nie jest ustawiony na tym poziomie. Zmień go w kampanii albo w jej zestawach reklam.",
-    "budget_refused": "Meta nie przyjęła tego budżetu, na przykład poniżej minimum. Wpisz wyższą kwotę.",
+    "budget_refused": "Meta nie przyjęła tego budżetu. Powodem może być kwota poniżej minimum.",
     "change_refused": "Meta nie przyjęła zmiany. Sprawdź ten obiekt w Menedżerze reklam.",
     "not_changeable": "W Meta jest zarchiwizowane albo usunięte, więc nie da się tego wstrzymać ani włączyć.",
     "interrupted": "Przerwane przed poznaniem wyniku. Sprawdź aktualny stan na stronie obiektu albo w Meta.",
@@ -1596,6 +1599,7 @@
     "publish_parts_left": "Meta nie przyjęła tej reklamy, a jej część mogła tam zostać. Nie wysyłamy jej ponownie, żeby nic nie powstało dwa razy. Sprawdź Menedżer reklam, a potem potwierdź nowe podsumowanie.",
     "plan_outdated": "Budżet w Meta jest już inny niż ten, dla którego powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
     "daily_cap": "Po tej podwyżce budżety dzienne konta przekroczyłyby jego dzienny limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
+    "not_open": "Tę propozycję ktoś już rozpatrzył albo zastąpił ją nowy plan. Zamknij okno i odśwież stronę.",
     "raise_most": "Teraz możesz ustawić najwyżej {amount} dziennie.",
     "raise_none": "Teraz w limicie nie mieści się żadna podwyżka.",
     "weekly_cap": "Po tej podwyżce konto mogłoby przekroczyć tygodniowy limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
@@ -1999,7 +2003,7 @@
         "objects": "{type, select, campaign {{count, plural, one {# kampanię} few {# kampanie} many {# kampanii} other {# kampanii}}} adset {{count, plural, one {# zestaw reklam} few {# zestawy reklam} many {# zestawów reklam} other {# zestawu reklam}}} other {{count, plural, one {# reklamę} few {# reklamy} many {# reklam} other {# reklamy}}}}",
         "title": "{after, select, paused {Wstrzymać} other {Włączyć}} {objects}?",
         "reading": "Odczytuję zaznaczone z Meta…",
-        "description": "{after, select, paused {Każda pozycja jest wstrzymywana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.} other {Znów zaczną wyświetlać reklamy i wydawać budżet. Każda pozycja jest włączana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.}}",
+        "description": "{after, select, paused {Każda pozycja jest wstrzymywana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.} other {Zostaną włączone i znów będą mogły wydawać budżet. Każda pozycja jest włączana osobno, tuż przedtem sprawdzana w Meta i dostaje własny wpis w historii zmian.}}",
         "resultsIntro": "Co się stało z każdą pozycją:",
         "results": "Wynik dla każdej pozycji",
         "toPause": "Zostaną wstrzymane",
@@ -2016,6 +2020,9 @@
         "resumed": "Włączono",
         "done": "{after, select, paused {Wstrzymano} other {Włączono}} {objects}.",
         "partial": "{after, select, paused {Wstrzymano} other {Włączono}} {done} z {count}: w oknie widać, co zatrzymało resztę.",
+        "left": "{after, select, paused {Wstrzymano} other {Włączono}} {done} z {count}. Bez zmian zostało: {left}.",
+        "notAsked": "Bez zmian",
+        "held": "{count, plural, one {# z nich na razie nie ruszy} few {# z nich na razie nie ruszą} other {# z nich na razie nie ruszy}}: w oknie widać dlaczego.",
         "close": "Zamknij",
         "errors": {
           "too_many_ads": "Zaznacz najwyżej 20 pozycji naraz."
@@ -3440,6 +3447,7 @@
     "effect": {
       "pause": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} przestanie wyświetlać reklamy. Wydatki dziś do tej pory: {spend}.",
       "resume": "{type, select, campaign {Kampania} adset {Zestaw reklam} other {Reklama}} znów zacznie wyświetlać reklamy i wydawać budżet. Wydatki dziś do tej pory: {spend}.",
+      "resumeHeld": "{type, select, campaign {Kampania zostanie włączona} adset {Zestaw reklam zostanie włączony} other {Reklama zostanie włączona}}. Wydatki dziś do tej pory: {spend}.",
       "daily": "Budżet dzienny: {before} → {after} ({change}).",
       "dailySpend": "Meta wyda średnio około {amount} dziennie: w niektóre dni do 75% więcej, ale nigdy ponad 7 razy tyle w tygodniu.",
       "lifetime": "Budżet całkowity: {before} → {after} ({change}).",
@@ -3450,6 +3458,15 @@
       "daily": "{amount} dziennie",
       "lifetime": "{amount} łącznie (zostało {left})",
       "both": "{daily} oraz {lifetime}",
+      "held": "Na razie nie ruszy: {why}.",
+      "why": {
+        "campaign": "kampania jest wstrzymana",
+        "adset": "zestaw reklam jest wstrzymany",
+        "ended": "zestaw reklam już się zakończył",
+        "adsets": "żaden zestaw reklam w tej kampanii nie może teraz działać",
+        "rejected": "Meta odrzuciła tę reklamę",
+        "in_review": "Meta jeszcze sprawdza tę reklamę"
+      },
       "own": "Może wydawać budżet ustawiony w {type, select, campaign {tej kampanii} other {tym zestawie reklam}}: {budget}.",
       "adsets": "{count, plural, one {Może wydawać budżet jedynego włączonego zestawu reklam: {budget}.} few {Może wydawać budżety # włączonych zestawów reklam, razem {budget}.} many {Może wydawać budżety # włączonych zestawów reklam, razem {budget}.} other {Może wydawać budżety # włączonego zestawu reklam, razem {budget}.}}",
       "ofAdset": "Może wydawać budżet zestawu reklam: {budget}. Jest wspólny dla wszystkich reklam w zestawie.",
@@ -3514,7 +3531,8 @@
       "readBack": "Odczyt z Meta zaraz po: {value}",
       "createdIdLabel": "ID w Meta:",
       "changed": "{label}: {before} → {after}",
-      "copied": "Kopia o nazwie „{name}”"
+      "copied": "Kopia o nazwie „{name}”",
+      "insteadOf": "Zamiast wstrzymania, które czeka na decyzję: {names}"
     },
     "columns": {
       "when": "Kiedy",
@@ -4171,6 +4189,10 @@
       "deleted": "Usunięte w Meta.",
       "missing": "Nie znajdujemy już tych obiektów w Meta.",
       "activateTitle": "Włącz reklamę",
+      "stillPaused": "Reklama jeszcze nie działa. Nadal wstrzymane: {levels}. Włącz tutaj to, czego brakuje.",
+      "rejected": "Meta odrzuciła tę reklamę, więc nie działa, nawet gdy wszystko jest włączone. Powód jest w Menedżerze reklam.",
+      "in_review": "Meta jeszcze sprawdza tę reklamę. Zacznie działać dopiero potem.",
+      "allOn": "Kampania, zestaw reklam i reklama są włączone.",
       "activateIntro": "Każdy przełącznik czyta obiekt na żywo z Meta i prosi o potwierdzenie. Reklama wyświetla się dopiero, gdy kampania, zestaw reklam i reklama są aktywne.",
       "existingCampaign": "{name} to wybrana przez ciebie kampania; jej przełącznik zostaje bez zmian.",
       "back": "Wróć do tekstów",
@@ -4213,7 +4235,8 @@
       "rowError": "Autopilot tego nie zrobił: {error}",
       "rowUnknown": "Autopilot próbował to zrobić, ale nie dostał odpowiedzi, więc nie wiadomo, czy się udało. Sprawdź aktualny stan w Kampaniach.",
       "waiting": "{count, plural, one {Jeden przegrywający zestaw czeka na Twoją decyzję} few {# przegrywające zestawy czekają na Twoją decyzję} many {# przegrywających zestawów czeka na Twoją decyzję} other {# przegrywającego zestawu czeka na Twoją decyzję}}: autopilot nie wstrzymuje całych zestawów.",
-      "adsetWaits": "Autopilot tego nie zrobi. Zestaw wydaje dalej, dopóki nie zdecydujesz."
+      "adsetWaits": "Autopilot tego nie zrobi. Zestaw wydaje dalej, dopóki nie zdecydujesz.",
+      "mayCut": "Jeśli nie zastosujesz tej propozycji, autopilot może zamiast tego zmniejszyć budżet {level, select, adset {zestawu} other {kampanii}} do {after} dziennie."
     },
     "setTarget": {
       "title": "Ustaw cel kosztu leada",
@@ -4361,6 +4384,7 @@
       "last_ad": "To ostatnia reklama, która się w tym zestawie wyświetla. Wstrzymanie jej zatrzyma cały zestaw, więc decyzja należy do Ciebie.",
       "no_running_ad": "Żadna reklama z tego budżetu się teraz nie wyświetla, więc autopilot go nie zmienia.",
       "ads_unread": "Nie udało się sprawdzić, które reklamy się teraz wyświetlają, więc autopilot nic nie zmienił.",
+      "changed_meanwhile": "Od powstania planu wartość w Meta się zmieniła, więc autopilot jej nie ruszył. Nowy plan policzy to jeszcze raz.",
       "own_max_cpl": "Tę propozycję policzono według maks. kosztu leada kampanii albo kampania ma go teraz, a autopilota potwierdzono dla celu całego konta. Decyzja należy do Ciebie."
     },
     "tests": {

@@ -9,7 +9,7 @@ import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
 import { type AccountFacts, accountPhase, type BudgetFact, cardKey, explanationSchema, type Explanation, type ManagerRules, type Recommendation, recommend, type Variable } from "@/lib/manager/engine";
-import { activeDailyBudgets, UNSURE_PAUSE, weekSoFar } from "@/lib/manager/budgets";
+import { activeDailyBudgets, allEnded, UNSURE_PAUSE, weekSoFar } from "@/lib/manager/budgets";
 import { dismissedLately, managerRules, planDay } from "@/lib/manager/settings";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { addDays } from "@/lib/report-period";
@@ -36,9 +36,13 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   const d29 = addDays(today, -29);
   const { monday } = planDay(now);
   const leadDay = sql`(l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date`;
-  // A change nobody knows the outcome of counts like one that landed: a raise must not be made twice. A pause may be.
+  // A change nobody knows the outcome of counts like one that landed: a raise must not be made twice. A pause may be. So
+  // does a switch or budget the sync found changed in Ads Manager.
   const changedDaysAgo = (ids: SQL, toPause = false) =>
-    sql`(select extract(epoch from now() - max(coalesce(applied_at, requested_at))) / 86400 from ad_change where ${MAY_HAVE_LANDED} ${toPause ? sql`and not ${UNSURE_PAUSE}` : sql``} and field not in ('create', 'copy') and object_id in (${ids}))`;
+    sql`(with o(id) as (${ids}) select extract(epoch from now() - max(x.at)) / 86400 from (
+      select coalesce(applied_at, requested_at) at from ad_change where ${MAY_HAVE_LANDED} ${toPause ? sql`and not ${UNSURE_PAUSE}` : sql``} and field not in ('create', 'copy') and object_id in (select id from o)
+      union all select changed_at from campaign where id in (select id from o) union all select changed_at from adset where id in (select id from o) union all select changed_at from ad where id in (select id from o)
+    ) x)`;
   // The hourly read of the ad's state is newer than the daily one of its creative.
   const running = sql`coalesce(a.effective_status = 'ACTIVE', a.status = 'active')`;
 
@@ -68,7 +72,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       )
       select * from (
         select a.id, coalesce(a.name, a.id) name, a.adset_id, a.campaign_id, coalesce(${otherObjective("c")}, false) other_goal, ${running} and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') not in ('paused', 'archived', 'deleted') active, d.spend, d.delivery, d.spend7, d.days7, l.leads, ${today}::date - n.renewed_on own_window,
-          coalesce(s.tired and (n.renewed_at is null or s.computed_at > n.renewed_at), false) tired, s.frequency, ${changedDaysAgo(sql`a.id, a.adset_id, a.campaign_id`, true)} changed,
+          coalesce(s.tired and (n.renewed_at is null or s.computed_at > n.renewed_at), false) tired, s.frequency, ${changedDaysAgo(sql`select unnest(array[a.id, a.adset_id, a.campaign_id])`, true)} changed,
           a.effective_status = 'DISAPPROVED' and coalesce(a.own_status, 'active') = 'active' and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') in ('active', 'with_issues', 'in_process') rejected,
           a.own_status = 'paused' and a.effective_status = 'PAUSED' and not exists (select 1 from ad_day x where x.ad_id = a.id and x.spend > 0) and not exists (select 1 from lead x where x.ad_id = a.id)
             and (${olderData}::boolean or exists (select 1 from ad_change x where x.state = 'applied' and x.object_type = 'ad' and x.field in ('create', 'copy') and x.read_back = a.id)
@@ -77,7 +81,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
             where o.adset_id = a.adset_id and o.id <> a.id and x.object_type = 'ad' and x.state = 'applied' and x.field = 'status' and x.after = 'active') fresh
         from ad a left join d on d.ad_id = a.id left join l on l.ad_id = a.id left join ad_score s on s.ad_id = a.id left join n on n.renewed_id = a.id
           left join adset g on g.id = a.adset_id left join campaign c on c.id = a.campaign_id
-        where a.ad_account_id = ${account.id}
+        where a.ad_account_id = ${account.id} and coalesce(g.end_time > now(), true)
       ) x where active or rejected or spare
       order by length(id) desc, id desc`),
     // Its running ads together: what an ad already switched off spent does not speak against the ad set.
@@ -91,7 +95,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       select s.id, s.name, s.campaign_id, coalesce(${otherObjective("c")}, false) other_goal, d.spend, d.delivery, d.spend7, d.days7, l.leads,
         ${changedDaysAgo(sql`select s.id union all select s.campaign_id union all select o.id from ad o where o.adset_id = s.id`, true)} changed
       from adset s join campaign c on c.id = s.campaign_id and c.status = 'active' left join d on d.adset_id = s.id left join l on l.adset_id = s.id
-      where s.ad_account_id = ${account.id} and s.own_status = 'active' and s.effective_status = 'ACTIVE'
+      where s.ad_account_id = ${account.id} and s.own_status = 'active' and s.effective_status = 'ACTIVE' and coalesce(s.end_time > now(), true)
       order by s.id`),
     db.execute<Record<string, string | null>>(sql`
       select
@@ -113,7 +117,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     db.execute<Record<string, string | null>>(sql`
       select c.id, c.name, coalesce(${otherObjective("c")}, false) other_goal, c.daily_budget, coalesce(sum(d.spend), 0) spend7 from campaign c
       left join ad_day d on d.campaign_id = c.id and d.ad_account_id = c.ad_account_id and d.day between ${d6} and ${today}
-      where c.ad_account_id = ${account.id} and c.status = 'active' group by 1, 2, 3, 4 order by spend7 desc`),
+      where c.ad_account_id = ${account.id} and c.status = 'active' and not ${allEnded(sql`c.id`)} group by 1, 2, 3, 4 order by spend7 desc`),
   ]);
 
   /** Days since an ad was edited or switched on, when that is less than the window. */
@@ -134,7 +138,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     else {
       const live = reads++ < LIVE_READS_PER_RUN ? await livePlanCampaign(c.id as string) : null;
       for (const s of live?.adsets ?? []) {
-        if (s.status === "active" && s.dailyBudget !== null) holders.set(s.id, { type: "adset", id: s.id, name: s.name ?? s.id, ...judged("adset", s.id, c.other_goal), maxCpl: maxOf(c.id), daily: Number(metaAmountToMajor(s.dailyBudget, account.currency)) });
+        if (s.status === "active" && s.dailyBudget !== null && !(s.end && Date.parse(s.end) <= Date.now())) holders.set(s.id, { type: "adset", id: s.id, name: s.name ?? s.id, ...judged("adset", s.id, c.other_goal), maxCpl: maxOf(c.id), daily: Number(metaAmountToMajor(s.dailyBudget, account.currency)) });
       }
     }
   }
@@ -186,6 +190,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       ...judged("ad", a.id as string, a.other_goal),
       maxCpl: maxOf(a.campaign_id),
       adsetId: a.adset_id,
+      campaignId: a.campaign_id,
       active: (a.active as unknown) === true,
       rejected: (a.rejected as unknown) === true,
       spare: (a.spare as unknown) === true,
@@ -315,7 +320,7 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
           )
           .returning()
       : [];
-    return { runId: run.id, rows: inserted };
+    return { runId: run.id, rows: inserted.filter((r) => !r.snapshot.covered) };
   });
 
   if (!options.ai || !rows.length) return { ok: true, runId, count: rows.length, ai: "skipped" };

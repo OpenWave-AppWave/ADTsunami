@@ -10,6 +10,7 @@ import { type DigestAd, type DigestCurrency, type DigestData, type DigestManager
 import { readSetting, slackWebhook, writeSetting } from "@/lib/lead-alerts";
 import { uncontactedCount } from "@/lib/leads";
 import { isLocale, type Locale } from "@/lib/locale";
+import { shownToMembers } from "@/lib/manager/settings";
 import { DEFAULT_TEAM_TIME_ZONE, type DigestKind, digestDue, digestPeriod, isTimeZone } from "@/lib/report-period";
 import { postSlack } from "@/lib/slack";
 import { type BreakdownRow, breakdown, judgedAds, type Period, scopeFigures, scopePeriod, statsScopes } from "@/lib/stats";
@@ -130,7 +131,7 @@ export async function managerDigest(period: Period, timeZone: string): Promise<D
       .select({ name: adAccount.name, kind: managerRecommendation.kind, n: sql<number>`count(*)::int` })
       .from(managerRecommendation)
       .innerJoin(adAccount, and(eq(adAccount.id, managerRecommendation.adAccountId), eq(adAccount.tracked, true)))
-      .where(eq(managerRecommendation.status, "open"))
+      .where(and(eq(managerRecommendation.status, "open"), shownToMembers))
       .groupBy(adAccount.name, managerRecommendation.kind)
       .orderBy(adAccount.name),
     db

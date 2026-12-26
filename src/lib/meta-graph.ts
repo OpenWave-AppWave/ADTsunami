@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import type { AdObject, PeriodLevel } from "@/db/schema";
-import { type EditableAd, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
+import { type EditableAd, endDate, type EditableObject, type LiveObject, type ObjectSetup, type ObjectTree, parseEditable, parseEditableAd, parseLiveObject, parseSetup, parseTree } from "@/lib/ad-object";
 import { type LiveAdset, parseLiveAdset } from "@/lib/ad-join";
 import type { Place } from "@/lib/ad-edit-text";
 import {
@@ -251,7 +251,7 @@ const ADSET_STATUSES = ["ACTIVE", "PAUSED", "ARCHIVED", "CAMPAIGN_PAUSED", "IN_P
 const AD_STATUSES = [...ADSET_STATUSES, "ADSET_PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO"];
 const objectId = z.string().regex(/^\d{1,32}$/);
 const objectItem = z.object({ id: objectId, name: z.string(), campaign_id: objectId, status: z.string().max(50).optional(), effective_status: z.string().max(50).optional() });
-const adsetItem = objectItem.extend({ daily_budget: offsetAmount, lifetime_budget: offsetAmount });
+const adsetItem = objectItem.extend({ daily_budget: offsetAmount, lifetime_budget: offsetAmount, end_time: z.string().max(40).optional().catch(undefined) });
 const listedAdItem = objectItem.extend({ adset_id: objectId });
 const objectState = (o: z.infer<typeof objectItem>) => ({ ownStatus: ownStatus(o.status), effectiveStatus: o.effective_status?.toUpperCase() ?? null });
 
@@ -261,7 +261,7 @@ export async function adsets(credentials: NativeCredentials, accountId: string, 
   if (!listed.ok) return listed;
   return {
     ok: true,
-    value: listed.value.map((s) => ({ id: s.id, name: toStorable(s.name), campaignId: s.campaign_id, ...objectState(s), dailyBudget: budget(s.daily_budget, currency), lifetimeBudget: budget(s.lifetime_budget, currency) })),
+    value: listed.value.map((s) => ({ id: s.id, name: toStorable(s.name), campaignId: s.campaign_id, ...objectState(s), dailyBudget: budget(s.daily_budget, currency), lifetimeBudget: budget(s.lifetime_budget, currency), endTime: endDate(s.end_time) })),
   };
 }
 
