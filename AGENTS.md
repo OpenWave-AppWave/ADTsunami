@@ -372,6 +372,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   wait, sets it (`later`; not for `local`, this process's own counter). Lead polls keep a wait of their own in their cursor.
 - Provider errors are `auth` (scope `connection` → needs reconnect, only if `secret_version` still matches; `account` →
   no access), `rate_limited` (wait, clamped 5 min–24 h), `transient`/`invalid` (backoff up to 6 h). Never retry auth.
+  A code of a provider's own is read with `providerCode` (`src/lib/storable.ts`): plain words only.
 - Only the worker syncs results (`claimDue` leases with a fence token; the window is rewritten in one transaction or not
   at all). Members only request a sync through `requestSync` (1 per account per 5 min, 20 per member per hour).
 - The Zernio return (`/api/zernio/callback`) checks the session itself, requires the sealed state cookie to match the

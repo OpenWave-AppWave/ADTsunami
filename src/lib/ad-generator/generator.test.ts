@@ -85,6 +85,9 @@ describe("enforceLimits", () => {
 
   it("leaves text within the limits alone", () => {
     expect(cut("Krótko", 40)).toBe("Krótko");
+    // An emoji on the limit goes whole.
+    for (const max of [10, 11, 12, 13]) expect(cut(`Trawnik${"🔥".repeat(9)}`, max).isWellFormed()).toBe(true);
+    expect(cut(`Trawnik${"🔥".repeat(9)}`, 11)).toBe("Trawnik🔥…");
     expect(enforceLimits(pkg(), "leads").flags).toEqual([]);
   });
 });

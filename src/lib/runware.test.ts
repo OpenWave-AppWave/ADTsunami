@@ -31,6 +31,11 @@ describe("runTasks", () => {
     expect(await runTasks("k", [{ taskType: "imageInference" }])).toMatchObject({ ok: false, error: { code: "runware_content_refused" } });
     vi.stubGlobal("fetch", answer(429, { errors: [{ code: "serviceOverloaded", retryable: true, retryAfter: 7 }] }));
     expect(await runTasks("k", [{ taskType: "imageInference" }])).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, free: true, retryAfterMs: 7000 } });
+    // A code that is no plain word goes nowhere: neither into the database nor into the log.
+    for (const code of ["bad\0code", "two\nlines", "x".repeat(200)]) {
+      vi.stubGlobal("fetch", answer(400, { errors: [{ code }] }));
+      expect(await runTasks("k", [{ taskType: "imageInference" }])).toEqual({ ok: false, error: { code: "runware_http_400", retryable: false, free: true } });
+    }
     vi.stubGlobal("fetch", answer(402, {}));
     expect(await runTasks("k", [{ taskType: "imageInference" }])).toMatchObject({ ok: false, error: { code: "runware_balance" } });
   });

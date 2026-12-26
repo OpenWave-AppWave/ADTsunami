@@ -8,6 +8,11 @@ const audit = {
   callouts: ["Masz ogród?", "Właściciele domów: to dla was.", "Koniec z kosiarką!"],
 };
 
+it("an audit keeps texts as the database takes them", () => {
+  const parsed = auditSchema.parse({ ...audit, magicName: "Ogród\0 bez pracy", callouts: ["Masz\ud83d ogród?", ...audit.callouts.slice(1)] });
+  expect([parsed.magicName, parsed.callouts[0]]).toEqual(["Ogród bez pracy", "Masz\uFFFD ogród?"]);
+});
+
 describe("builderBudget", () => {
   it("is ceil(goal × target CPL × 1.2 / days in month), in whole units", () => {
     // 150 × 20 × 1.2 = 3600; / 31 = 116.13 → 117.

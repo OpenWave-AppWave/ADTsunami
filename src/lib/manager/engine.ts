@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toStorable } from "@/lib/storable";
 
 // The AI campaign manager's rules (feature 019): pure and deterministic, so every recommendation is computed in code
 // with the numbers it used, and the settings form, the plan and the worker share them. The AI only explains.
@@ -495,7 +496,7 @@ export function byStake<T extends { id: string; kind: Kind; priority: number; sn
 
 // ---- The AI's answer (untrusted: validated, capped, never a number for a write)
 
-const capped = (max: number) => z.string().transform((v) => v.replace(/\s+/g, " ").trim().slice(0, max));
+const capped = (max: number) => z.string().transform((v) => toStorable(v.replace(/\s+/g, " ").trim(), max));
 export const explanationSchema = z.object({
   focus: capped(400),
   items: z.array(z.object({ id: z.string().max(64), text: capped(300) })).max(100),

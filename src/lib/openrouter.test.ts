@@ -135,7 +135,7 @@ describe("speech-to-text", () => {
     expect(parseTranscription({ text: "x", segments: [{ id: 0, start: 0, end: 1, text: "x" }] })?.segments).toEqual([{ speaker: null, start: 0, end: 1, text: "x" }]);
     expect(parseTranscription({ segments: [] })).toBeNull();
     // As Postgres can store it.
-    expect(parseTranscription({ text: "a\0b\ud800", segments: [{ start: 0, end: 1, text: "a\0b" }] })).toEqual({ text: "ab\ufffd", segments: [{ speaker: null, start: 0, end: 1, text: "ab" }] });
+    expect(parseTranscription({ text: "a\0b\ud800", segments: [{ start: 0, end: 1, text: "a\0b" }] })).toEqual({ text: "ab", segments: [{ speaker: null, start: 0, end: 1, text: "ab" }] });
     expect(parseTranscription({ text: "x", words: [{ word: "a\0", start: 0, end: 1, speaker: 1 }] })?.segments?.[0].text).toBe("a");
   });
 });

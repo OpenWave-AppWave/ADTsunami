@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { type Brief, briefSchema } from "@/lib/ad-generator/schema";
+import { type Brief, briefSchema, text } from "@/lib/ad-generator/schema";
 
 // Feature 019 phase B, pure (client-safe): the offer brief, the value-equation audit and the budget worked back from a
 // goal. AI answers are untrusted: validated here, length-capped, shown as text, never used as a number for a write.
-
-const text = (max: number) => z.string().trim().max(max);
 
 /** The offer a member writes on the "Oferta" tab: the generator brief's fields plus the price. */
 export const offerSchema = briefSchema.extend({ price: text(300).default("") });

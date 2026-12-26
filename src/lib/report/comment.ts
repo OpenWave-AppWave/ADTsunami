@@ -4,6 +4,7 @@ import { shownIn } from "@/lib/report/data";
 import { MAX_COMMENT } from "@/lib/report/limits";
 import { type Frozen, reportData, type ReportChoice } from "@/lib/report/figures";
 import { allow } from "@/lib/rate-limit";
+import { toStorable } from "@/lib/storable";
 import type { Result } from "@/lib/team";
 
 // Feature 028: the AI's draft of a report's comment. It sees the figures of the chosen template and the campaigns' names,
@@ -39,5 +40,5 @@ export async function draftComment(memberId: string, frozen: Frozen, choice: Omi
   if (!allow(`report-ai:${memberId}`, DRAFTS_PER_HOUR, 3_600_000)) return { ok: false, error: "rate_limited" };
   const result = await (deps.ask ?? aiJson)({ purpose: "report", system: SYSTEM, user: commentRequest(frozen, choice), schema: answer, memberId, maxTokens: 1500 });
   if (!result.ok) return result;
-  return { ok: true, comment: result.data.paragraphs.map((p) => p.replace(/\s+/g, " ")).join("\n\n").slice(0, MAX_COMMENT) };
+  return { ok: true, comment: toStorable(result.data.paragraphs.map((p) => p.replace(/\s+/g, " ")).join("\n\n"), MAX_COMMENT) };
 }

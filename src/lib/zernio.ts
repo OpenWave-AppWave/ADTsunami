@@ -29,13 +29,13 @@ import { formItem, type ListedForm, listedForm } from "@/lib/meta-graph";
 import { addPeriodRows, BREAKDOWN_FIELDS, BREAKDOWNS, type Dimension, INSIGHTS_FIELDS, parseBreakdownRows, parseInsightRows, PERIOD_FIELDS, periodRow } from "@/lib/meta-insights";
 import { allow, secondsLeft, used } from "@/lib/rate-limit";
 import { isTimeZone } from "@/lib/report-period";
-import { toStorable } from "@/lib/storable";
+import { providerCode, toStorable } from "@/lib/storable";
 
 type Options = { timeoutMs?: number; deadline?: number };
 const ZERNIO_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const zernioError = z.object({
-  error: z.object({ code: z.string().max(100), param: z.string().max(100).nullable().optional(), details: z.object({ retryAfterSeconds: z.number().optional() }).optional() }),
+  error: z.object({ code: providerCode, param: z.string().max(100).nullable().optional(), details: z.object({ retryAfterSeconds: z.number().optional() }).optional() }),
 });
 
 /** Seconds or an HTTP date (Retry-After), a unix time (RateLimit-Reset), or Zernio's own hint, as a clamped pause. */
@@ -52,7 +52,7 @@ function retryAfter(result: HttpResult & { ok: true }, hint: number | undefined,
 export function classifyZernioError(result: HttpResult, now = Date.now()): ProviderError {
   if (!result.ok) return { kind: "transient", code: result.error };
   const parsed = zernioError.safeParse(result.body);
-  const code = parsed.success ? parsed.data.error.code : `http_${result.status}`;
+  const code = parsed.data?.error.code ?? `http_${result.status}`;
   if (result.status === 429) return { kind: "rate_limited", until: retryAfter(result, parsed.success ? parsed.data.error.details?.retryAfterSeconds : undefined, now) };
   if (code === "invalid_credentials") return { kind: "auth", scope: "connection", code: "zernio_key_refused" };
   if (code === "reconnect_required") return { kind: "auth", scope: "connection", code: "reconnect_required" };
@@ -445,7 +445,7 @@ export type ZernioWebhook = z.infer<typeof webhookSchema>;
 function webhookError(result: HttpResult): ProviderError {
   if (result.ok && result.status === 403) {
     const parsed = zernioError.safeParse(result.body);
-    const code = parsed.success ? parsed.data.error.code : "";
+    const code = parsed.data?.error.code;
     if (code === "insufficient_permissions") return { kind: "invalid", code: "zernio_webhook_forbidden" };
     if (code === "ads_addon_required" || code === "feature_not_available") return { kind: "invalid", code: "zernio_webhook_unavailable" };
   }
@@ -980,7 +980,7 @@ const jobSchema = z.object({
     })
     .nullable()
     .optional(),
-  errors: z.array(z.object({ code: z.string().max(100), details: z.unknown().optional() })).optional(),
+  errors: z.array(z.object({ code: providerCode, details: z.unknown().optional() })).optional(),
 });
 export type AdJob = { status: "queued" | "running" | "succeeded" | "failed"; adId: string | null; adsetId: string | null; campaignId: string | null; error: string | null; /** Zernio's own account of a failed job, for `leftNothing` (ad-publish-plan.ts). */ details: unknown };
 
