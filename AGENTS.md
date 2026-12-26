@@ -111,7 +111,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   that is there: a new option for one needs `updateQueue` too.
 - `src/components`: app components; `src/components/ui`: shadcn components adapted to DESIGN.md (copied from
   `../design-system/components`).
-- `messages/{pl,en}.json`: every UI string; both files keep the same keys.
+- `messages/{pl,en}.json`: every UI string; both files keep the same keys. The browser gets a language as one file that it
+  keeps until the next release (`src/components/messages.tsx`, the only provider of texts), never inside a page.
 - Tests: `src/**/*.test.ts` (unit), `src/**/*.db.test.ts` (Postgres), `e2e/*.spec.ts` (Playwright, helpers in
   `e2e/fixtures.ts`, `e2e/mail.ts`).
 
