@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { AdImage } from "@/components/ad-parts";
 import { Field } from "@/components/field";
@@ -18,7 +18,7 @@ import { Select } from "@/components/ui/select";
 import { ProgressWave } from "@/components/wave-mark";
 import { FORMATS, type Format, IMAGE_MODELS, type OwnVideo, UPLOAD } from "@/lib/ad-generator/constants";
 import type { BriefImage } from "@/lib/ad-generator/service";
-import type { Flow } from "@/lib/ad-generator/steps";
+import { chosenAtOrder, type Flow } from "@/lib/ad-generator/steps";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -59,6 +59,9 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
   const { videos, add, retry, remove } = useOwnVideos(stored);
   // A picture made for this very text is the likely one, else the last film. The id of a picture or of a video.
   const [chosen, setChosen] = useState(videoId ?? imageId ?? images.find((i) => i.status === "done" && i.versionId === pick.versionId && i.adIndex === pick.adIndex)?.id ?? stored.find((v) => v.status === "ready")?.id ?? null);
+  /** Pictures just ordered: finished, they take the place of the one chosen before, until the member chooses again. */
+  const [ordered, setOrdered] = useState<string[]>([]);
+  const picks = useRef(0);
   const [model, setModel] = useState<string>(IMAGE_MODELS[0].id);
   const [shape, setShape] = useState<Format>("square");
   const [count, setCount] = useState(1);
@@ -85,8 +88,9 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
   const settled = shown.filter((img) => batch.includes(img.id) && img.status !== "pending").length;
   // Until the member chooses, the newest finished picture is the one; one that is gone counts as none.
   const done = shown.filter((img) => img.status === "done");
-  const video = videos.find((v) => v.id === chosen && v.status === "ready")?.id;
-  const current = video ?? done.find((img) => img.id === chosen)?.id ?? done.find((img) => batch.includes(img.id))?.id ?? null;
+  const made = done.find((img) => ordered.includes(img.id))?.id;
+  const video = made ? undefined : videos.find((v) => v.id === chosen && v.status === "ready")?.id;
+  const current = made ?? video ?? done.find((img) => img.id === chosen)?.id ?? done.find((img) => batch.includes(img.id))?.id ?? null;
 
   useEffect(() => {
     if (!waitingKey) return;
@@ -117,22 +121,33 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
   const order = () =>
     startOrdering(async () => {
       setOrderError(null);
+      // The one on the screen stays until the new ones are there, or for good when the member chooses meanwhile.
+      setChosen(chosenAtOrder(chosen, current, videos));
+      setOrdered([]);
+      const before = picks.current;
       const result = await runLong("orderPictures", id, { modelId: model, format: shape, count, concept, onImageText: words });
       if (!result.ok) return setOrderError(errorText(result.error));
+      if (picks.current === before) setOrdered(result.imageIds);
       router.refresh();
     });
   const next = () =>
     startSaving(async () => {
       // Chosen as it was sent, and still being checked: another one would go on in its place.
-      if (videos.some((v) => v.id === chosen && v.status === "checking")) return setError(errorText("video_checking"));
+      if (!made && videos.some((v) => v.id === chosen && v.status === "checking")) return setError(errorText("video_checking"));
       if (!current) return setError(t("needed"));
       setError(null);
       const result = await (video ? chooseVideoAction : choosePictureAction)(id, current);
       if (!result.ok) return setError(errorText(result.error));
       go(`/generator/${id}?step=place`);
     });
+  /** Also a click on the one that is marked already, which is no change for the browser: the member wants to keep it. */
+  const choose = (what: string) => {
+    picks.current += 1;
+    setChosen(what);
+    setOrdered([]);
+  };
   const added = (imageId: string) => {
-    setChosen(imageId);
+    choose(imageId);
     setError(null);
     router.refresh();
   };
@@ -160,7 +175,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
                   group="ad-image"
                   checked={current === v.id}
                   onChoose={() => {
-                    setChosen(v.id);
+                    choose(v.id);
                     setError(null);
                   }}
                   onRetry={() => void retry(v.id)}
@@ -190,7 +205,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={`/api/generator/images/${img.id}`} alt="" loading="lazy" className="aspect-square w-full bg-muted object-contain outline -outline-offset-1 outline-border" />
                       <span className="flex min-h-6 items-center gap-1.5">
-                        <Radio name="ad-image" checked={current === img.id} onChange={() => setChosen(img.id)} />
+                        <Radio name="ad-image" checked={current === img.id} onChange={() => choose(img.id)} onClick={() => choose(img.id)} />
                         <span className="min-w-0 truncate">{name}</span>
                       </span>
                     </label>
@@ -234,7 +249,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
               briefId={id}
               onUploaded={(uploaded) => {
                 add(uploaded);
-                setChosen(uploaded);
+                choose(uploaded);
                 setError(null);
               }}
             />

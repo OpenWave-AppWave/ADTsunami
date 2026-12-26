@@ -13,7 +13,8 @@ export function cut(value: string, max: number): string {
   return `${(space > max * 0.6 ? head.slice(0, space) : head).trimEnd()}…`;
 }
 
-export type Flag = { ad: number | null; field: string; message: "trimmed" | "hook_not_visible" | "too_many_words" | "too_many_questions" };
+/** `copied_words`: at least 7 words in a row are those of the ad it took its idea from; `text` is the passage. */
+export type Flag = { ad: number | null; field: string; message: "trimmed" | "hook_not_visible" | "too_many_words" | "too_many_questions" | "copied_words"; text?: string };
 
 /** Applies Meta's limits and the goal's buttons to a package; returns the package and what was changed or should be checked. */
 export function enforceLimits(pkg: CopyPackage, goal: Goal): { pkg: CopyPackage; flags: Flag[] } {

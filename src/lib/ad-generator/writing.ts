@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adBrief, adCopyVersion, adWriting, generationCost, type WritingKind } from "@/db/schema";
 import { aiJson, aiTextStatus } from "@/lib/ai-text";
+import { copiedWords } from "@/lib/copied-words";
 import { db } from "@/lib/db";
 import { queueWriting } from "@/lib/jobs";
 import { allow } from "@/lib/rate-limit";
@@ -13,7 +14,7 @@ import { corrected, ownAd, textWriter, wordsOf } from "./flow";
 import { detailParts, type TextPart, textParts, type WritingParts } from "./parts";
 import { systemPrompt, userMessage } from "./prompt";
 import { briefSchema, type CopyPackage, copySchemaFor, ownAt } from "./schema";
-import { copiesLeft, type CopySource, flowOf, generateCopy, insertVersion, type KeptOffer, keptOffer, referenceFor, rememberSource, sourceOf, type WritingRun, type WrittenTexts } from "./service";
+import { copiedFrom, copiesLeft, type CopySource, flowOf, generateCopy, insertVersion, type KeptOffer, keptOffer, referenceFor, rememberSource, sourceOf, type WritingRun, type WrittenTexts } from "./service";
 import { adText, autoName, briefOf, type Detail, DETAILS, type Flow, isAiDetail, type Picked, withWords } from "./steps";
 
 // Feature 029: the AI writes an offer's details and an ad's texts in the worker, one row of `ad_writing` per run, so that
@@ -28,6 +29,8 @@ const DEAD_MS = 30_000;
 /** Never begun: the worker is not running, or has too much to do. */
 const LOST_MS = 5 * 60_000;
 const DETAILS_WAIT_MS = 60_000;
+/** The ledger's name of a run's second answer (`rewritten`), after the run's id. */
+const AGAIN = ":again";
 
 const notFound = { ok: false, error: "not_found" } as const;
 const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
@@ -57,14 +60,13 @@ export type Writing = { kept: KeptOffer; pick: Picked | null; draft: Flow["draft
 export async function writingOf(briefId: string): Promise<Writing | null> {
   if (!isId(briefId)) return null;
   await endDead(briefId);
-  const [row] = await db.select({ id: adBrief.id, name: adBrief.name, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId));
+  const [row] = await db.select({ id: adBrief.id, name: adBrief.name, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, inspirationId: adBrief.inspirationId, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId));
   if (!row) return null;
   const flow = await flowOf(row);
   const known = { ...row, brief: briefSchema.parse(row.brief) };
   const runs = await db
-    .selectDistinctOn([adWriting.kind], { run: adWriting, cost: generationCost.cost })
+    .selectDistinctOn([adWriting.kind], { run: adWriting, cost: sql<string>`(select sum(c.cost) from ${generationCost} c where c.task_uuid in ("ad_writing"."id"::text, "ad_writing"."id"::text || ${AGAIN}))` })
     .from(adWriting)
-    .leftJoin(generationCost, eq(generationCost.taskUuid, sql`${adWriting.id}::text`))
     .where(eq(adWriting.briefId, briefId))
     .orderBy(adWriting.kind, desc(adWriting.createdAt));
   const source = sourceOf({ ...known, flow });
@@ -103,7 +105,7 @@ export async function startWriting(briefId: string, kind: WritingKind, memberId:
   if (kind === "texts" ? !(await textWriter()) : !available.includes(setting.provider)) return { ok: false, error: "ai_not_configured" };
   await endDead(briefId);
   const started = await db.transaction(async (tx): Promise<Result<{ id: string | null; fresh: boolean }>> => {
-    const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
+    const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, inspirationId: adBrief.inspirationId, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
     if (!row) return notFound;
     const flow = await flowOf(row, tx);
     const [last] = await tx.select({ id: adWriting.id, state: adWriting.state, source: adWriting.source }).from(adWriting).where(and(eq(adWriting.briefId, briefId), eq(adWriting.kind, kind))).orderBy(desc(adWriting.createdAt)).limit(1);
@@ -218,7 +220,9 @@ export async function runWriting(id: string, { ask = aiJson, text: infer, stop, 
         await db.update(adWriting).set({ source: source.source }).where(eq(adWriting.id, id));
         // None given: the one kept from an offer's audit or the last texts.
         const hint = (claimed.hint ?? source.hint) || null;
-        const answer = await (await textWriter() === "openrouter" ? withoutRunware(source, hint, run, ask) : generateCopy(source, hint, run, infer));
+        const runware = (await textWriter()) !== "openrouter";
+        const write = (from: CopySource, by: WritingRun) => (runware ? generateCopy(from, hint, by, infer) : withoutRunware(from, hint, by, ask));
+        const answer = await rewritten(claimed.briefId, source, run, await write(source, run), write);
         result = answer;
         if (answer.ok) texts = { source, hint, written: answer };
       } else result = notFound;
@@ -248,10 +252,24 @@ async function detailsOver(briefId: string, signal: AbortSignal) {
   while (!signal.aborted && Date.now() < until && (await open()).length) await sleep(500);
 }
 
+/**
+ * Texts that repeat the ad whose idea they take up are written once more, and the ones that repeat fewer words of it stay; what
+ * they still repeat is marked for the member (`insertVersion`). The page goes on showing the first ones meanwhile.
+ */
+async function rewritten(briefId: string, source: CopySource, run: WritingRun, first: Result<WrittenTexts>, write: (from: CopySource, by: WritingRun) => Promise<Result<WrittenTexts>>): Promise<Result<WrittenTexts>> {
+  if (!first.ok || !source.taken || run.signal.aborted) return first;
+  const copied = await copiedFrom(briefId, first.pkg);
+  if (!copied.length) return first;
+  const second = await write({ ...source, taken: { ...source.taken, avoid: [...new Set(copied.flatMap((flag) => flag.text ?? []))].slice(0, 10) } }, { ...run, id: `${run.id}${AGAIN}`, onText: () => {} });
+  if (!second.ok) return first;
+  const cost = first.cost + second.cost;
+  return copiedWords(await copiedFrom(briefId, second.pkg)) <= copiedWords(copied) ? { ...second, cost } : { ...first, cost };
+}
+
 /** One package of texts by the team's text AI, for a team without a Runware key. */
 async function withoutRunware(source: CopySource, hint: string | null, { id, memberId, onText, signal }: WritingRun, ask: typeof aiJson): Promise<Result<WrittenTexts>> {
   const reference = source.reference?.copy ? { copy: source.reference.copy, hasImage: false } : null;
-  const answer = await ask({ purpose: "builder", system: systemPrompt(source.goal), user: `TASK: ad_copy\n${userMessage(source.brief, reference, hint ?? undefined)}`, schema: copySchemaFor(source.goal), memberId, maxTokens: 8000, task: id, onText, signal });
+  const answer = await ask({ purpose: "builder", system: systemPrompt(source.goal), user: `TASK: ad_copy\n${userMessage(source.brief, reference, hint ?? undefined, source.taken)}`, schema: copySchemaFor(source.goal), memberId, maxTokens: 8000, task: id, onText, signal });
   return answer.ok ? { ok: true, ...enforceLimits(answer.data, source.goal), model: answer.model, cost: answer.costUsd } : answer;
 }
 
@@ -337,7 +355,7 @@ async function writeDetails({ briefId }: Claimed, { id, memberId, onText, signal
 /** Puts finished details into the brief: into empty fields, and over what the AI wrote before. What it wrote for another offer goes first. */
 async function keepDetails(briefId: string, offer: string, values: Partial<Record<Detail, string>>) {
   await db.transaction(async (tx) => {
-    const [row] = await tx.select({ id: adBrief.id, name: adBrief.name, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
+    const [row] = await tx.select({ id: adBrief.id, name: adBrief.name, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, inspirationId: adBrief.inspirationId, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
     if (!row) return;
     const before = briefSchema.parse(row.brief);
     const flow = await flowOf(row, tx);

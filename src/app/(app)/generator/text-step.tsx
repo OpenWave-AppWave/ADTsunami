@@ -23,7 +23,7 @@ import { runLeaving, runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { chooseTextAction } from "./actions";
 import { isActive, type Saved, unanswered, useAutosave, useWriting } from "./live";
-import { type AiBlock, AiNotice, Elsewhere, NoteText, RunCost, SaveNote, StepBar, Unknown, useGo } from "./parts";
+import { type AiBlock, AiNotice, CopiedNote, Elsewhere, NoteText, RunCost, SaveNote, StepBar, Unknown, useGo } from "./parts";
 
 type Ad = CopyPackage["ads"][number];
 
@@ -60,6 +60,10 @@ type Props = {
   /** An earlier version the member asked for: it stays on screen whatever is written meanwhile. */
   pinned: boolean;
   hint: string;
+  /** What of the texts (by their number) stands word for word in the ad whose idea they take up. */
+  copied: { ad: number | null; field: string; text?: string }[];
+  /** It takes up the idea of another ad: texts that repeat it are written, and paid, twice. */
+  inspired: boolean;
   blocked: AiBlock;
   /** History, export and the whole package, folded. */
   more?: ReactNode;
@@ -72,12 +76,14 @@ type Pending = { set: string; into: "version" | "run"; index: number; text: AdTe
 
 /** Stands for the member's own text among the numbers of the AI's. */
 const OWN = -1;
+/** The fields a member corrects here. */
+const COPIED_FIELDS = ["primaryText", "headline", "description"] as const;
 const isText = ({ primaryText, headline }: AdText) => Boolean(primaryText.trim() && headline.trim());
 const wordsOf = ({ primaryText, headline, description, cta }: AdText): AdText => ({ primaryText, headline, description, cta });
 const samePick = (a: Picked | null, b: Picked | null) => a?.versionId === b?.versionId && a?.adIndex === b?.adIndex;
 
 /** Step 2: the texts as ads, each as soon as it is written; one is picked and corrected in place. Without the AI the member writes the text. */
-export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pinned, hint: kept, blocked, more }: Props) {
+export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pinned, hint: kept, copied, inspired, blocked, more }: Props) {
   const t = useTranslations("newAd.text");
   const tg = useTranslations("generator");
   const errorText = useErrorText("newAd");
@@ -116,6 +122,12 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
   /** A text as it stands now: this member's words, else the ones kept, whoever typed them, else as it was written. */
   const textAt = (i: number): AdText =>
     here.edits[i] ?? typed?.texts[i] ?? cards.find((card) => card.index === i)?.text ?? (ownKept ? fitted(ownKept) : { primaryText: "", headline: "", description: "", cta: goal === "leads" ? "learn_more" : GOAL_CTAS[goal][0] });
+  /** The passages still in a text as it stands now; those of a run come with its version. */
+  const copiedIn = (i: number) => {
+    const text = textAt(i);
+    const at = i === OWN ? ownIndex : i;
+    return shownRun ? [] : [...new Set(copied.flatMap((c) => (c.ad === at && c.text && (COPIED_FIELDS as readonly string[]).includes(c.field) && text[c.field as (typeof COPIED_FIELDS)[number]].includes(c.text) ? [c.text] : [])))];
+  };
   const [asking, setAsking] = useState(false);
   const [hint, setHint] = useState(kept);
   const [error, setError] = useState<string | null>(null);
@@ -298,7 +310,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
   const notes = card?.ready ? card.notes : [];
   /** Nothing but the member's own text: the AI can still write some beside it, when they ask and know the price. */
   const onlyOwn = writesOwn || (cards.length > 0 && !written.length);
-  const cost = format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" });
+  const cost = t(inspired ? "costMost" : "cost", { cost: format.number(COPY_ESTIMATE_USD * (inspired ? 2 : 1), { style: "currency", currency: "USD" }) });
 
   return (
     <form
@@ -350,7 +362,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
                 <Button type="button" variant="secondary" size="sm" pending={asked} onClick={() => write()}>
                   {t("anew")}
                 </Button>
-                <span className="text-xs text-muted-foreground tabular-nums">{t("cost", { cost })}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{cost}</span>
               </span>
             )}
           </div>
@@ -408,6 +420,11 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
                         )}
                       </>
                     )}
+                    {copiedIn(i).length > 0 && (
+                      <div className="px-4 pt-3">
+                        <CopiedNote passages={copiedIn(i)} />
+                      </div>
+                    )}
                     {chosen && (
                       <div className="relative p-3">
                         <Button type="button" variant="secondary" size="sm" aria-expanded={editing} onClick={() => setMine({ ...here, index, editing: !editing })}>
@@ -448,7 +465,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
               <Button type="button" variant="secondary" pending={asked} onClick={() => write()}>
                 {t("beside")}
               </Button>
-              <span className="text-xs text-muted-foreground tabular-nums">{t("cost", { cost })}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{cost}</span>
             </span>
             <p className="text-text-secondary">{t("besideHelp")}</p>
           </div>
@@ -469,7 +486,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
                   <Button type="button" variant="secondary" pending={asked} onClick={() => write({ hint })}>
                     {t("rewrite")}
                   </Button>
-                  <span className="text-xs text-muted-foreground tabular-nums">{t("cost", { cost })}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{cost}</span>
                 </div>
               </div>
             ) : (

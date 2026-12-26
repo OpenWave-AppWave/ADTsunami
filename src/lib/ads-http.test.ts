@@ -20,6 +20,7 @@ import {
   CAMPAIGN_TREE_FIELDS,
   CREATIVE_EDIT_FIELDS,
   DSA_FIELDS,
+  fetchPicture,
   fetchThumbnail,
   ForbiddenCall,
   isHostedLoginUrl,
@@ -64,6 +65,16 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
       ["zernio", "GET", "/ad-accounts/act_123/ads", { include: "details" }],
     ] as const)
       expect(() => assertAllowed(service, method, path, query as Record<string, string>), `${method} ${path}`).toThrow(ForbiddenCall);
+  });
+
+  it("lets Meta's Ad Library be searched in one way only (feature 031)", () => {
+    const query = { platform: "meta", includeMedia: "true", limit: "25", status: "ACTIVE", countries: "PL", q: "ogród" };
+    expect(() => assertAllowed("zernio", "GET", "/ad-library", { ...query, mediaType: "VIDEO", languages: "pl", cursor: "x" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-library", { ...query, status: "INACTIVE", countries: "ALL", pageIds: "1,2" })).not.toThrow();
+    for (const change of [{ platform: "linkedin" }, { accountId: "c1" }, { fields: "spend" }, { limit: "100" }, { adType: "POLITICAL_AND_ISSUE_ADS" }, { countries: "PL,DE" }, { status: "ALL" }, { includeMedia: "false" }] as Record<string, string>[])
+      expect(() => assertAllowed("zernio", "GET", "/ad-library", { ...query, ...change }), JSON.stringify(change)).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("zernio", "POST", "/ad-library", query)).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("meta", "GET", "/ads_archive", {})).toThrow(ForbiddenCall);
   });
 
   it("lets insights be split only by placement, age or gender (feature 020)", () => {
@@ -750,6 +761,26 @@ describe("thumbnails (SR-005)", () => {
     vi.stubGlobal("fetch", fetch);
     expect(await fetchThumbnail("https://evil.example/a.png")).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchPicture (feature 031)", () => {
+  it("tells an address that brings no picture from one that failed just now, and follows no redirect", async () => {
+    const url = "https://scontent.fbcdn.net/a.png";
+    const asked: RequestInit[] = [];
+    const answers = (make: () => Response) => vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => (asked.push(init), make()));
+    for (const [status, result] of [[403, "gone"], [404, "gone"], [302, "gone"], [500, "later"], [503, "later"], [429, "later"]] as const) {
+      answers(() => new Response(null, { status, headers: { location: "http://169.254.169.254/", "content-type": "image/png" } }));
+      expect(await fetchPicture(url), String(status)).toBe(result);
+      expect(await fetchThumbnail(url)).toBeNull();
+    }
+    expect(asked.every((init) => init.redirect === "manual")).toBe(true);
+    expect(asked).toHaveLength(12);
+    answers(() => {
+      throw new DOMException("timed out", "TimeoutError");
+    });
+    expect(await fetchPicture(url)).toBe("later");
+    expect(await fetchPicture("https://evil.example/a.png")).toBe("gone");
   });
 });
 

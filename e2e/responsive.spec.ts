@@ -52,6 +52,9 @@ function pages() {
     // A step an ad has not reached shows the one it has.
     ...["offer", "text", "image", "place", "check"].flatMap((step) => detail(`/generator/:id?step=${step}`, brief)),
     ...detail("/generator/publish/:id", publish),
+    "/inspirations",
+    "/inspirations/competitors",
+    "/inspirations/saved",
     "/integrations",
     "/settings/leads",
     "/team",

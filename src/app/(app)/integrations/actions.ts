@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { ZERNIO_MODES } from "@/db/schema";
 import { removeRunwareKey, saveRunwareKey, setRunwareBudget } from "@/lib/ad-generator/service";
+import { retryPages } from "@/lib/ad-library";
 import { relistNow } from "@/lib/ads-sync";
 import {
   ACCESS_TOKEN,
@@ -205,6 +206,8 @@ export async function saveZernioKeyAction(key: string, ownPassword: string) {
   const parsed = z.string().trim().regex(ZERNIO_KEY).safeParse(key);
   if (!parsed.success) return { ok: false, error: "zernio_key_refused" } as const;
   const result = await withOwnPassword(ownPassword, (by) => saveKeyWithWebhook(parsed.data, by));
+  // What the former key could not read is read with this one.
+  if (result.ok) await withoutQueryValues(retryPages());
   revalidatePath("/", "layout");
   return result;
 }

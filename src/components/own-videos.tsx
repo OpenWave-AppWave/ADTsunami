@@ -164,7 +164,8 @@ export function VideoCell({ video, name, group, checked, onChoose, onRetry, onRe
     <div className="grid content-start gap-1.5 p-1.5 text-xs transition-colors duration-150 has-[:checked]:bg-foreground has-[:checked]:text-background [&:not(:has(:checked))]:hover:bg-accent">
       <video src={`/api/generator/videos/${video.id}`} poster={`/api/generator/images/${video.coverId}`} controls playsInline preload="none" aria-label={t("player", { name })} className="aspect-square w-full bg-black object-contain" />
       <label className="flex min-h-6 cursor-pointer items-center gap-1.5">
-        <Radio name={group} checked={checked} onChange={onChoose} />
+        {/* A click on the one that is marked already is no change, but a choice. */}
+        <Radio name={group} checked={checked} onChange={onChoose} onClick={onChoose} />
         <span className="min-w-0 truncate">{name}</span>
         <span className="tabular-nums">{length}</span>
       </label>

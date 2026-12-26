@@ -55,6 +55,8 @@ type Props = {
   kept?: Writing;
   /** The first hint for the texts of a new ad. */
   hint?: string;
+  /** The ad of another advertiser whose idea this one takes up. */
+  inspiration?: { id: string; pageName: string } | null;
   accounts: { id: string; name: string; currency: string; language: Brief["language"]; goal: Goal }[];
   /** The name of the account this ad was meant for, when it takes no ads now: the member chooses another. */
   unavailable: string | null;
@@ -77,7 +79,7 @@ type Props = {
 };
 
 /** Step 1: the offer in the member's own words, the account, and what the ad should bring. Everything else has a value and sits folded. */
-export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailable, target, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, hasOwn = false, blocked }: Props) {
+export function OfferStep({ id, memberId, start, kept, hint, inspiration = null, accounts, unavailable, target, ads, hasUpload = false, savedOffer, handoff, goalGiven = false, hasTexts = false, hasOwn = false, blocked }: Props) {
   const t = useTranslations("newAd.offer");
   const tg = useTranslations("generator");
   const tt = useTranslations("newAd.target");
@@ -93,6 +95,8 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
   const [conflicts, setConflicts] = useState<OfferKey[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [dropUpload, setDropUpload] = useState(false);
+  const [dropIdea, setDropIdea] = useState(false);
+  const idea = dropIdea ? null : inspiration;
   const [error, setError] = useState(() => isStaying()?.error ?? null);
   const [saving, startSaving] = useLongTask();
   const [asked, startAsking] = useLongTask();
@@ -126,6 +130,8 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
   // ---- Keeping what is typed
 
   const latest = useRef({ values, base });
+  /** The idea is let go of on this page, and whether that is kept. */
+  const dropping = useRef<"no" | "asked" | "kept">("no");
   const latestFile = useRef(file);
   useEffect(() => {
     latest.current = { values, base };
@@ -137,16 +143,18 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
     const { values: now, base: from } = latest.current;
     const sent = offerToKeep(now, first.typed, first.base, from);
     const before = onTheWay.current;
-    if (!id || sameOffer(sent, (leaving && before) || from)) return "saved";
+    const dropped = dropping.current === "asked";
+    if (!id || (!dropped && sameOffer(sent, (leaving && before) || from))) return "saved";
     if (sent.brief.offer.trim().length < MIN_OFFER) return "short";
     onTheWay.current = sent;
-    const result = await change(() => runLeaving("saveBrief", id, { ...sent, dropUpload: false }, from, before));
+    const result = await change(() => runLeaving("saveBrief", id, { ...sent, dropUpload: false, ...(dropped && { inspirationId: null }) }, from, before));
     if (onTheWay.current === sent && !unanswered(result)) onTheWay.current = undefined;
     if (!result.ok) {
       setError(errorText(result.error));
       return "failed";
     }
     setError(null);
+    if (dropped) dropping.current = "kept";
     taken(result.kept, result.conflicts, sent);
     return result.conflicts.length ? "conflict" : "saved";
   };
@@ -203,12 +211,14 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
   // The language is asked for only while it is not the account's usual one; it stays where it was opened.
   const [foreign] = useState(brief.language !== languageOf(values.accountId));
   // Another account or name in the list does not ask for other texts.
-  const dirty = file !== null || dropUpload || !sameOffer({ ...values, name: base.name, accountId: base.accountId, join: base.join }, base);
+  const dirty = file !== null || dropUpload || dropIdea || !sameOffer({ ...values, name: base.name, accountId: base.accountId, join: base.join }, base);
   const accountMissing = accounts.length > 0 && !values.accountId;
   const texts = writing?.texts ?? null;
   /** Whether going on asks for texts: there are none, or they are for something else. Ones being written are enough, and so is the member's own: beside it the AI is asked at the next step. */
   const needsTexts = (stale: boolean) => !blocked && !hasOwn && !writing?.own && (isActive(texts) ? texts.stale || stale : stale || !(hasTexts || texts?.versionId));
   const writes = needsTexts(dirty || (!isActive(texts) && (writing?.kept.stale ?? false)));
+  // Texts that repeat the other ad are written once more, and paid once more.
+  const cost = t(idea ? "costMost" : "cost", { cost: format.number(COPY_ESTIMATE_USD * (idea ? 2 : 1), { style: "currency", currency: "USD" }) });
   const count = DETAILS.filter((key) => brief[key].trim()).length;
 
   // ---- The details by the AI
@@ -263,12 +273,14 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
       if (more !== file) failed = (await upload(saved.current, more)) ?? failed;
       stayAt(saved.current, { filling: true, error: failed });
     });
+  /** What only the first save brings: the idea it starts from and its notes; later just that the member wants it no more. */
+  const ideaToKeep = () => (saved.current ? dropIdea && { inspirationId: null } : { ...(idea && { inspirationId: idea.id }), ...(hint && !dropIdea && { hint }) });
   /** Keeps an ad that has no address yet as it stands now: once made, only what changed since. */
   const keepNew = async (): Promise<boolean> => {
     const { values: sent } = latest.current;
     const before = made.current;
-    if (before && sameOffer(sent, before) && !dropUpload) return true;
-    const result = await saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...(!saved.current && hint && { hint }) }, before);
+    if (before && sameOffer(sent, before) && !dropUpload && !dropIdea) return true;
+    const result = await saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...ideaToKeep() }, before);
     if (!result.ok) return (setError(errorText(result.error)), false);
     saved.current = result.id;
     unsaved(memberId, (store, key) => store.removeItem(key));
@@ -300,7 +312,7 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
       const { values: now, base: from } = latest.current;
       // The account on screen is taken by going on; a campaign that is out of reach stays, and the fourth step says so.
       const sent = id ? { ...now, join: offerToKeep(now, first.typed, first.base, from).join } : now;
-      const result = await change(() => saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...(!saved.current && hint && { hint }) }, id ? from : made.current, onTheWay.current));
+      const result = await change(() => saveBriefAction(saved.current ?? null, { ...sent, dropUpload, ...ideaToKeep() }, id ? from : made.current, onTheWay.current));
       if (!result.ok) return setError(errorText(result.error));
       saved.current = result.id;
       unsaved(memberId, (store, key) => store.removeItem(key));
@@ -353,6 +365,19 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
           value={brief.offer}
           onChange={(e) => setBrief({ offer: e.target.value })}
         />
+        {idea && (
+          <div className="grid max-w-prose justify-items-start gap-1 text-sm">
+            <p className="[overflow-wrap:anywhere]">{t("idea.from", { name: idea.pageName })}</p>
+            <p className="text-text-secondary">{t("idea.help")}</p>
+            <Button type="button" variant="link" className="px-0" onClick={() => {
+                setDropIdea(true);
+                dropping.current = "asked";
+                if (id) autosave.later();
+              }}>
+              {t("idea.drop")}
+            </Button>
+          </div>
+        )}
         {into && (
           <p className="flex max-w-prose flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-secondary">
             <span className="min-w-0 [overflow-wrap:anywhere]">{tt(into.adset ? "adset" : "campaign", { campaign: into.campaign, adset: into.adset ?? "" })}</span>
@@ -425,7 +450,7 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
             <p className="max-w-prose text-sm text-text-secondary">{t(handoff === "refresh" ? "startFrom.refresh" : "startFrom.intro")}</p>
             {savedOffer && (
               <p className="text-sm">
-                <Link href={`/generator/new?${new URLSearchParams({ offer: savedOffer.id, ...(values.accountId && { account: values.accountId }) })}`} className="underline underline-offset-4">
+                <Link href={`/generator/new?${new URLSearchParams({ offer: savedOffer.id, ...(idea && { inspiration: idea.id }), ...(values.accountId && { account: values.accountId }) })}`} className="underline underline-offset-4">
                   {t("startFrom.savedOffer", { name: savedOffer.name })}
                 </Link>
               </p>
@@ -509,12 +534,12 @@ export function OfferStep({ id, memberId, start, kept, hint, accounts, unavailab
         )}
         <FormMessage error={error} />
         {/* The bar has no room for it on a phone. */}
-        {writes && <p className="text-xs text-muted-foreground tabular-nums sm:hidden">{t("cost", { cost: format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" }) })}</p>}
+        {writes && <p className="text-xs text-muted-foreground tabular-nums sm:hidden">{cost}</p>}
       </div>
       <StepBar>
         <span className="flex items-center gap-4">
           <SaveNote state={state} />
-          {writes && <span className="text-xs text-muted-foreground tabular-nums max-sm:hidden">{t("cost", { cost: format.number(COPY_ESTIMATE_USD, { style: "currency", currency: "USD" }) })}</span>}
+          {writes && <span className="text-xs text-muted-foreground tabular-nums max-sm:hidden">{cost}</span>}
           <Button ref={goOn} type="submit" size="lg" pending={saving || going}>
             {t(writes ? "write" : "next")}
           </Button>

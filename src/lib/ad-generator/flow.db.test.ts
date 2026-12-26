@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adAccountGoal, adAccountReach, adBrief, adCopyVersion, adDay, adImage, adMedia, adPublish, adset, appSetting, campaign, lead, managerBuild, metaConnection } from "@/db/schema";
+import { ad, adAccount, adAccountGoal, adAccountReach, adBrief, adCopyVersion, adDay, adImage, adMedia, adPublish, adset, appSetting, campaign, lead, libraryAd, managerBuild, metaConnection } from "@/db/schema";
 import type { AiJsonInput, aiJson } from "@/lib/ai-text";
 import { continuePublish } from "@/lib/ad-publish";
+import { runsOf } from "@/lib/copied-words";
 import { db } from "@/lib/db";
 import { suggestedBudget } from "@/lib/manager/builder";
 import { encryptSecret } from "@/lib/secrets";
@@ -384,6 +385,23 @@ describe("where and for how much", () => {
     expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33" } });
   });
 
+  it("says with every save which words of the new form are those of the ad its idea comes from", async () => {
+    const { id } = await withPicture();
+    const theirs = "Zakładamy ogrody od pierwszego szkicu aż po ostatni kwiatek";
+    await db.insert(libraryAd).values({ id: "9200", pageId: "92", pageName: "Firma", content: { bodies: [`${theirs}.`], titles: [], captions: [], descriptions: [], hosts: [], platforms: [], languages: [], kind: "image" }, active: true, keepUntil: new Date(Date.now() + 86_400_000) }).onConflictDoNothing();
+    await db.update(adBrief).set({ inspirationId: "9200", foreignRuns: [...runsOf([theirs])] }).where(eq(adBrief.id, id));
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    const place = { ...start.draft, form: { kind: "new" as const, name: "Nowy", privacyUrl: "https://ogrody.example/rodo", questions: [] } };
+    const words = { introHeadline: "Wycena", introText: `${theirs}!`, thanksHeadline: "Dziękujemy", thanksText: "Oddzwonimy.", thanksButton: "Strona" };
+    const save = (form: typeof words | null, at: typeof place | (Omit<typeof place, "form"> & { form: { kind: "existing"; id: string } }) = place) => savePlace(id, memberId, { accountId: ACCOUNT, place: at, words: form });
+    expect(await save(words)).toMatchObject({ ok: true, copied: [theirs] });
+    // Saved again unchanged, then for a form that is there already, then in own words.
+    expect(await save(words)).toMatchObject({ ok: true, copied: [theirs] });
+    expect(await save(null, { ...place, form: { kind: "existing", id: "6241" } })).toMatchObject({ ok: true, copied: [] });
+    expect(await save({ ...words, introText: "Dwa krótkie pytania." })).toMatchObject({ ok: true, copied: [] });
+  });
+
   it("keeps what another member saved meanwhile until this one decides", async () => {
     const { id } = await withPicture();
     const start = await placeStart(memberId, id);
@@ -730,6 +748,83 @@ describe("creating the ad", () => {
     // Working on it again makes it an unfinished one.
     await savePlace(id, memberId, { accountId: ACCOUNT, place: flow.place!, words: null });
     expect((await listAds()).find((a) => a.id === id)).toMatchObject({ publish: null, step: "place" });
+  });
+
+  it("waits for a tick beside every passage of another's ad, in the text, on the picture and in the form", async () => {
+    const id = await ready([NOTE]);
+    const { pick } = (await opened(id)).flow;
+    const [{ content }] = await db.select({ content: adCopyVersion.content }).from(adCopyVersion).where(eq(adCopyVersion.id, pick!.versionId));
+    const passages = { primaryText: "zielony trawnik bez pracy", onImageText: "cudze słowa na obrazie", form: content.form!.questions[0].text };
+    const flags = Object.entries(passages).map(([field, text]) => ({ ad: field === "form" ? null : pick!.adIndex, field, message: "copied_words" as const, text }));
+    await db.update(adCopyVersion).set({ flags }).where(eq(adCopyVersion.briefId, id));
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    // The notes of the AI come first: a tick is the place of a note among all of them.
+    for (const ticked of [[], [0], [0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3], [1, 2, 3, 4], [4, 5, 6, 7], [0, 0, 0, 0]]) expect(await createAd(id, memberId, shown.key, ticked), JSON.stringify(ticked)).toEqual({ ok: false, error: "compliance_unconfirmed" });
+    expect(writes).toEqual([]);
+    expect(shown.copied).toEqual([
+      { where: "passage", passage: passages.primaryText },
+      { where: "picture", passage: passages.onImageText },
+      { where: "form", passage: passages.form },
+    ]);
+    expect(await createAd(id, memberId, shown.key, [0, 1, 2, 3])).toEqual({ ok: true, id: shown.key });
+  });
+
+  it("asks for a tick for each of two passages with our own words between them", async () => {
+    const id = await ready();
+    const theirs = ["Zakładamy ogrody od pierwszego szkicu aż po ostatni kwiatek", "Dajemy pełną gwarancję na każdy trawnik przez całe długie lato"];
+    await db.update(adBrief).set({ foreignRuns: [...runsOf([theirs.join(". ")])] }).where(eq(adBrief.id, id));
+    const { pick, imageId } = (await opened(id)).flow;
+    await chooseText(id, memberId, { ...pick!, text: { primaryText: `${theirs[0]}. To zdanie jest nasze. ${theirs[1]}!`, headline: "Nagłówek 2", description: "Wycena", cta: "get_quote" } });
+    expect((await opened(id)).flow.imageId).toBe(imageId);
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    expect(shown.copied).toEqual(theirs.map((passage) => ({ where: "passage", passage })));
+    for (const ticked of [[], [0], [1]]) expect(await createAd(id, memberId, shown.key, ticked)).toEqual({ ok: false, error: "compliance_unconfirmed" });
+    expect(writes).toEqual([]);
+    expect(await createAd(id, memberId, shown.key, [0, 1])).toEqual({ ok: true, id: shown.key });
+  });
+
+  it("does not carry ticks over to a text, a picture or a form that changed after the summary was shown", async () => {
+    const theirs = "zielony trawnik bez pracy";
+    const change: Record<string, (id: string, pick: { versionId: string; adIndex: number }) => Promise<{ ok: boolean }>> = {
+      text: (id, pick) => chooseText(id, memberId, { ...pick, text: { primaryText: `Inaczej: ${theirs}.`, headline: "Nagłówek 2", description: "Wycena", cta: "get_quote" } }),
+      picture: async (id, pick) => choosePicture(id, memberId, await picture(id, pick.versionId, pick.adIndex)),
+      form: async (id) => savePlace(id, memberId, { accountId: ACCOUNT, place: (await opened(id)).flow.place!, words: { introHeadline: "Wycena", introText: `Inaczej: ${theirs}.`, thanksHeadline: "Dziękujemy", thanksText: "Oddzwonimy.", thanksButton: "Strona" } }),
+    };
+    for (const [what, make] of Object.entries(change)) {
+      const id = await ready([NOTE]);
+      const { pick } = (await opened(id)).flow;
+      await db.update(adCopyVersion).set({ flags: [{ ad: pick!.adIndex, field: "primaryText", message: "copied_words", text: theirs }] }).where(eq(adCopyVersion.briefId, id));
+      const shown = await summaryOf(id, memberId);
+      if (!shown.ok) throw new Error(shown.error);
+      expect(shown.copied, what).toHaveLength(1);
+      expect(await make(id, pick!), what).toMatchObject({ ok: true });
+      // Also with more ticks than were asked for.
+      for (const ticked of [[0, 1], [0, 1, 2, 3, 4, 5]]) expect((await createAd(id, memberId, shown.key, ticked)).ok, what).toBe(false);
+      expect(writes, what).toEqual([]);
+    }
+  });
+
+  it("goes on after a failed step only with what was ticked, whatever the ad says by now", async () => {
+    const id = await ready([NOTE]);
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    refused = "leadgen_forms";
+    expect(await createAd(id, memberId, shown.key, [0])).toEqual({ ok: true, id: shown.key });
+    const { flow } = await opened(id);
+    await chooseText(id, memberId, { ...flow.pick!, text: { primaryText: "Cudze słowa, których nikt nie potwierdził.", headline: "Cudzy nagłówek", description: "", cta: "get_quote" } });
+    const newPick = (await opened(id)).flow.pick!;
+    await choosePicture(id, memberId, await picture(id, newPick.versionId, newPick.adIndex));
+    await savePlace(id, memberId, { accountId: ACCOUNT, place: flow.place!, words: { introHeadline: "Cudzy wstęp", introText: "Cudze pytania.", thanksHeadline: "Dziękujemy", thanksText: "Oddzwonimy.", thanksButton: "Strona" } });
+    refused = null;
+    expect(await continuePublish(memberId, shown.key)).toEqual({ ok: true, running: false });
+    const sent = writes.map((w) => [...w.fields.values()].join(" ")).join(" ");
+    expect(sent).toContain("Tekst 2: zielony trawnik bez pracy.");
+    expect(sent).toContain("Dwa pytania.");
+    expect(sent).not.toMatch(/Cudz/);
+    const [{ plan }] = await db.select({ plan: adPublish.plan }).from(adPublish).where(eq(adPublish.id, shown.key));
+    expect(plan.imageId).toBe(shown.plan.imageId);
   });
 
   it("is created once from two open summaries, also when the first one is done", async () => {

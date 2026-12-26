@@ -3,7 +3,7 @@ import { GOAL_CTAS } from "@/lib/ad-goals";
 import { CHAT_LIMITS, LEAD_CTAS, LINK_CTAS, type Place, placeInput, type PublishPlan } from "@/lib/ad-publish-plan";
 import type { Cta } from "./schema";
 import { briefSchema } from "./schema";
-import { addressesOf, adoptOffer, autoName, CHAT_WORDS, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, offerToKeep, openStep, outcomeOf, placeAfter, reachedStep, restoredOffer, sameOffer, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
+import { addressesOf, adoptOffer, autoName, CHAT_WORDS, chosenAtOrder, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, offerToKeep, openStep, outcomeOf, placeAfter, reachedStep, restoredOffer, sameOffer, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
 
 const pick = { versionId: "2a5e1d3c-3b1f-4b55-8f0a-5d7c9e0b1a22", adIndex: 1 };
 const imageId = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e44";
@@ -145,6 +145,9 @@ describe("the ticks of a summary", () => {
     expect(tickedNotes([guarantee, health], ticked)).toEqual([0]);
     expect(tickedNotes([health], ticked)).toEqual([]);
     expect(tickedNotes([health, guarantee], ticked)).toEqual([1]);
+    // The same words of another's ad in two places are two things to correct.
+    const [text, form] = (["passage", "form"] as const).map((where) => ({ where, passage: "zielony trawnik" }));
+    expect(tickedNotes([health, text, form], [noteKey(form)])).toEqual([2]);
   });
 });
 
@@ -216,5 +219,17 @@ describe("what an ad starts with", () => {
     // Never the former Page's: with none known the field is empty and asks.
     expect(siteAfter(null, { ...page, websiteUrl: "" }, null)).toBe("");
     expect(siteAfter("https://typed.example", page, null)).toBe("https://typed.example");
+  });
+});
+
+describe("chosenAtOrder", () => {
+  const film = (status: "checking" | "ready") => [{ id: "film", status }];
+  it("keeps the picture marked on the screen, and a film that is still being checked before any other mark", () => {
+    expect(chosenAtOrder("old", "newer", [])).toBe("newer");
+    expect(chosenAtOrder("old", null, [])).toBe("old");
+    expect(chosenAtOrder("film", "film", film("ready"))).toBe("film");
+    // Not marked yet: an older picture stands in for it meanwhile.
+    expect(chosenAtOrder("film", "older", film("checking"))).toBe("film");
+    expect(chosenAtOrder("older", "older", film("checking"))).toBe("older");
   });
 });

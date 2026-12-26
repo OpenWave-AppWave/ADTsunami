@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 import { accountChoices, askedTarget, fromOffer, startAccount, startingAds } from "@/lib/ad-generator/flow";
 import { briefSchema } from "@/lib/ad-generator/schema";
 import { GOALS } from "@/lib/ad-goals";
+import { ideaFor } from "@/lib/ad-library";
+import { LIBRARY_ID } from "@/lib/ad-library-rows";
 import { adForTeam } from "@/lib/ad-previews";
 import { withoutQueryValues } from "@/lib/db";
 import { errorText } from "@/lib/error-text";
@@ -21,19 +23,20 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 /**
  * The first step of a new ad. The address may bring something to start from: `?winner=<adId>` an ad (with `&refresh=1`
  * a new variant of a tired one), `?offer=<id>` a saved offer, `?account=<id>` the ad account, `?goal=` what it is for,
- * `&campaign=<id>` and `&adset=<id>` the ones of that account it goes into.
+ * `&campaign=<id>` and `&adset=<id>` the ones of that account it goes into, `?inspiration=<id>` an ad of Meta's library whose idea it takes up.
  */
 export default async function NewAdPage({ searchParams }: Props) {
   const { user } = await requireMember();
   const query = await searchParams;
   const one = (key: string) => (typeof query[key] === "string" ? query[key] : "");
-  const [t, all, { accounts, usual }, ads, winner, offer, blocked] = await Promise.all([
+  const [t, all, { accounts, usual }, ads, winner, offer, inspiration, blocked] = await Promise.all([
     getTranslations("newAd"),
     getTranslations(),
     accountChoices(user.id, user.locale === "en" ? "en" : "pl"),
     startingAds(),
     one("winner") ? withoutQueryValues(adForTeam(one("winner"))) : null,
     one("offer") ? offerById(one("offer")) : null,
+    LIBRARY_ID.test(one("inspiration")) ? withoutQueryValues(ideaFor(one("inspiration"))) : null,
     aiBlocks(),
   ]);
   const { accountId, unavailable } = await withoutQueryValues(startAccount(one("account") || offer?.adAccountId || winner?.adAccountId, { accounts, usual }));
@@ -60,7 +63,7 @@ export default async function NewAdPage({ searchParams }: Props) {
       }
     >
       <OfferStep
-        key={`${winner?.id ?? ""}${refresh}${offer?.id ?? ""}${accountId}${JSON.stringify(into?.join)}`}
+        key={`${winner?.id ?? ""}${refresh}${offer?.id ?? ""}${inspiration?.id ?? ""}${accountId}${JSON.stringify(into?.join)}`}
         memberId={user.id}
         accounts={accounts}
         unavailable={unavailable}
@@ -79,7 +82,9 @@ export default async function NewAdPage({ searchParams }: Props) {
           referenceCopy: "",
           join: into?.join ?? null,
         }}
-        hint={from?.hint}
+        // The idea leads the first texts; without one, what the offer's audit found.
+        hint={inspiration?.notes ?? from?.hint}
+        inspiration={inspiration}
       />
     </Frame>
   );

@@ -164,7 +164,8 @@
     "forms": "Forms",
     "analysis": "Analysis",
     "analysisDetails": "Analysis: details",
-    "reports": "PDF reports"
+    "reports": "PDF reports",
+    "inspirations": "Inspirations"
   },
   "dashboard": {
     "greeting": "Hi, {name}",
@@ -863,7 +864,12 @@
         "report_logo_removed": "PDF report logo removed",
         "report_color_set": "PDF report colour changed",
         "report_approved": "PDF report approved",
-        "report_deleted": "PDF report deleted"
+        "report_deleted": "PDF report deleted",
+        "library_page_followed": "Started following a company",
+        "library_page_unfollowed": "Stopped following a company",
+        "library_ad_saved": "Saved an ad to inspirations",
+        "library_ad_forgotten": "Removed an ad from inspirations",
+        "library_news_set": "Changed the daily message about competitors"
       },
       "system": "System"
     },
@@ -1071,7 +1077,13 @@
         "traffic": "People go to your website. Meta looks for those who are likely to click a link.",
         "sales": "People buy on your website. Meta looks for buyers with the help of the pixel on that site.",
         "messages": "People write to you in Messenger, on Instagram or on WhatsApp."
-      }
+      },
+      "idea": {
+        "from": "Idea from an ad of {name}",
+        "help": "The texts only take the idea from it. The facts come from your offer alone, so describe it above.",
+        "drop": "Start without this idea"
+      },
+      "costMost": "The AI writes the texts, up to {cost}"
     },
     "text": {
       "form": "Ad text",
@@ -1095,7 +1107,7 @@
       "anew": "Write them anew",
       "changedElsewhere": "Someone corrected this text or picked another one meanwhile, maybe you in another window. Whose changes should stay?",
       "short": "Fill in the main text and the headline. The text cannot be saved without them.",
-      "none": "The texts are not written yet. The AI prepares a few versions to choose from, about {cost}.",
+      "none": "The texts are not written yet. The AI prepares a few versions to choose from. Cost: {cost}.",
       "write": "Write the texts",
       "alone": "I will write the text myself",
       "own": "Your text",
@@ -1115,7 +1127,8 @@
       "hint": "What should be different? (optional)",
       "hintHelp": "E.g. shorter, more about the guarantee, less formal.",
       "cost": "about {cost}",
-      "next": "Next"
+      "next": "Next",
+      "costMost": "up to {cost}"
     },
     "more": {
       "title": "More",
@@ -1128,7 +1141,8 @@
         "trimmed": "the text was cut to Meta's limit.",
         "hook_not_visible": "the strongest line may hide under “See more”.",
         "too_many_words": "the words on the picture were cut to 7.",
-        "too_many_questions": "The form kept the first 3 questions."
+        "too_many_questions": "The form kept the first 3 questions.",
+        "copied_words": "at least 7 words in a row are the same as in the ad you took the idea from."
       },
       "analysis": "Why the chosen ad works",
       "callout": "Who it speaks to",
@@ -1391,6 +1405,17 @@
       "from": "from {date}",
       "until": "until {date}",
       "noEnd": "no end date"
+    },
+    "copied": {
+      "title": "Sounds like someone else's ad",
+      "passage": "“{passage}”",
+      "more": "{count, plural, one {and # more passage} other {and # more passages}}",
+      "fix": "The same words are in the ad the idea comes from. Put them in your own way.",
+      "toText": "Correct the text",
+      "picture": "On the picture: “{passage}”",
+      "form": "In the form: “{passage}”",
+      "toPicture": "Correct the words on the picture",
+      "toForm": "Correct the form"
     }
   },
   "errors": {
@@ -1627,7 +1652,11 @@
     "report_timeout": "Making the PDF took too long and was stopped. Try again or choose a shorter period.",
     "report_too_long": "The report would have more than 30 pages. Shorten the comment, choose a shorter period or make the client version.",
     "report_failed": "Something went wrong while making the PDF. Try again.",
-    "report_invalid": "These figures cannot be made into a report. Create a new draft."
+    "report_invalid": "These figures cannot be made into a report. Create a new draft.",
+    "library_page_link": "This link does not lead to any company's page. Open it in Meta's Ad Library and copy the address from the browser's address bar.",
+    "library_too_many": "You already follow 50 companies, which is the most there can be. Stop following one of them first.",
+    "library_words": "Type a word or paste a link to a company's page in Meta's Ad Library. Other links do not work here.",
+    "library_no_text": "This ad has no text, so there is nothing for the AI to break down. Choose another one."
   },
   "accounts": {
     "title": "Ad accounts",
@@ -2068,7 +2097,8 @@
       "alerts": "rules, threshold",
       "team": "invites, members, access",
       "accounts": "tracking, sync, older data",
-      "analysisDetails": "ad verdicts, placement, age, gender"
+      "analysisDetails": "ad verdicts, placement, age, gender",
+      "inspirations": "competitors, ad library, saved ads, other companies' ads"
     }
   },
   "shell": {
@@ -2086,6 +2116,17 @@
   "notifications": {
     "unknownProblem": "Meta or Zernio refused the connection.",
     "footer": "Sent to every active member of this ADTsunami team.",
+    "libraryNews": {
+      "subject": "Competitors: {fresh, plural, =0 {} one {# new ad} other {# new ads}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} other {# ended}}",
+      "heading": "What is new with competitors",
+      "intro": "Changes in the ads of the companies you follow since the last message, from Meta’s Ad Library. Nobody can see the results of other people’s ads.",
+      "page": "{name}: {fresh, plural, =0 {} other {# new}}{fresh, plural, =0 {} other {{ended, plural, =0 {} other {, }}}}{ended, plural, =0 {} other {# ended}}",
+      "line": "“{text}”",
+      "moreAds": "and {count} more new",
+      "more": "{count, plural, one {Changes at # more company} other {Changes at # more companies}}",
+      "button": "See competitors",
+      "footer": "You get this message because you follow these companies. Turn it off in the settings on the Competitors page."
+    },
     "adChange": {
       "subject": "{outcome, select, unknown {Not known if changed in Meta Ads} stopped {Change stopped in Meta Ads} other {Changed in Meta Ads}}: {name}",
       "preheader": "{change}",
@@ -5749,5 +5790,274 @@
     "body": "What you changed here is not saved and will be lost.",
     "stay": "Stay",
     "leave": "Leave without saving"
+  },
+  "inspirations": {
+    "title": "Inspirations",
+    "tabs": {
+      "label": "Inspirations",
+      "search": "Search",
+      "competitors": "Competitors",
+      "saved": "Saved"
+    },
+    "truth": "An ad that runs for long is a hint that it may pay off, not proof. Nobody can see what others spend or how many leads they get.",
+    "axis": "The bar on a card is the last 12 months, with today on the right.",
+    "search": {
+      "intro": "See other companies' ads from Meta's public library and make your own version of them.",
+      "form": "Ad search",
+      "label": "What are you looking for?",
+      "help": "Type a word from the ads or a company's name, or paste a link to a company's page in Meta's Ad Library.",
+      "submit": "Search",
+      "examples": "For example:",
+      "example": {
+        "one": "solar panels",
+        "two": "english course",
+        "three": "dental implants"
+      },
+      "country": "Country where someone saw it",
+      "allCountries": "All countries",
+      "status": "Is it still running",
+      "statuses": {
+        "active": "Running now",
+        "ended": "Already ended"
+      },
+      "media": "What it shows",
+      "medias": {
+        "all": "Photo or video",
+        "image": "Photos only",
+        "video": "Videos only"
+      },
+      "language": "Language of the ad",
+      "anyLanguage": "Any language",
+      "changed": "Click “Search” to apply the changes.",
+      "searching": "Searching Meta's Ad Library",
+      "expect": "This usually takes a few seconds. You can go to another page in the meantime.",
+      "found": "Ads loaded: {count}",
+      "done": "Search finished. Ads loaded: {count}.",
+      "order": "Order",
+      "orders": {
+        "longest": "Running longest",
+        "reach": "Widest reach",
+        "newest": "Newest"
+      },
+      "orderNote": "Only the ads loaded so far are put in order. Add the next ones with the button at the bottom.",
+      "none": {
+        "title": "Nothing found",
+        "body": "Try a shorter or more general word, another country, or ads that have ended. Only ads that someone saw in the European Union or the United Kingdom within the last year are here."
+      },
+      "start": {
+        "title": "Start with a word from your industry",
+        "body": "Every ad shows how long it has been running, what it says and where it leads. Save the best ones for the team.",
+        "competitors": "Follow competitors",
+        "competitorsBody": "Once a day we check which ads they started and ended.",
+        "saved": "See saved ads",
+        "savedBody": "Ideas the team has put aside."
+      }
+    },
+    "card": {
+      "runsFor": "{days, plural, =0 {Running since today} one {Running for # day} other {Running for # days}}",
+      "ranFor": "{days, plural, =0 {Ran for less than a day} one {Ran for # day} other {Ran for # days}}",
+      "runs": "Running",
+      "ended": "Ended",
+      "since": "since {date}",
+      "between": "{from} – {to}",
+      "noText": "This ad has no text.",
+      "whole": "Show the whole text",
+      "less": "Show less",
+      "leadsTo": "Leads to",
+      "reach": "Reach in the EU",
+      "reachValue": "about {count, plural, one {# person} other {# people}}",
+      "shown": "Where it is shown",
+      "kinds": {
+        "video": "Video",
+        "carousel": "Carousel"
+      },
+      "picture": "Picture from an ad of {name}",
+      "noPicture": "We have no picture of this ad",
+      "noPictureShort": "No picture",
+      "gone": "It is no longer in Meta's library. Our copy is what remains.",
+      "open": "See in Meta",
+      "of": "ad of {name}",
+      "follow": "Follow",
+      "followed": "Followed",
+      "followedToast": "Following {name}. Its first ads will show under Competitors in a few minutes.",
+      "new": "New",
+      "save": "Save",
+      "removed": "Removed from saved.",
+      "savedBy": "Saved {date}, {name}",
+      "savedAt": "Saved {date}",
+      "addNote": "Add a note",
+      "changeNote": "Change the note",
+      "takeApart": "Break down the idea",
+      "seeIdea": "See the idea",
+      "remove": "Remove from saved",
+      "newTab": "new tab",
+      "alreadySaved": "Someone on the team already saved this ad. Their note stays."
+    },
+    "note": {
+      "title": "Note on the ad",
+      "body": "The whole team sees it. An empty note is removed.",
+      "label": "What do you like about it?",
+      "placeholder": "E.g. a strong first sentence, a simple example with a price",
+      "changed": "Someone on the team changed this note in the meantime. Yours was not saved. Now it says: “{note}”. You can add yours to it.",
+      "changedEmpty": "Someone on the team removed this note in the meantime. Save again if yours should stay."
+    },
+    "idea": {
+      "title": "The idea of this ad",
+      "of": "An ad of {name}, broken down by the AI.",
+      "working": "The AI is reading the ad",
+      "expect": "This usually takes a few seconds. The cost comes out of the monthly AI budget and the result stays for the whole team.",
+      "takeOver": "Worth taking over",
+      "parts": {
+        "hook": "Hook",
+        "promise": "Promise",
+        "proof": "Proof",
+        "call": "What it asks for",
+        "form": "Form"
+      },
+      "missing": "This ad has none.",
+      "own": "Make your own version",
+      "ownHelp": "We only take the idea. The facts will come from your offer. Nobody else's picture will end up in your ad, and we mark sentences that are too similar.",
+      "retry": "Try again",
+      "toSettings": "Go to Integrations"
+    },
+    "competitors": {
+      "intro": "Once a day we check the ads of the companies you follow. The whole team shares the list.",
+      "label": "Add a company",
+      "help": "Paste a link to the company's page in Meta's Ad Library. Easier: find one of its ads under Search and click “Follow”.",
+      "placeholder": "https://www.facebook.com/ads/library/?view_all_page_id=…",
+      "add": "Follow",
+      "where": "Where do I get the link?",
+      "whereSteps": {
+        "one": "Open Meta's Ad Library and choose a country and “All ads”.",
+        "two": "Type the company's name and pick it from the list that appears.",
+        "three": "Copy the address from the browser's address bar and paste it here."
+      },
+      "openLibrary": "Open Meta's Ad Library",
+      "list": "Companies followed: {count} of {max}",
+      "running": "Running now",
+      "new7": "New in 7 days",
+      "ended7": "Ended in 7 days",
+      "long": "Over 30 days",
+      "new1": "{count, plural, one {# new since yesterday} other {# new since yesterday}}",
+      "readAt": "Checked {date}",
+      "notRead": "Not checked yet",
+      "notReadBody": "The first ads will show in a few minutes. We will write about new ones from the next day on.",
+      "failed": "The last check did not work",
+      "failedNow": "This is how it was on {date}.",
+      "tooMany": "This company has more running ads than we load (200), so we do not say which ones ended.",
+      "empty": {
+        "title": "You are not following anyone yet",
+        "body": "Find a company by its name and click “Follow” at one of its ads. From the next day on we will write what new ads it started.",
+        "action": "Find a company"
+      },
+      "full": "You already follow {max} companies, which is the most there can be. To add one, stop following another from the list.",
+      "link": "Link to the company in the Ad Library"
+    },
+    "page": {
+      "back": "All companies",
+      "unnamed": "Company {id}",
+      "followedBy": "Followed by {name} since {date}.",
+      "followedSince": "Followed since {date}.",
+      "inLibrary": "See the company in Meta",
+      "views": {
+        "label": "Which ads",
+        "running": "Running now",
+        "new": "New in 7 days",
+        "long": "Over 30 days",
+        "ended": "Ended"
+      },
+      "none": {
+        "running": {
+          "title": "Nothing is running now",
+          "body": "When the company starts an ad, it shows here the next day."
+        },
+        "new": {
+          "title": "Nothing new in the last 7 days",
+          "body": "New ads show here the day after the company starts them."
+        },
+        "long": {
+          "title": "No ad has been running for more than 30 days",
+          "body": "The company changes its ads often or has only just started."
+        },
+        "ended": {
+          "title": "We have not seen any ended ads",
+          "body": "When one disappears, it stays here for a year."
+        }
+      },
+      "stop": "Stop following",
+      "stopTitle": "Stop following {name}?",
+      "stopBody": "The whole team stops following it, and its ads disappear from here after 30 days. Saved ones stay.",
+      "stopped": "No longer following {name}."
+    },
+    "news": {
+      "title": "Daily message",
+      "intro": "Once a day, around 7:00: which new ads the followed companies started and how many they ended. When nothing changes, we do not write.",
+      "mail": "Email to me",
+      "mailHelp": "About the companies you add to the followed ones. This setting is only yours.",
+      "slack": "Message on Slack",
+      "slackHelp": "About all followed companies. This setting is for the whole team.",
+      "noSlack": "Slack is not set up yet.",
+      "setSlack": "Set up Slack",
+      "account": "You can switch on emails about new ads of followed companies under <link>Competitors</link>."
+    },
+    "saved": {
+      "intro": "Ads the team has put aside for later. They stay here even when they leave Meta's library.",
+      "filters": "Filters of saved ads",
+      "page": "Company",
+      "allPages": "All companies",
+      "member": "Saved by",
+      "allMembers": "Everyone",
+      "count": "Saved ads: {count}",
+      "empty": {
+        "title": "There are no saved ads yet",
+        "body": "Find an ad you like and click “Save”. The whole team will see it.",
+        "action": "Search for ads"
+      },
+      "noMatch": {
+        "title": "Nothing matches the filters",
+        "body": "Choose another company or person.",
+        "clear": "Show all"
+      }
+    },
+    "problems": {
+      "retry": "Try again",
+      "again": "You can search again from {when}.",
+      "library_no_key": {
+        "title": "Connect Zernio first",
+        "body": "We read other companies' ads from Meta's library through Zernio. Save a Zernio API key in Integrations and come back here.",
+        "action": "Go to Integrations"
+      },
+      "library_key_refused": {
+        "title": "Zernio did not accept the key",
+        "body": "The key may have been deleted or gives no access to ads. Save a new one in Integrations.",
+        "action": "Go to Integrations"
+      },
+      "library_no_card": {
+        "title": "Zernio is waiting for a payment card",
+        "body": "The ad library only works in Zernio once a card is saved on the account. Add it in Zernio's billing, then try again."
+      },
+      "library_closed": {
+        "title": "Meta has closed access to the library for now",
+        "body": "There is nothing to change here, try tomorrow. Saved ads and followed companies stay."
+      },
+      "library_member_limit": {
+        "title": "Your searches for this hour are used up",
+        "body": "One person can search 20 times an hour, so that there is enough for the whole team."
+      },
+      "library_limit": {
+        "title": "The team has used its searches for this hour",
+        "body": "The whole team can search 40 times an hour."
+      },
+      "library_wait": {
+        "title": "Zernio asks for a break",
+        "body": "Other companies use the library through Zernio too, so now and then there is a short wait."
+      },
+      "library_unavailable": {
+        "title": "The ad library is not answering now",
+        "body": "Try again in a few minutes."
+      },
+      "retrying": "Checking the companies again. This takes a few minutes."
+    },
+    "more": "Show more"
   }
 }
