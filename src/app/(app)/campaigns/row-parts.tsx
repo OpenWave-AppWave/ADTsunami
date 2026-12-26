@@ -118,6 +118,7 @@ export function RowMenu({ row, level, accountId, currency, here, changeable, sho
       edit={`/campaigns/edit/${level}/${row.id}?${new URLSearchParams({ from: here })}`}
       add={level === "ad" ? undefined : newAdLink(level === "campaign" ? { account: accountId, campaign: row.id } : { account: accountId, campaign: row.campaign?.id, adset: row.id })}
       compare={`/compare?kind=${level}&a=${row.id}`}
+      switchOn={row.aboveOff}
       change={switchable(row, changeable) ? { show, budget: row.budget !== null, active: row.on === true } : undefined}
     />
   );

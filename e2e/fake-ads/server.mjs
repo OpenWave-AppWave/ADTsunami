@@ -329,6 +329,8 @@ let state;
 function reset() {
   state = {
     scenario: "ok",
+    // The one object whose changes Meta refuses, set with the scenario (feature 032: a run that stops partway).
+    refuse: null,
     log: [],
     profiles: [],
     connections: new Map(),
@@ -501,11 +503,11 @@ const SETUP_FIELDS = /^id,account_id,(objective|campaign_id,optimization_goal),/
 function liveObject(id, accountId, fields) {
   const object = graphObject(id, accountId);
   if (!object) return null;
-  if (fields.includes("ads.limit(200){id,adset_id")) {
+  if (fields.includes("ads.limit(200){id,name,adset_id")) {
     const ads = accountObjects("ads", object.account_id).filter((a) => !a.deleted && (a.adset_id === id || a.campaign_id === id));
     const end = (adset) => setupObject(adset, accountId)?.end_time;
     const adsets = object.adsets && { adsets: { data: object.adsets.data.map((s) => ({ ...s, end_time: end(s.id) })) } };
-    return { ...object, end_time: end(id), ...adsets, ads: { data: ads.map((a) => ({ id: a.id, adset_id: a.adset_id, status: a.status, effective_status: a.effective_status })) } };
+    return { ...object, end_time: end(id), ...adsets, ads: { data: ads.map((a) => ({ id: a.id, name: a.name, adset_id: a.adset_id, status: a.status, effective_status: a.effective_status })) } };
   }
   if (fields.includes("object_story_spec")) {
     const ad = adOf(id);
@@ -575,7 +577,7 @@ function copyObject(id, accountId, { campaignId, adsetId, name } = {}) {
 /** Zernio's copy: the object with everything in it that is not archived or deleted, as one finished job. */
 function copyWhole(id, accountId, name) {
   const isCampaign = Boolean(campaignOf(id));
-  const object = liveObject(id, accountId, "ads.limit(200){id,adset_id");
+  const object = liveObject(id, accountId, "ads.limit(200){id,name,adset_id");
   const top = copyObject(id, accountId, { name });
   if (!top) return null;
   const adSetIdMap = isCampaign ? Object.fromEntries(object.adsets.data.filter((a) => ["ACTIVE", "PAUSED"].includes(a.status)).map((a) => [a.id, copyObject(a.id, accountId, { campaignId: top })])) : { [id]: top };
@@ -975,7 +977,7 @@ async function meta(req, res, url) {
     }
     const newCreative = fields.creative && parseJson(fields.creative)?.creative_id;
     if (fields.creative && (!adOf(write) || !state.created.creatives.has(newCreative))) return graphError(res, 100);
-    if (refusesName(fields.name)) return send(res, 400, { error: REFUSAL });
+    if (write === state.refuse || refusesName(fields.name)) return send(res, 400, { error: REFUSAL });
     if (parseJson(fields.execution_options ?? "")?.includes("validate_only")) return send(res, 200, { success: true });
     applyEdit(write, {
       name: fields.name,
@@ -2096,7 +2098,9 @@ createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (url.pathname === "/__scenario" && req.method === "POST") {
-      state.scenario = (await body(req)).scenario ?? "ok";
+      const input = await body(req);
+      state.scenario = input.scenario ?? "ok";
+      state.refuse = input.refuse ?? null;
       if (state.scenario === "manager") state.manager = managerObjects(String(Date.now()).slice(-8));
       return send(res, 200, { scenario: state.scenario, ...(state.scenario === "manager" && { campaignId: state.manager.campaign.id, adIds: Object.keys(state.manager.ads) }) });
     }

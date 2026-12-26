@@ -41,12 +41,14 @@ import {
   applyCopyAction,
   applyEditAction,
   applyRemoveAction,
+  applySwitchOnAction,
   previewAdChangeAction,
   previewAdEditAction,
   previewBulkStatusAction,
   previewCopyAction,
   previewEditAction,
   previewRemoveAction,
+  previewSwitchOnAction,
   searchPlacesAction,
 } from "@/app/(app)/campaigns/actions";
 import {
@@ -104,6 +106,8 @@ export const LONG_ACTIONS = {
   applyAdChange: applyAdChangeAction,
   previewBulkStatus: previewBulkStatusAction,
   applyBulkStatus: applyBulkStatusAction,
+  previewSwitchOn: previewSwitchOnAction,
+  applySwitchOn: applySwitchOnAction,
   previewEdit: previewEditAction,
   applyEdit: applyEditAction,
   previewAdEdit: previewAdEditAction,

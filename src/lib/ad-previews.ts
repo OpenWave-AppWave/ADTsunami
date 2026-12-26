@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { ad, adAccount, adMedia, campaign, lead, metaConnection } from "@/db/schema";
+import { ad, adAccount, adMedia, adset, campaign, lead, metaConnection } from "@/db/schema";
 import { dayRead, missingDays } from "@/lib/ad-backfill";
 import { type CreativeRead, type PreviewFormat, storedCreative } from "@/lib/ad-preview";
 import { fetchThumbnail, isThumbnailType, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
@@ -175,8 +175,10 @@ export async function adForTeam(adId: string) {
       tracked: adAccount.tracked,
       campaignId: ad.campaignId,
       campaignName: sql<string | null>`coalesce(${campaign.name}, ${ad.campaignName})`,
+      adsetId: ad.adsetId,
       adsetName: ad.adsetName,
       status: ad.status,
+      aboveOff: sql<boolean>`coalesce(${campaign.status} = 'paused', false) or coalesce(${adset.ownStatus} = 'paused', false)`,
       creative: ad.creative,
       creativeId: ad.creativeId,
       creativeFetchedAt: ad.creativeFetchedAt,
@@ -186,6 +188,7 @@ export async function adForTeam(adId: string) {
     .from(ad)
     .innerJoin(adAccount, eq(adAccount.id, ad.adAccountId))
     .leftJoin(campaign, eq(campaign.id, ad.campaignId))
+    .leftJoin(adset, eq(adset.id, ad.adsetId))
     .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
     .where(eq(ad.id, adId));
   return row ? { ...row, creative: storedCreative(row.creative) } : null;

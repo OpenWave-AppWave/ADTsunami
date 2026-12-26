@@ -21,7 +21,7 @@ import {
 import { endDate, type LiveObject, type ObjectSetup, type ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { ACCESS_ENDED, ENDS_BULK, type HeldBudget, type Hold, isTold, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
+import { ACCESS_ENDED, ENDS_BULK, type HeldBudget, type Hold, isTold, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, UNKNOWN_OUTCOMES, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -57,6 +57,8 @@ const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
 const SPENDS = "spends";
 const USED_UP = "used_up";
 const CURRENCY = "currency";
+/** Beside those of the step that starts the spending when an ad is switched on with what holds it back (`ad-switch-on.ts`): what starts with it (`Starts`). */
+export const STARTS = "starts";
 /** Switched on, but stopped (or about to be) by a lifetime budget that is spent: a higher one starts it again. */
 const outOfBudget = ({ status, lifetimeBudget, budgetRemaining }: LiveObject) => status === "active" && lifetimeBudget !== null && budgetRemaining !== null && usedUp(lifetimeBudget, budgetRemaining);
 
@@ -169,6 +171,10 @@ export function read(source: Source, { type, id }: ChangeTarget): Promise<Outcom
   return source.kind === "native" ? graph.readObject(source.credentials, type, id) : zernio.readObject(source.key, source.accountId, type, id);
 }
 
+/** How a campaign or an ad set is set up now: its dates among it. */
+export const readSetup = (source: Source, type: "campaign" | "adset", id: string): Promise<Outcome<ObjectSetup>> =>
+  source.kind === "native" ? graph.readSetup(source.credentials, type, id) : zernio.readSetup(source.key, source.accountId, type, id);
+
 /** What an object holds now (feature 022), without archived and deleted children; an ad holds nothing. */
 export async function readTree(source: Source, target: ChangeTarget): Promise<Outcome<ObjectTree>> {
   const { type, id } = target;
@@ -221,9 +227,9 @@ const held = ({ id, dailyBudget, lifetimeBudget, budgetRemaining }: LiveObject):
  * sets that have not ended, an ad set's own or its campaign's, an ad's ad set's or campaign's; and what would still keep
  * it from running. An error code when they
  * cannot be told: a read failed, no budget was found, a campaign has more ad sets than Meta lists, or Zernio does not
- * confirm the account's currency.
+ * confirm the account's currency. `on`: ad sets counted as switched on, because the same confirmation does that first.
  */
-async function spendingOf(source: Source, type: AdObject, found: Found, live: LiveObject, reads: LiveReads = new Map()): Promise<Spending | { error: string }> {
+async function spendingOf(source: Source, type: AdObject, found: Found, live: LiveObject, reads: LiveReads = new Map(), on: string[] = []): Promise<Spending | { error: string }> {
   const wrong = await once(reads, "currency", () => currencyProblem(source, found));
   if (wrong) return { error: wrong };
   const readOnce = async (target: ChangeTarget): Promise<LiveObject | { error: string }> => {
@@ -235,7 +241,7 @@ async function spendingOf(source: Source, type: AdObject, found: Found, live: Li
   const own = held(live);
   if (type === "campaign") {
     const more = live.adsets.length >= LISTED_ADSETS;
-    const running = live.adsets.filter((s) => s.status === "active" && !ended(s));
+    const running = live.adsets.filter((s) => (s.status === "active" || on.includes(s.id)) && !ended(s));
     const heldBy: Hold[] = running.length || more ? [] : ["adsets"];
     if (own) return { from: type, budgets: [own], heldBy };
     if (more) return { error: "too_many_adsets" };
@@ -254,6 +260,46 @@ async function spendingOf(source: Source, type: AdObject, found: Found, live: Li
   if (shared) return { from: "campaign", budgets: [shared], heldBy };
   const its = set && held(set);
   return its ? { from: "adset", budgets: [its], heldBy } : { error: "budget_missing" };
+}
+
+/**
+ * The ads that run once a campaign or an ad set (`live`) is switched on, by their own switches and those of their ad
+ * sets, read live; `on`: ads and ad sets counted as switched on, because the same confirmation does that first. An error
+ * code when they cannot be told, also when Meta lists only some of them.
+ */
+export async function startingAds(source: Source, target: ChangeTarget, live: LiveObject, on: string[] = []): Promise<ObjectTree["ads"] | { error: string }> {
+  const tree = await readTree(source, target);
+  if (!tree.ok) return { error: readError(tree.error, source.kind) };
+  if (tree.value.more) return { error: "too_many_ads" };
+  const sets = target.type === "adset" ? [target.id] : live.adsets.filter((s) => s.status === "active" || on.includes(s.id)).map((s) => s.id);
+  return tree.value.ads.filter((a) => (a.on || on.includes(a.id)) && sets.includes(a.adsetId) && !a.ended);
+}
+
+/** When what an ad set holds may run: from the later start to the earlier end of its campaign and itself. */
+export async function runDates(source: Source, campaignId: string, adsetId: string): Promise<{ start: string | null; end: string | null } | { error: string }> {
+  const both = await Promise.all([readSetup(source, "campaign", campaignId), readSetup(source, "adset", adsetId)]);
+  const times = { start: [] as number[], end: [] as number[] };
+  for (const setup of both) {
+    if (!setup.ok) return { error: readError(setup.error, source.kind) };
+    for (const side of ["start", "end"] as const) times[side].push(...[endDate(setup.value[side])?.getTime()].filter((t) => t !== undefined));
+  }
+  const iso = (time: number) => (Number.isFinite(time) ? new Date(time).toISOString() : null);
+  return { start: iso(Math.max(...times.start)), end: iso(Math.min(...times.end)) };
+}
+
+/** What a dialog said would start: the ads (`rejected`: those of them Meta had rejected) and when, by the dates of the campaign and `adsetId`. */
+export type Starts = { adsetId: string; start: string | null; end: string | null; ads: string[]; rejected: string[] };
+export const isRejected = (ad: { delivery: string | null }) => adStatus(ad.delivery) === "rejected";
+
+/** Why that is no longer what would start, read live right before the write; null when it is. */
+async function startsMoved(source: Source, target: ChangeTarget, campaignId: string, live: LiveObject, shown: Starts): Promise<string | null> {
+  const [ads, dates] = await Promise.all([startingAds(source, target, live), runDates(source, campaignId, shown.adsetId)]);
+  if ("error" in ads || "error" in dates) return "change_read_failed";
+  // A start that has passed is the same as none: it runs at once.
+  const ahead = (start: string | null) => (start && Date.parse(start) > Date.now() ? start : null);
+  const same = ads.length === shown.ads.length && ads.every((a) => shown.ads.includes(a.id)) && ahead(dates.start) === ahead(shown.start) && dates.end === shown.end;
+  // Only an acceptance counts: that an ad is rejected may show only now that its ad set is on.
+  return same && ads.every((a) => isRejected(a) || !shown.rejected.includes(a.id)) ? null : "changed_meanwhile";
 }
 
 export type ChangePreview = {
@@ -275,9 +321,9 @@ export type ChangePreview = {
 
 /**
  * What the dialog shows: the object as Meta has it right now (not our copy), today's spend and a fresh key; the values
- * are recorded under the key, so only a change of what the member saw can be confirmed with it.
+ * are recorded under the key, so only a change of what the member saw can be confirmed with it. `on`: as in `spendingOf`.
  */
-export async function previewChange(memberId: string, target: ChangeTarget, reads: LiveReads = new Map()): Promise<Result<{ preview: ChangePreview }>> {
+export async function previewChange(memberId: string, target: ChangeTarget, reads: LiveReads = new Map(), on: string[] = []): Promise<Result<{ preview: ChangePreview }>> {
   const reached = await reachable(target);
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
@@ -285,7 +331,7 @@ export async function previewChange(memberId: string, target: ChangeTarget, read
   if (!live.ok) return { ok: false, error: readError(live.error, source.kind) };
   if (live.value.accountId && live.value.accountId !== found.adAccountId) return { ok: false, error: "not_found" };
   const { status, dailyBudget, lifetimeBudget, budgetRemaining } = live.value;
-  const told = status === "paused" ? await spendingOf(source, target.type, found, live.value, reads) : null;
+  const told = status === "paused" ? await spendingOf(source, target.type, found, live.value, reads, on) : null;
   const [spends, spendsError] = told && "error" in told ? [null, told.error] : [told, null];
   const key = randomUUID();
   const name = live.value.name ?? found.name;
@@ -441,6 +487,13 @@ export const closeStale = (tx: Tx, objectId: string) => closePending(tx, eq(adCh
 /** The same for every object, for the worker, once not even a slow copy can still be running; what makes something (a publish, a video, a form) has its own way on. */
 export const closeInterrupted = () => db.transaction((tx) => closePending(tx, ne(adChange.field, "create"), "10 minutes"));
 
+/** How many changes the member may still make now; asked under the lock that counts them. */
+export async function changesLeft(tx: Tx, memberId: string): Promise<number> {
+  // One member's changes are counted and recorded one at a time, so parallel requests cannot pass the limit together.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ad_change:${memberId}`}))`);
+  return CHANGES_PER_WINDOW - (await tx.$count(adChange, and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`)));
+}
+
 /**
  * Records a member's confirmed change as pending while holding their limit (20 per 10 minutes, counted under a lock);
  * its key makes a retry find it instead of writing again; one pending change per object. `within`: a further condition
@@ -455,15 +508,10 @@ export async function recordChange(
 ): Promise<{ id: string; stands: Allowed } | ChangeOutcome> {
   try {
     return await db.transaction(async (tx) => {
-      // One member's changes are counted and recorded one at a time, so parallel requests cannot pass the limit together.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ad_change:${memberId}`}))`);
+      const left = await changesLeft(tx, memberId);
       const stands = await confirmed(tx, memberId, allowed);
       if (!stands) return { ok: false, error: "unauthorized" };
-      const [{ recent }] = await tx
-        .select({ recent: sql<number>`count(*)::int` })
-        .from(adChange)
-        .where(and(eq(adChange.requestedBy, memberId), sql`${adChange.requestedAt} > now() - ${WINDOW}::interval`));
-      const refused = recent >= CHANGES_PER_WINDOW ? "change_limit" : await within?.(tx);
+      const refused = left <= 0 ? "change_limit" : await within?.(tx);
       if (refused) return { ok: false, error: refused };
       await closeStale(tx, request.id);
       const [row] = await tx
@@ -538,6 +586,7 @@ export async function applyChange(memberId: string, request: ChangeRequest, allo
   const resuming = request.after === "active";
   const spends = resuming ? await shownPreview(request.key, SPENDS, memberId, request.type, request.id) : null;
   if (resuming && !spends?.value) return { ok: false, error: spends ? "resume_budget_unknown" : "preview_expired" };
+  const starts = resuming ? await shownPreview(request.key, STARTS, memberId, request.type, request.id) : null;
   const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, allowed, async (tx) => (await settled(tx, request)) ?? (await within?.(tx)) ?? null);
   if ("ok" in recorded) return recorded;
   let live: LiveObject | null = null;
@@ -555,7 +604,8 @@ export async function applyChange(memberId: string, request: ChangeRequest, allo
     const now = live ? await spendingOf(source, request.type, found, live) : { error: "change_read_failed" };
     if ("error" in now) return "resume_budget_unknown";
     heldBy = now.heldBy;
-    return spendingMoved(JSON.parse(spends.value) as Spending, now) ? "resume_budget_changed" : null;
+    if (spendingMoved(JSON.parse(spends.value) as Spending, now)) return "resume_budget_changed";
+    return starts?.value && live ? startsMoved(source, request, found.campaignId, live, JSON.parse(starts.value) as Starts) : null;
   };
   const result = await send(recorded.id, source, { found, request, before, name, memberId, look, stands: recorded.stands }, sameBudget);
   return result.ok && heldBy.length ? { ...result, heldBy } : result;
@@ -867,11 +917,34 @@ export async function saveChangeNotifications(memberId: string, enabled: boolean
 
 // ---- History
 
-export type HistoryFilters = { accountId?: string; memberId?: string; objectType?: AdChangeObject; campaignId?: string; objectId?: string; /** Only changes listed after this one (its id). */ after?: string };
+export type HistoryFilters = { accountId?: string; memberId?: string; objectType?: AdChangeObject; campaignId?: string; objectId?: string; objectIds?: string[]; /** Only changes listed after this one (its id). */ after?: string };
 
 /** The ads or ad sets an autopilot's cut was made instead of pausing (`Snapshot.covered`): their names; null for any other change. */
 export const INSTEAD_OF = sql<string[] | null>`(select r.snapshot->'covered'->'waiting' from manager_recommendation r
   where r.id = case when ${adChange.idempotencyKey} like 'autopilot:%' then substr(${adChange.idempotencyKey}, 11)::uuid end and r.snapshot->'covered' ? 'waiting')`;
+
+/**
+ * A switch of which nobody knows whether it landed: no answer, still on its way, or taken by Meta but not shown yet.
+ * Until a later change of the same switch is read back, or a sync that began after it has ended (no request from then is
+ * open any more, or it ended later than one from before could: `SYNC_OVER`); our copy may still say what was before.
+ * shortcut: a sync also counts when it could not read the states and kept the old ones; when that turns up, let it keep
+ * its request then, with a wait of its own, or the worker would sync the account at every tick.
+ */
+const SYNC_OVER = "15 minutes";
+const unsettled = (row: "ad_change" | "u") => {
+  const c = (column: string) => sql.raw(`${row}.${column}`);
+  return sql<boolean>`(${c("field")} = 'status' and (${c("state")} = 'pending' or ${c("error_code")} in (${sql.join(UNKNOWN_OUTCOMES.map((code) => sql`${code}`), sql`, `)}) or (${c("state")} = 'applied' and ${c("read_back")} is distinct from ${c("after")}))
+    and not exists (select 1 from ad_account y where y.id = ${c("ad_account_id")} and y.last_synced_at > ${c("requested_at")}
+      and (y.sync_requested_at is null or y.sync_requested_at < ${c("requested_at")} or y.last_synced_at > ${c("requested_at")} + ${SYNC_OVER}::interval))
+    and not exists (select 1 from ad_change m where m.object_id = ${c("object_id")} and m.field = 'status' and m.state = 'applied' and m.read_back = m.after and m.requested_at > ${c("requested_at")})) is true`;
+};
+
+/** An ad's last switching on, while only its campaign keeps it from running: whoever switches that on starts the ad too. */
+const STARTS_WITH_CAMPAIGN = sql<boolean>`(${adChange.objectType} = 'ad' and ${adChange.field} = 'status' and ${adChange.after} = 'active' and ${adChange.state} = 'applied'
+  and exists (select 1 from ad a join adset s on s.id = a.adset_id join campaign c on c.id = a.campaign_id
+    where a.id = ${adChange.objectId} and a.own_status = 'active' and s.own_status = 'active' and c.status = 'paused')
+  and not exists (select 1 from ad_change l where l.object_id = ${adChange.objectId} and l.field = 'status' and l.state = 'applied' and l.requested_at > ${adChange.requestedAt})
+  and not exists (select 1 from ad_change u where u.object_id = ${adChange.campaignId} and u.after = 'active' and ${unsettled("u")}))`;
 
 /** Changes, newest first (100 at most): every one, or one account's, member's, kind of object's, campaign's or object's. */
 export async function changeHistory(filters: HistoryFilters, limit = 100) {
@@ -894,6 +967,8 @@ export async function changeHistory(filters: HistoryFilters, limit = 100) {
       requestedAt: adChange.requestedAt,
       actor: adChange.actor,
       insteadOf: INSTEAD_OF,
+      startsWithCampaign: STARTS_WITH_CAMPAIGN,
+      unsettled: unsettled("ad_change"),
       memberName: user.name,
     })
     .from(adChange)
@@ -906,6 +981,7 @@ export async function changeHistory(filters: HistoryFilters, limit = 100) {
         filters.objectType ? eq(adChange.objectType, filters.objectType) : undefined,
         filters.campaignId ? eq(adChange.campaignId, filters.campaignId) : undefined,
         filters.objectId ? eq(adChange.objectId, filters.objectId) : undefined,
+        filters.objectIds ? inArray(adChange.objectId, filters.objectIds) : undefined,
         // The row itself is the position: a time read into JavaScript has lost its microseconds.
         filters.after ? sql`(${adChange.requestedAt}, ${adChange.id}) < (select c.requested_at, c.id from ad_change c where c.id = ${filters.after})` : undefined,
       ),
@@ -952,7 +1028,7 @@ export async function campaignForPage(id: string) {
   if (!row) return null;
   const [adsets, ads] = await Promise.all([
     db.select({ id: adset.id, name: adset.name }).from(adset).where(eq(adset.campaignId, id)).orderBy(adset.name),
-    db.select({ id: ad.id, name: ad.name, status: ad.status, adsetId: ad.adsetId }).from(ad).where(eq(ad.campaignId, id)).orderBy(ad.name),
+    db.select({ id: ad.id, name: ad.name, status: ad.status, adsetId: ad.adsetId, adsetStatus: adset.ownStatus }).from(ad).leftJoin(adset, eq(adset.id, ad.adsetId)).where(eq(ad.campaignId, id)).orderBy(ad.name),
   ]);
   return { ...row, access: changeAccess({ kind: row.kind, status: row.connectionStatus, canWrite: row.canWrite }), adsets, ads };
 }
@@ -981,7 +1057,7 @@ export async function liveSetup(memberId: string, type: "campaign" | "adset", id
   const found = await objectFor({ type, id });
   const source = found && (await sourceOf(found.connection));
   if (!found || !source) return null;
-  const live = source.kind === "native" ? await graph.readSetup(source.credentials, type, id) : await zernio.readSetup(source.key, source.accountId, type, id);
+  const live = await readSetup(source, type, id);
   return live.ok && (!live.value.accountId || live.value.accountId === found.adAccountId) ? live.value : null;
 }
 

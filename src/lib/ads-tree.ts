@@ -105,6 +105,8 @@ export type TreeRow = Figures & {
   /** Its own switch; null when unknown or not switchable (archived, deleted). */
   on: boolean | null;
   delivery: Delivery;
+  /** An ad whose ad set or campaign is off, whatever its own switch says. */
+  aboveOff: boolean;
   /** Offset units, as ChangeControls takes them; null when it holds no budget of its own. */
   budget: { field: "daily_budget" | "lifetime_budget"; units: string } | null;
   resultType: string | null;
@@ -173,6 +175,8 @@ const DELIVERY = sql`case
     when o.own = 'active' and o.effective is not null then 'active'
     else 'unknown' end`;
 
+const ABOVE_OFF = sql`coalesce(o.above_c = 'paused', o.effective = 'CAMPAIGN_PAUSED', false) or coalesce(o.above_s = 'paused', o.effective = 'ADSET_PAUSED', false)`;
+
 const orNull = (v: string | null) => (v === null ? null : Number(v));
 type Scope = { campaign: Named | null; adset: Named | null; maxCpl: number | null };
 
@@ -181,7 +185,7 @@ function listed(accountId: string, level: TreeLevel, scope: Scope, f: Pick<TreeF
   const state = f.state === "archived" ? sql`delivery in ('archived', 'deleted')` : f.state ? sql`is_on = ${f.state === "on"}` : sql`delivery not in ('archived', 'deleted')`;
   return sql`select * from (
       select r.*, case when r.delivery not in ('archived', 'deleted') then r.own = 'active' end is_on from (
-        select o.*, ${DELIVERY} delivery from (${OBJECTS[level]}) o
+        select o.*, ${ABOVE_OFF} above_off, ${DELIVERY} delivery from (${OBJECTS[level]}) o
         where o.account_id = ${accountId}
           ${scope.campaign ? sql`and o.scope_c = ${scope.campaign.id}` : sql``}
           ${scope.adset && level !== "campaign" ? sql`and o.scope_s = ${scope.adset.id}` : sql``}
@@ -342,7 +346,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
         select e.key k, ${sql.join(PERIOD_KEYS.map((key) => sql`(e.value->>${sql.raw(`'${key}'`)})::numeric ${sql.raw(snake(key))}`), sql`, `)}
         from jsonb_each(${JSON.stringify(Object.fromEntries(Object.entries(own).map(([id, p]) => [id, periodSums(p)])))}::jsonb) e
       ), f as (
-        select t.id, t.name, t.campaign_id, t.campaign_name, t.adset_id, t.adset_name, t.is_on, t.delivery, t.daily_budget, t.lifetime_budget, n.n children, s.result_type, cg.max_cpl,
+        select t.id, t.name, t.campaign_id, t.campaign_name, t.adset_id, t.adset_name, t.is_on, t.delivery, t.above_off, t.daily_budget, t.lifetime_budget, n.n children, s.result_type, cg.max_cpl,
           ${columns(SUM_KEYS.map((key) => `${ZERO.includes(key) ? `coalesce(${snake(key)}, 0)` : snake(key)} ${snake(key)}`))},
           ${columns(UNKNOWN.map((key) => `coalesce(${key}, 0) ${key}`))}, coalesce(mixed, false) mixed, ${columns(PERIOD_KEYS.map(snake))}, coalesce(t.id = any(${sql.param([...known.unknown[f.level]])}::text[]), false) leads_unread,
           not coalesce(${otherObjective("c")}, false) and not coalesce(t.id = any(${sql.param([...known.elsewhere[f.level]])}::text[]), false) for_leads
@@ -386,6 +390,7 @@ export async function adsTree(account: { id: string; timeZone: string; currency:
         adset: r.adset_id ? { id: r.adset_id as string, name: r.adset_name as string } : null,
         on: r.is_on as boolean | null,
         delivery: r.delivery as Delivery,
+        aboveOff: f.level === "ad" && r.above_off === true,
         budget: units ? { field: r.daily_budget ? "daily_budget" : "lifetime_budget", units: units.toString() } : null,
         ...figures,
         ...against(figures, cellsBefore.get(r.id as string) ?? [], leadsUnread),

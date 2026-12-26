@@ -224,11 +224,11 @@ export function parseEditableAd(body: unknown): EditableAd | null {
   };
 }
 
-/** What a campaign or an ad set holds (feature 022: a copy, a removal), without archived and deleted children; `delivery`: an ad's effective_status, `ended`: the end of its ad set has passed. `more`: Meta had further ones. */
-export type ObjectTree = Pick<LiveObject, "name" | "accountId" | "status"> & { adsets: string[]; ads: { id: string; adsetId: string; delivery: string | null; ended: boolean }[]; more: boolean };
+/** What a campaign or an ad set holds (feature 022: a copy, a removal), without archived and deleted children; `on`: an ad's own switch, `delivery`: its effective_status, `ended`: the end of its ad set has passed. `more`: Meta had further ones. */
+export type ObjectTree = Pick<LiveObject, "name" | "accountId" | "status"> & { adsets: string[]; ads: { id: string; name: string | null; adsetId: string; on: boolean; delivery: string | null; ended: boolean }[]; more: boolean };
 const children = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item).max(500), paging: z.object({ next: z.string().optional() }).optional() }).optional();
 const child = z.object({ id: ID, status: z.string().max(50).optional() });
-const tree = node.extend({ name: longName.optional(), adsets: children(child.extend({ end_time: z.string().max(40).optional() })), ads: children(child.extend({ adset_id: ID, effective_status: z.string().max(50).optional() })) });
+const tree = node.extend({ name: longName.optional(), adsets: children(child.extend({ end_time: z.string().max(40).optional() })), ads: children(child.extend({ name: longName.optional(), adset_id: ID, effective_status: z.string().max(50).optional() })) });
 
 /** A Graph object read with CAMPAIGN_TREE_FIELDS or ADSET_TREE_FIELDS, or null when it is not in that shape. */
 export function parseTree(body: unknown): ObjectTree | null {
@@ -244,7 +244,7 @@ export function parseTree(body: unknown): ObjectTree | null {
     accountId: account_id ?? null,
     status: switchState(status),
     adsets: kept,
-    ads: (ads?.data ?? []).filter((a) => switchState(a.status) !== "other" && parents.includes(a.adset_id)).map((a) => ({ id: a.id, adsetId: a.adset_id, delivery: a.effective_status ?? null, ended: over.has(a.adset_id) })),
+    ads: (ads?.data ?? []).filter((a) => switchState(a.status) !== "other" && parents.includes(a.adset_id)).map((a) => ({ id: a.id, name: a.name ?? null, adsetId: a.adset_id, on: switchState(a.status) === "active", delivery: a.effective_status ?? null, ended: over.has(a.adset_id) })),
     more: Boolean(adsets?.paging?.next ?? ads?.paging?.next),
   };
 }
