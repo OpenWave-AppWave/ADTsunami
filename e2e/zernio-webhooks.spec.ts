@@ -146,7 +146,8 @@ test("account.disconnected marks the connection at once and every active member 
   // The worker sends notifications every minute.
   const broken = async (address: string) => (await inbox(address).catch(() => [])).filter((m) => BROKEN_SUBJECT.test(m.subject));
   for (const address of [member.email, colleague.email]) await expect.poll(async () => (await broken(address)).length, { timeout: 120_000, intervals: [5_000] }).toBe(1);
-  expect(value(`select count(*) from notification where kind = 'connection_broken' and subject_id = '${connectionId}' and sent_at is not null;`)).toBe("1");
+  // Marked once everybody's mail has gone: these two may have theirs a moment earlier.
+  await expect.poll(() => value(`select count(*) from notification where kind = 'connection_broken' and subject_id = '${connectionId}' and sent_at is not null;`)).toBe("1");
 });
 
 test("a webhook Zernio turned off shows as such and Repair turns it back on", async () => {
