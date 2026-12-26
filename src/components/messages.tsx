@@ -16,15 +16,21 @@ const FILES = {
 // One promise for each language: `use` waits for the same one at every render.
 const loaded = new Map<Locale, Promise<{ default: Texts }>>();
 
-/** The other language of a page that was open during a release: its file is gone, the page from the server has the new one. */
-const reload = () => {
-  location.reload();
+/**
+ * Without its texts a page cannot go on. A file that does not come is most often one a release took away, so the page is
+ * loaded anew: what the server sends then names the new one. Until then it stays as it came, readable. Once a minute at
+ * most: a second time in a row (or without a storage to remember the first) the error is shown.
+ */
+function anew(error: unknown) {
+  if (Date.now() - Number(sessionStorage.getItem("texts-reloaded")) < 60_000) throw error;
+  sessionStorage.setItem("texts-reloaded", String(Date.now()));
+  setTimeout(() => location.reload(), 1000);
   return new Promise<never>(() => {});
-};
+}
 
 export function Messages({ locale, timeZone, children }: { locale: Locale; timeZone: string; children: ReactNode }) {
   const { load, Hint } = FILES[locale];
-  if (!loaded.has(locale)) loaded.set(locale, typeof window !== "undefined" && loaded.size > 0 ? load().catch(reload) : load());
+  if (!loaded.has(locale)) loaded.set(locale, typeof window === "undefined" ? load() : load().catch(anew));
   const { default: messages } = use(loaded.get(locale) as Promise<{ default: Texts }>);
   return (
     <NextIntlClientProvider locale={locale} timeZone={timeZone} messages={messages}>
