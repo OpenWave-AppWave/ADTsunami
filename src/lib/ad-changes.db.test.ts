@@ -342,6 +342,12 @@ describe("what a confirmation answers", () => {
     expect(detail("Ad set 23850000000000123: minimum 80,00 zł (error_subcode 1885272)")).toBe("Ad set 23850000000000123: minimum 80,00 zł (error_subcode 1885272)");
   });
 
+  it("reads a very long text of Meta's at once", () => {
+    const started = performance.now();
+    for (const text of ["<".repeat(200_000), "a".repeat(200_000), "a=".repeat(100_000)]) expect(refusalDetail({ error: { message: text } })?.length).toBeLessThanOrEqual(300);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("says that Meta asks to wait, not to try in a minute", async () => {
     answer = async () => json({ error: { message: "limit", code: 17 } }, 400);
     expect(await applyChange(me, await previewed(pause(), me))).toEqual({ ok: false, error: "provider_limit" });

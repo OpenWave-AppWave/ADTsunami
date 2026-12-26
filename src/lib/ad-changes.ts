@@ -370,8 +370,9 @@ const explained = z.object({ error: platformError.extend({ details: z.object({ p
 export function refusalDetail(body: unknown): string | undefined {
   const error = explained.safeParse(body).data?.error;
   const said = [error?.details?.platformError, error].map((e) => [e?.error_user_title, e?.error_user_msg].filter(Boolean).join(": ") || e?.message).find(Boolean);
-  // Nothing that could be a token or a key: Meta's start with EAA, others are long and have digits.
-  const plain = said?.replace(/<[^>]*>/g, " ").replace(/\bEAA[A-Za-z0-9]{6,}|(?=[A-Za-z_+=-]*\d)[A-Za-z0-9_+=-]{32,}/g, "…");
+  // Nothing that could be a token or a key: Meta's start with EAA, others are long and have digits. Cut first: the
+  // expressions take a time that grows with the square of the length.
+  const plain = said?.slice(0, 2000).replace(/<[^>]*>/g, " ").replace(/\bEAA[A-Za-z0-9]{6,}|(?=[A-Za-z_+=-]*\d)[A-Za-z0-9_+=-]{32,}/g, "…");
   return plain && toStorable(plain.replace(/\s+/g, " ").trim(), 300);
 }
 
