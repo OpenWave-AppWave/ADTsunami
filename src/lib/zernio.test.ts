@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResult } from "./ads-http";
-import { adAccountCurrency, adIdentities, adJob, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, insightsReach, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, pageLeadForms, storedAds } from "./zernio";
+import { adAccountCurrency, adIdentities, adJob, campaignDays, classifyZernioError, createConnection, deleteAccount, formLeads, insightsReach, keyProblem, listAdAccounts, listLeads, liveAdsets, liveCampaigns, pageLeadForms, searchAdLibrary, storedAds } from "./zernio";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -267,5 +267,33 @@ describe("live ad sets and stored ads (feature 022)", () => {
       ["8", "deleted", "DELETED", "2026-12-21T10:00:00.000Z"],
       ["6", "archived", "ARCHIVED", "2026-12-20T10:00:00.000Z"],
     ]);
+  });
+});
+
+describe("searchAdLibrary (feature 031)", () => {
+  const request = { q: "ogród i dom", country: "PL", status: "active", media: "all", language: "", cursor: null } as const;
+  const answer = (body: unknown) => {
+    const asked: URL[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => (asked.push(url), json(body)));
+    return asked;
+  };
+  const row = (id: string) => ({ id, page_id: "5" });
+
+  it("asks by words or by Pages, with the cursor as a value, never as an address", async () => {
+    const asked = answer({ data: [row("1")], pagination: { nextCursor: "https://evil.example/next", hasMore: true }, platform: "meta", meta: { total: null } });
+    expect(await searchAdLibrary("key", request)).toMatchObject({ ok: true, value: { rows: [{ id: "1" }], cursor: "https://evil.example/next", cut: false } });
+    await searchAdLibrary("key", { ...request, q: undefined, pageIds: ["1", "2"], status: "ended", media: "video", language: "pl", cursor: "https://evil.example/next" });
+    expect(asked.map((url) => url.origin + url.pathname)).toEqual(Array(2).fill("https://api.zernio.com/v2/ad-library"));
+    expect(Object.fromEntries(asked[0].searchParams)).toEqual({ platform: "meta", includeMedia: "true", limit: "25", status: "ACTIVE", countries: "PL", q: "ogród i dom" });
+    expect(Object.fromEntries(asked[1].searchParams)).toEqual({ platform: "meta", includeMedia: "true", limit: "25", status: "INACTIVE", countries: "PL", mediaType: "VIDEO", languages: "pl", pageIds: "1,2", cursor: "https://evil.example/next" });
+  });
+
+  it("says when part of a list is missing, and still shows the rest", async () => {
+    for (const body of [{ data: [row("1"), { id: "x" }], pagination: { nextCursor: null, hasMore: false } }, { data: [row("1")], pagination: { nextCursor: null, hasMore: true } }, { data: [row("1")] }, { data: [row("1")], pagination: 5 }]) {
+      answer(body);
+      expect(await searchAdLibrary("key", request), JSON.stringify(body)).toMatchObject({ ok: true, value: { rows: [{ id: "1" }], cursor: null, cut: true } });
+    }
+    answer({ error: "?" });
+    expect(await searchAdLibrary("key", request)).toEqual({ ok: false, error: { kind: "invalid", code: "invalid_response" } });
   });
 });

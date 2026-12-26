@@ -66,6 +66,16 @@ describe("assertAllowed (no ad changes, SR-008)", () => {
       expect(() => assertAllowed(service, method, path, query as Record<string, string>), `${method} ${path}`).toThrow(ForbiddenCall);
   });
 
+  it("lets Meta's Ad Library be searched in one way only (feature 031)", () => {
+    const query = { platform: "meta", includeMedia: "true", limit: "25", status: "ACTIVE", countries: "PL", q: "ogród" };
+    expect(() => assertAllowed("zernio", "GET", "/ad-library", { ...query, mediaType: "VIDEO", languages: "pl", cursor: "x" })).not.toThrow();
+    expect(() => assertAllowed("zernio", "GET", "/ad-library", { ...query, status: "INACTIVE", countries: "ALL", pageIds: "1,2" })).not.toThrow();
+    for (const change of [{ platform: "linkedin" }, { accountId: "c1" }, { fields: "spend" }, { limit: "100" }, { adType: "POLITICAL_AND_ISSUE_ADS" }, { countries: "PL,DE" }, { status: "ALL" }, { includeMedia: "false" }] as Record<string, string>[])
+      expect(() => assertAllowed("zernio", "GET", "/ad-library", { ...query, ...change }), JSON.stringify(change)).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("zernio", "POST", "/ad-library", query)).toThrow(ForbiddenCall);
+    expect(() => assertAllowed("meta", "GET", "/ads_archive", {})).toThrow(ForbiddenCall);
+  });
+
   it("lets insights be split only by placement, age or gender (feature 020)", () => {
     for (const breakdowns of Object.values(BREAKDOWNS)) expect(() => assertAllowed("meta", "GET", "/act_123/insights", { level: "ad", breakdowns, appsecret_proof: "p" })).not.toThrow();
     for (const breakdowns of ["frequency_value", "impression_device", "age,gender", ""]) {
