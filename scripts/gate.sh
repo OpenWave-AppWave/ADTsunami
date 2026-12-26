@@ -107,6 +107,8 @@ run() {
 }
 
 database() {
+  # Still running when the browsers start, which wait for nobody.
+  renice -n 10 "$BASHPID"
   stack 0
   docker compose up -d --wait db
   pnpm test:db --reporter=default --reporter=json --outputFile.json="$LOGS/database.json"
