@@ -130,6 +130,8 @@ async function recordingEvent(tx: Tx, event: Omit<typeof leadEvent.$inferInsert,
   await tx.insert(leadEvent).values({ ...event, type: "recording" });
   await tx.update(lead).set({ updatedAt: sql`clock_timestamp()` }).where(eq(lead.id, event.leadId));
 }
+/** First in every transaction that changes a recording and its lead's history: `eraseLead` locks the lead first too, and the other order would be a deadlock. */
+const lockLead = (tx: Tx, leadId: string) => tx.select({ id: lead.id }).from(lead).where(eq(lead.id, leadId)).for("update");
 const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
 
 /** Deletes a recording's files (any that exist). */
@@ -266,6 +268,7 @@ async function finishUpload(row: Pick<typeof leadRecording.$inferSelect, "id" | 
   if (!mime) return "not_media";
   if (arrived === part) await rename(part, filePath(row.id));
   const finished = await db.transaction(async (tx) => {
+    await lockLead(tx, row.leadId);
     const [updated] = await tx
       .update(leadRecording)
       .set({ status: "uploaded", mime })
@@ -354,7 +357,8 @@ export async function deleteRecording(id: string): Promise<Result> {
     if (row) await queueErasures(tx, { recordingId: id });
     return row;
   });
-  await removeRecordingFiles([id]);
+  // Postgres takes an id in capitals too, the file's name does not.
+  await removeRecordingFiles([id.toLowerCase()]);
   if (removed) await queueOceanEvents();
   return removed ? { ok: true } : { ok: false, error: "not_found" };
 }
@@ -439,6 +443,7 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
   const fail = async (error: string, thrown?: unknown) => {
     console.error(`recordings: ${error}${thrown ? ` (${toolFailure(thrown) ?? "unknown"})` : ""}`);
     await db.transaction(async (tx) => {
+      await lockLead(tx, row.leadId);
       const [failed] = await tx.update(leadRecording).set({ status: "failed", error }).where(eq(leadRecording.id, id)).returning({ id: leadRecording.id });
       if (failed) await recordingEvent(tx, { leadId: row.leadId, toValue: "failed", fromValue: error });
     });
@@ -472,10 +477,11 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
       return fail("audio_too_large");
     }
     const audio = await readFile(/* turbopackIgnore: true */ filePath(id, ".ogg"));
-    const heard = await (deps.transcribe ?? openrouter.transcribe)(setting.key, setting.sttModel, audio.toString("base64"));
+    const heard = await (deps.transcribe ?? openrouter.transcribe)(setting.key, setting.sttModel, audio.toString("base64"), () => stillThere(id));
     if (!heard.ok) return fail(heard.error.code);
     ({ text: transcript, segments } = heard.value);
     const saved = await db.transaction(async (tx) => {
+      await lockLead(tx, row.leadId);
       const [updated] = await tx
         .update(leadRecording)
         .set({ transcript, segments, sttModel: setting.sttModel, transcribedAt: new Date() })

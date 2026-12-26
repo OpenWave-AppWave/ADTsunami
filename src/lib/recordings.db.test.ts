@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn } from "@/test/signed-in";
 import { accountEvent, appSetting, lead, leadEvent, leadRecording } from "@/db/schema";
@@ -130,7 +130,7 @@ describe("recording lifecycle", () => {
     expect(files(id)).toEqual([""]);
 
     expect(await processRecording(id, { transcribe: twoSpeakers, summarize: summary })).toBe("done");
-    expect(twoSpeakers).toHaveBeenCalledWith(KEY, "elevenlabs/scribe-v2", expect.any(String));
+    expect(twoSpeakers).toHaveBeenCalledWith(KEY, "elevenlabs/scribe-v2", expect.any(String), expect.any(Function));
     expect(summary).toHaveBeenCalledWith(KEY, "google/gemini-3.8-flash", "Speaker 1: Dzień dobry.\nSpeaker 2: Dzień dobry, słucham.", "pl");
     const [r] = await listRecordings(leadId);
     expect(r).toMatchObject({ id, status: "done", mime: "audio/ogg", fileName: "rozmowa.ogg", error: null, summary: { agreements: ["Spotkanie w piątek"] }, createdBy: "Recording Tester" });
@@ -288,6 +288,20 @@ describe("recording lifecycle", () => {
       expect(files(id)).toEqual([]);
     });
 
+    it("as a refused transcription would be sent once more", async () => {
+      const { id } = await upload(readFileSync(sine));
+      const again: boolean[] = [];
+      const transcribe = async (_key: string, _model: string, _audio: string, stillWanted: () => Promise<boolean>) => {
+        again.push(await stillWanted());
+        await erase();
+        again.push(await stillWanted());
+        return { ok: false as const, error: { code: "openrouter_refused" } };
+      };
+      expect(await processRecording(id, { transcribe, summarize: summary })).toBe("failed");
+      expect(again).toEqual([true, false]);
+      expect(files(id)).toEqual([]);
+    });
+
     it("or within minutes when the server stopped right after the writing; what has a recording stays, and so do older files until the daily sweep", async () => {
       const [gone, older] = [randomUUID(), randomUUID()];
       for (const name of [`${gone}.part`, `${gone}.ogg`, gone, older]) writeFileSync(join(dir, name), "x");
@@ -298,6 +312,39 @@ describe("recording lifecycle", () => {
       expect(await removeOrphans(Date.now() - 3_600_000)).toBe(3);
       expect([files(gone), files(open), files(kept.id), files(older)]).toEqual([[], [".part"], [""], [""]]);
     });
+  });
+
+  it("waits for an erasure under way instead of getting in its way", async () => {
+    const bytes = readFileSync(sine);
+    const refused = async () => ({ ok: false as const, error: { code: "openrouter_unavailable" } });
+    const started = await startUpload({ leadId, memberId, fileName: "h.ogg", size: bytes.length, type: "audio/ogg" }, plenty);
+    if (!started.ok) throw new Error(started.error);
+    const steps = [
+      { id: started.id, run: () => appendChunk(started.id, memberId, 0, body(bytes), async () => {}, plenty), says: { ok: false, error: "not_found" } },
+      ...(await Promise.all([{ transcribe: twoSpeakers, says: "skipped" }, { transcribe: refused, says: "failed" }].map(async ({ transcribe, says }) => {
+        const { id } = await upload(bytes);
+        return { id, run: () => processRecording(id, { transcribe, summarize: summary }), says };
+      }))),
+    ];
+    const said: unknown[] = [];
+    for (const { id, run } of steps) {
+      let running: Promise<unknown> | undefined;
+      // As `eraseLead` does: the lead first, then its recordings.
+      await db.transaction(async (tx) => {
+        await tx.select({ id: lead.id }).from(lead).where(eq(lead.id, leadId)).for("update");
+        running = run().catch((error) => error.cause?.code);
+        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows).toHaveLength(1), { timeout: 5000 });
+        await tx.delete(leadRecording).where(eq(leadRecording.id, id));
+      });
+      said.push(await running);
+    }
+    expect(said).toEqual(steps.map((s) => s.says));
+  });
+
+  it("deletes the file also when its id comes in capitals", async () => {
+    const { id } = await upload(readFileSync(sine));
+    expect(await deleteRecording(id.toUpperCase())).toEqual({ ok: true });
+    expect(files(id)).toEqual([]);
   });
 
   it("two requests that finish the same upload keep its file", async () => {

@@ -152,10 +152,10 @@ export function parseTranscription(answer: unknown): { text: string; segments: R
   return { text, segments: fromSegments.length ? fromSegments : null };
 }
 
-/** Transcribes Ogg/Opus audio; a model that refuses speaker labels or verbose answers is asked once more without them. */
-export async function transcribe(key: string, model: string, audioBase64: string, language?: string): Promise<OpenRouterOutcome<{ text: string; segments: RecordingSegment[] | null }>> {
+/** Transcribes Ogg/Opus audio; a model that refuses speaker labels or verbose answers is asked once more without them, if the audio is `stillWanted`. */
+export async function transcribe(key: string, model: string, audioBase64: string, stillWanted: () => Promise<boolean>, language?: string): Promise<OpenRouterOutcome<{ text: string; segments: RecordingSegment[] | null }>> {
   let result = await call(key, "/audio/transcriptions", transcriptionBody(model, audioBase64, true, language), STT_TIMEOUT_MS);
-  if (!result.ok && result.error.code === "openrouter_refused") result = await call(key, "/audio/transcriptions", transcriptionBody(model, audioBase64, false, language), STT_TIMEOUT_MS);
+  if (!result.ok && result.error.code === "openrouter_refused" && (await stillWanted())) result = await call(key, "/audio/transcriptions", transcriptionBody(model, audioBase64, false, language), STT_TIMEOUT_MS);
   if (!result.ok) return result;
   const parsed = parseTranscription(result.value);
   return parsed ? { ok: true, value: parsed } : { ok: false, error: { code: "openrouter_invalid_response" } };
