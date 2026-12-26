@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { ad, adAccount, adChange, adWriting, appSetting, campaign, lead, type LeadAlertPreference, managerRecommendation, managerRun, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, notificationPause, oceanInbox, oceanProposal, reachCache, user, zernioDelivery } from "@/db/schema";
+import { ad, adAccount, adChange, adWriting, appSetting, campaign, lead, type LeadAlertPreference, managerRecommendation, managerRun, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, notificationPause, oceanInbox, oceanProposal, user, zernioDelivery } from "@/db/schema";
 import { ACCESS_ENDED, type ChangeT, isTold, isUnknown, TOLD } from "@/lib/ad-change-text";
 import { rowChanges } from "@/lib/ad-edit-words";
 import { INSTEAD_OF } from "@/lib/ad-changes";
@@ -439,7 +439,7 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
 
 /**
  * Drops what nothing reads any more: delivery ids, sent notifications and proposals of the plan that a newer one replaced
- * after 30 days, plan runs after 90, a reach read a day ago, and 7 days after a run of the AI for a new ad what it had
+ * after 30 days, plan runs after 90, and 7 days after a run of the AI for a new ad what it had
  * written so far; ads of others as long as `pruneLibrary` says. Texts of a run that stopped stay until a member goes on with them: they are nowhere else.
  */
 export async function pruneOld(now = new Date()) {
@@ -447,7 +447,6 @@ export async function pruneOld(now = new Date()) {
   const before = new Date(now.getTime() - KEEP_MS);
   await db.delete(managerRecommendation).where(and(inArray(managerRecommendation.status, ["superseded", "expired"]), lt(managerRecommendation.createdAt, before)));
   await db.delete(managerRun).where(lt(managerRun.createdAt, daysAgo(90)));
-  await db.delete(reachCache).where(lt(reachCache.fetchedAt, daysAgo(1)));
   await db.update(adWriting).set({ parts: {} }).where(and(lt(adWriting.finishedAt, daysAgo(7)), sql`${adWriting.parts} <> '{}'`, or(eq(adWriting.kind, "details"), isNotNull(adWriting.versionId))));
   await db.delete(zernioDelivery).where(lt(zernioDelivery.receivedAt, before));
   await db.delete(notification).where(lt(notification.sentAt, before));

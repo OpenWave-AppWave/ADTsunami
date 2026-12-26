@@ -3158,8 +3158,7 @@
       "spend": "Spend",
       "leads": "Leads",
       "spendChart": "{unit, select, week {Weekly} other {Daily}} spend",
-      "leadsChart": "{unit, select, week {Weekly} other {Daily}} leads",
-      "leadsCount": "{count, plural, one {# lead} other {# leads}}"
+      "leadsChart": "{unit, select, week {Weekly} other {Daily}} leads"
     }
   },
   "winners": {

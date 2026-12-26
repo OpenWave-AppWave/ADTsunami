@@ -71,7 +71,10 @@ async function manyDays(accountId: string, since: string, until: string): Promis
 }
 
 /** After a read of an account's days ran out of time: from now on they are read in parts. */
-export const outOfTime = (accountId: string) => db.update(adAccount).set({ partsFrom: 0 }).where(eq(adAccount.id, accountId));
+export async function outOfTime(accountId: string, kind: Connection["kind"], read: "sync" | "older data") {
+  console.warn(`ads-sync: a read of days ran out of time (${kind}, ${read})`);
+  await db.update(adAccount).set({ partsFrom: 0 }).where(eq(adAccount.id, accountId));
+}
 
 /**
  * After a sync that worked: an account read in parts stays so until its window has less than half the rows it had after a
@@ -176,7 +179,7 @@ export async function syncAccount(claim: Claim, deps: { provider?: (c: Connectio
   const deadline = claim.claimedAt.getTime() + DEADLINE_MS;
   const result = await provider.days(account.id, since, until, deadline);
   if (!result.ok) {
-    if (result.error.kind === "transient" && result.error.code === "deadline") await outOfTime(account.id);
+    if (result.error.kind === "transient" && result.error.code === "deadline") await outOfTime(account.id, connection.kind, "sync");
     await failed(claim, connection, result.error, account.failures);
     return "failed";
   }

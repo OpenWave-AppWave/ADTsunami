@@ -118,9 +118,13 @@ describe("ad sets and ads of the account (feature 022)", () => {
       return reads();
     };
     const brings = (n: number) => syncs({ ok: true, value: { rows: Array.from({ length: n }, (_, i) => day(`8${i}`)), pressure: null } });
+    const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const late = () => logged.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("ran out of time"));
     const fails = (code: string) => syncs({ ok: false, error: { kind: "transient", code } });
     expect(await fails("timeout")).toBe(1);
+    expect(late()).toEqual([]);
     expect(await fails("deadline")).toBe(3);
+    expect(late()).toEqual(["ads-sync: a read of days ran out of time (native, sync)"]);
     // Another failure in between changes nothing, and neither does a read in parts that worked.
     expect([await fails("timeout"), await brings(10), await brings(12), await brings(5)]).toEqual([3, 3, 3, 3]);
     // Less than half of what it had when it was read again after the failure.
@@ -129,6 +133,8 @@ describe("ad sets and ads of the account (feature 022)", () => {
     await db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "running", nextUntil: addDays(since, -1), requestedAt: new Date() });
     const [older] = await claimBackfills();
     await runBackfill(older, { provider: async () => ({ days: async () => ({ ok: false, error: { kind: "transient", code: "deadline" } }) }) as unknown as Provider });
+    expect(late().slice(1)).toEqual(["ads-sync: a read of days ran out of time (native, older data)"]);
+    logged.mockRestore();
     expect([await reads(), await brings(10), await brings(4)]).toEqual([3, 3, 1]);
     await db.execute(sql`delete from ad_backfill; delete from ad_day`);
     const store = (from: number, to: number) => db.execute(sql`insert into ad_day (ad_id, day, ad_account_id, campaign_id, spend, impressions, clicks) select 'm' || n, ${until}, ${ACCOUNT}, '61', 1, 1, 1 from generate_series(${from}::int, ${to}::int) n`);

@@ -422,6 +422,9 @@ It needs an existing PostgreSQL 18 database and the environment variables below.
    always stays free. Below that, uploads and PDF reports are refused.
    Restore the database before you start the worker, which removes files the database does not know; it keeps them, and says
    so in its log once a day, only while there is no lead or when they belong to more than 20 recordings.
+   Before you restore an older database, copy the volume: the recordings made since then are unknown to it. Once you are
+   sure that no newer database comes back, delete by hand the files the log speaks of: the app no longer reaches them,
+   also when somebody asks to have their data erased.
    A restored backup also brings back the people whose personal data was erased after it was made: erase them again.
 2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `ENCRYPTION_KEYS`.
 3. Deploy `compose.yaml`. Put a reverse proxy with https in front of `web` (port 3000 in the container).

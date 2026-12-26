@@ -28,6 +28,7 @@ export const invite = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     acceptedAt: timestamp("accepted_at"),
+    // Not written or read any more (`account_event` says who joined by which invite); dropped a release later.
     acceptedUserId: text("accepted_user_id").references(() => user.id),
     revokedAt: timestamp("revoked_at"),
     revokedById: text("revoked_by_id").references(() => user.id),
@@ -540,6 +541,7 @@ export const lead = pgTable(
     consents: jsonb("consents").$type<LeadConsent[]>(),
     contentMissing: boolean("content_missing").notNull().default(false),
     stage: text("stage", { enum: LEAD_STAGES }).notNull().default("new"),
+    // Not written or read any more; dropped a release later.
     stageAt: timestamp("stage_at"),
     inCrm: boolean("in_crm").notNull().default(false),
     inCrmAt: timestamp("in_crm_at"),
@@ -652,6 +654,7 @@ export const leadRecording = pgTable(
     llmModel: text("llm_model"),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    // Not written or read any more; dropped a release later.
     transcribedAt: timestamp("transcribed_at"),
     // Of the original, computed once when it is first sent to Hydrophone; and the link to its copy there.
     sha256: text("sha256"),
@@ -748,7 +751,7 @@ export const adset = pgTable(
   (table) => [index("adset_account_idx").on(table.adAccountId), check("adset_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`)],
 );
 
-/** Not used any more: reach is in `period_cache`, and `pruneOld` empties this one within a day. Drop both in a release after the one that stopped reading it, so that an old web still runs during a deployment. */
+/** Not used any more: reach is in `period_cache`. Dropped a release later, so that an old web still runs during a deployment. */
 export const reachCache = pgTable("reach_cache", {
   key: text("key").primaryKey(),
   reach: bigint("reach", { mode: "number" }),
@@ -800,6 +803,7 @@ export const adBackfill = pgTable(
     lockedUntil: timestamp("locked_until"),
     // Fence token of the current claim, as ad_account.sync_lease.
     lease: uuid("lease"),
+    // Not written or read any more; dropped a release later.
     requestedById: text("requested_by_id").references(() => user.id, { onDelete: "set null" }),
     requestedAt: timestamp("requested_at").notNull(),
     finishedAt: timestamp("finished_at"),
@@ -926,8 +930,8 @@ export const alertRule = pgTable(
 /**
  * One time a rule's condition held for an account or campaign: open until the condition is false at an evaluation
  * (resolved_at). At most one open alert per rule and subject. `value` and `threshold`: the last figures seen (for a
- * campaign's lifetime budget, the remaining budget against one day of its recent spend). `notified_at`: when its
- * notification was queued (null when it opened while snoozed); `snoozed_until`: no notification before then.
+ * campaign's lifetime budget, the remaining budget against one day of its recent spend). `snoozed_until`: no
+ * notification before then.
  */
 export const alert = pgTable(
   "alert",
@@ -942,6 +946,7 @@ export const alert = pgTable(
     threshold: numeric("threshold", { precision: 20, scale: 4 }).notNull(),
     openedAt: timestamp("opened_at").defaultNow().notNull(),
     resolvedAt: timestamp("resolved_at"),
+    // Not written or read any more; dropped a release later.
     notifiedAt: timestamp("notified_at"),
     snoozedUntil: timestamp("snoozed_until"),
   },
@@ -1877,6 +1882,7 @@ export const managerBuild = pgTable(
     adAccountId: text("ad_account_id").references(() => adAccount.id, { onDelete: "cascade" }),
     offerId: uuid("offer_id").references(() => managerOffer.id, { onDelete: "set null" }),
     inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull(),
+    // Never used, like `publish_ids`; both dropped a release later.
     concepts: jsonb("concepts").$type<Record<string, unknown>[]>().notNull().default([]),
     publishIds: jsonb("publish_ids").$type<string[]>().notNull().default([]),
     createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),

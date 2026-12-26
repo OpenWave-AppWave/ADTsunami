@@ -218,7 +218,6 @@ describe("evaluation", () => {
     const [reopened] = await openAlerts();
     expect(reopened.id).not.toBe(first.id);
     expect(reopened.snoozedUntil?.getTime()).toBe(NOW.getTime() + 24 * 60 * 60_000);
-    expect(reopened.notifiedAt).toBeNull();
     expect(await queued()).toHaveLength(0);
     // After the snooze a new opening notifies again.
     await db.update(alert).set({ resolvedAt: later(11) }).where(eq(alert.id, reopened.id));

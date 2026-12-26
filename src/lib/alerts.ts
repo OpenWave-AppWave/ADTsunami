@@ -426,7 +426,7 @@ async function apply(rule: Rule, outcome: Outcome, slack: boolean, now: Date) {
       const notify = !snoozed && channels.length > 0;
       const [row] = await tx
         .insert(alert)
-        .values({ ruleId: rule.id, subjectType: f.type, subjectId: f.id, ...figures, openedAt: now, snoozedUntil: snoozed?.until ?? null, notifiedAt: notify ? now : null })
+        .values({ ruleId: rule.id, subjectType: f.type, subjectId: f.id, ...figures, openedAt: now, snoozedUntil: snoozed?.until ?? null })
         .returning({ id: alert.id });
       if (notify) await tx.insert(notification).values(channels.map((channel) => ({ kind: "alert_opened" as const, channel, subjectId: row.id })));
       opened++;

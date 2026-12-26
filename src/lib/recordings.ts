@@ -484,7 +484,7 @@ export async function processRecording(id: string, deps: ProcessDeps = {}): Prom
       await lockLead(tx, row.leadId);
       const [updated] = await tx
         .update(leadRecording)
-        .set({ transcript, segments, sttModel: setting.sttModel, transcribedAt: new Date() })
+        .set({ transcript, segments, sttModel: setting.sttModel })
         .where(eq(leadRecording.id, id))
         .returning({ id: leadRecording.id });
       if (updated) await recordingEvent(tx, { leadId: row.leadId, toValue: "transcribed" });

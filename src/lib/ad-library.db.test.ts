@@ -764,6 +764,24 @@ describe("the idea of an ad", () => {
     expect(await takeApart(member, "77", "pl", ask(IDEA))).toEqual({ ok: false, error: "not_found" });
   });
 
+  it("is paid for once also when a call ends while somebody's reading of the ad is under way", async () => {
+    running = [{ id: "1", page: "7", body: THEIRS }];
+    await find();
+    const seen: { system: string; user: string }[] = [];
+    // The second member's reading was made before the idea was stored, and arrives after the first call is over.
+    const query = db.$client.query.bind(db.$client) as (...args: unknown[]) => Promise<unknown>;
+    let queries = 0;
+    const slow = vi.spyOn(db.$client, "query").mockImplementation((async (...args: unknown[]) => {
+      const second = ++queries === 2;
+      const answer = await query(...args);
+      if (second) await new Promise((go) => setTimeout(go, 200));
+      return answer;
+    }) as unknown as typeof db.$client.query);
+    const both = await Promise.all([takeApart(member, "1", "pl", ask(IDEA, seen)), takeApart(other, "1", "pl", ask(IDEA, seen))]).finally(() => slow.mockRestore());
+    expect(both).toMatchObject([{ ok: true, ad: { idea: IDEA } }, { ok: true, ad: { idea: IDEA } }]);
+    expect(seen).toHaveLength(1);
+  });
+
   it("goes into a new ad without what still quotes the other one", async () => {
     running = [{ id: "1", page: "7", body: THEIRS }];
     await find();

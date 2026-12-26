@@ -21,8 +21,12 @@ test("a temporary password ends sessions and forces a new password", async ({ pa
   await page.getByRole("button", { name: "Set password" }).click();
   await expect(page.getByText("The current password is wrong.")).toBeVisible();
   await page.getByRole("alertdialog").getByLabel("Your ADTsunami password").fill(owner.password);
-  await page.getByRole("button", { name: "Set password" }).click();
-  await expect(page.getByText("works for 72 hours")).toBeVisible();
+  // After an answer that took some 0.4 s the button may let go for a few ms and then hold its progress half a second more
+  // (`PendingButton` of the design system): a press at that moment is ignored, and pressed again, as a person would.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Set password" }).click({ timeout: 1_000 });
+    await expect(page.getByText("works for 72 hours")).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   const temporary = await page.getByRole("textbox", { name: `Temporary password for ${target.name}` }).inputValue();
   expect(temporary).toHaveLength(16);
 

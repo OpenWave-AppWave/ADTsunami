@@ -69,7 +69,7 @@ const localTime = (hours: number) =>
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   sql(
-    "delete from ad_score; delete from ad_window; delete from reach_cache; delete from lead; delete from ad; delete from adset; delete from ad_day; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook', 'lead_routing', 'lead_alerts', 'slack'); update notification set sent_at = now() where sent_at is null;",
+    "delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from ad_day; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook', 'lead_routing', 'lead_alerts', 'slack'); update notification set sent_at = now() where sent_at is null;",
   );
   await fake("/__reset", {});
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.217.0.1" } });

@@ -43,7 +43,7 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   // Ad accounts cascade to their days, backfill and cached breakdowns.
   sql(
-    "delete from ad_score; delete from ad_window; delete from reach_cache; delete from ad_day; delete from campaign_day; delete from adset; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from app_setting where name in ('zernio', 'zernio_webhook');",
+    "delete from ad_score; delete from ad_window; delete from ad_day; delete from campaign_day; delete from adset; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from app_setting where name in ('zernio', 'zernio_webhook');",
   );
   // Earlier specs edited these ads today, and an ad changed within the period gets no verdict.
   sql("set session_replication_role = replica; update ad_change set requested_at = requested_at - interval '1 year', applied_at = applied_at - interval '1 year'; set session_replication_role = origin;");
