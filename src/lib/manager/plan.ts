@@ -8,7 +8,7 @@ import { aiJson, type AiJsonInput, type AiJsonResult } from "@/lib/ai-text";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
-import { type AccountFacts, accountPhase, type BudgetFact, explanationSchema, type Explanation, type ManagerRules, type Recommendation, recommend, type Variable } from "@/lib/manager/engine";
+import { type AccountFacts, accountPhase, type BudgetFact, cardKey, explanationSchema, type Explanation, type ManagerRules, type Recommendation, recommend, type Variable } from "@/lib/manager/engine";
 import { activeDailyBudgets, UNSURE_PAUSE, weekSoFar } from "@/lib/manager/budgets";
 import { dismissedLately, managerRules, planDay } from "@/lib/manager/settings";
 import { metaAmountToMajor } from "@/lib/meta-currency";
@@ -67,7 +67,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
       )
       select * from (
         select a.id, coalesce(a.name, a.id) name, a.adset_id, a.campaign_id, coalesce(${otherObjective("c")}, false) other_goal, ${running} and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') not in ('paused', 'archived', 'deleted') active, d.spend, d.delivery, d.spend7, d.days7, l.leads, ${today}::date - n.renewed_on own_window,
-          coalesce(s.tired, false) tired, s.frequency, ${changedDaysAgo(sql`a.id, a.adset_id, a.campaign_id`, true)} changed,
+          coalesce(s.tired and (n.renewed_at is null or s.computed_at > n.renewed_at), false) tired, s.frequency, ${changedDaysAgo(sql`a.id, a.adset_id, a.campaign_id`, true)} changed,
           a.effective_status = 'DISAPPROVED' and coalesce(a.own_status, 'active') = 'active' and coalesce(g.own_status, 'active') = 'active' and coalesce(c.status, 'active') in ('active', 'with_issues', 'in_process') rejected,
           a.own_status = 'paused' and a.effective_status = 'PAUSED' and not exists (select 1 from ad_day x where x.ad_id = a.id and x.spend > 0) and not exists (select 1 from lead x where x.ad_id = a.id)
             and (${olderData}::boolean or exists (select 1 from ad_change x where x.state = 'applied' and x.object_type = 'ad' and x.field in ('create', 'copy') and x.read_back = a.id)
@@ -274,7 +274,6 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
   if (!account) return { ok: false, error: "not_found" };
   const rules = await managerRules();
   const facts = await loadFacts(account, rules, now);
-  const recs = recommend(account.id, facts, rules);
   const { date } = planDay(now);
 
   const { runId, rows } = await db.transaction(async (tx) => {
@@ -289,16 +288,14 @@ export async function runPlan(accountId: string, options: RunOptions): Promise<R
       .select({ kind: managerRecommendation.kind, objectId: managerRecommendation.objectId })
       .from(managerRecommendation)
       .where(and(eq(managerRecommendation.adAccountId, account.id), or(and(eq(managerRecommendation.planDate, date), eq(managerRecommendation.status, "applied")), dismissedLately(now))));
-    const key = (r: { kind: string; objectId: string }) => `${r.kind}:${r.objectId}`;
-    const skip = new Set(decided.map(key));
+    const fresh = recommend(account.id, facts, rules, new Set(decided.map(cardKey)));
     // A run without AI keeps the text an earlier run wrote for the same proposal, unless it compared with something else.
-    const kept = new Map(previous.map((p) => [key(p), p]));
+    const kept = new Map(previous.map((p) => [cardKey(p), p]));
     const textOf = (r: Recommendation) => {
-      const p = kept.get(key(r));
+      const p = kept.get(cardKey(r));
       return p?.snapshot.basis === r.snapshot.basis && p?.snapshot.target === r.snapshot.target && p?.snapshot.maxCpl === r.snapshot.maxCpl ? p : undefined;
     };
     const [run] = await tx.insert(managerRun).values({ adAccountId: account.id, planDate: date, createdAt: now }).returning({ id: managerRun.id });
-    const fresh = recs.filter((r) => !skip.has(key(r)));
     const inserted = fresh.length
       ? await tx
           .insert(managerRecommendation)

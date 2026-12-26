@@ -5,7 +5,7 @@ import { providerFor, syncWindow } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { weekRoom } from "@/lib/manager/engine";
 import { planDay } from "@/lib/manager/settings";
-import { metaAmountToMajor } from "@/lib/meta-currency";
+import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { addDays } from "@/lib/report-period";
 import type { Tx } from "@/lib/team";
 
@@ -79,24 +79,26 @@ export async function roomThisWeek(tx: Tx | typeof db, accountId: string, cap: n
 
 /**
  * Whether anything else on the account may spend more than `since` read: a budget changed, or an object switched on, by
- * anyone since then or on its way now. What the read did not see must not make room for an increase.
+ * anyone since then, on its way now, or without an answer a moment ago: it may land after the read. What the read did not
+ * see must not make room for an increase.
  */
 export async function movedSince(tx: Tx | typeof db, accountId: string, objectId: string, since: Date) {
   const { rows } = await tx.execute(sql`
     select 1 from ad_change c
     where c.ad_account_id = ${accountId} and c.object_id <> ${objectId}
       and (c.field in ('daily_budget', 'lifetime_budget') or (c.field = 'status' and c.after = 'active'))
-      and ((c.state = 'pending' and c.requested_at > now() - ${STALE}::interval) or c.requested_at >= ${since.toISOString()}::timestamptz at time zone 'UTC' or c.applied_at >= ${since.toISOString()}::timestamptz at time zone 'UTC')
+      and ((c.state = 'pending' and c.requested_at > now() - ${STALE}::interval) or c.requested_at >= ${since.toISOString()}::timestamptz at time zone 'UTC' or c.applied_at >= ${since.toISOString()}::timestamptz at time zone 'UTC'
+        or (c.error_code = 'change_unknown' and c.requested_at > now() - ${STALE}::interval))
     limit 1`);
   return rows.length > 0;
 }
 
 /**
  * Whether a member's raise of a daily budget to `after` fits the account's caps, as autopilot's must: every active budget
- * is read live now, and the answer (null, or the refusal; for a cap with the most that fits it, in whole units) is asked in the transaction that records the change, under
+ * is read live now, and the answer (null, or the refusal; for a cap with the most that fits it) is asked in the transaction that records the change, under
  * the account's lock, so two raises accepted together cannot pass a cap that each of them alone would keep.
  */
-export async function raiseWithinCaps(accountId: string, objectId: string, after: number, now = new Date()): Promise<(tx: Tx) => Promise<{ error: string; most?: number | null } | null>> {
+export async function raiseWithinCaps(accountId: string, objectId: string, after: number, currency: string, now = new Date()): Promise<(tx: Tx) => Promise<{ error: string; most?: number | null } | null>> {
   const capsOf = async (tx: Tx | typeof db) => {
     const [goal] = await tx.select({ daily: adAccountGoal.dailySpendCap, weekly: adAccountGoal.weeklySpendCap }).from(adAccountGoal).where(eq(adAccountGoal.adAccountId, accountId));
     return { daily: goal?.daily ? Number(goal.daily) : null, weekly: goal?.weekly ? Number(goal.weekly) : null };
@@ -115,7 +117,9 @@ export async function raiseWithinCaps(accountId: string, objectId: string, after
     const others = [...budgets].reduce((sum, [id, amount]) => (id === objectId ? sum : sum + amount), 0);
     const limit = Math.min(daily ?? Infinity, room);
     if (others + after <= limit + 1e-9) return null;
-    const most = Math.floor(limit - others + 1e-9);
+    // Down to the smallest amount a member can type.
+    const parts = majorToMetaAmount("0.01", currency) === null ? 1 : 100;
+    const most = Math.floor((limit - others) * parts + 1e-6) / parts;
     return { error: room < (daily ?? Infinity) ? "weekly_cap" : "daily_cap", most: most > (budgets.get(objectId) as number) ? most : null };
   };
 }

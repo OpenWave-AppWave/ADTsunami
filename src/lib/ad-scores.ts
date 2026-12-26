@@ -41,12 +41,27 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const ratio = (a: unknown, b: unknown) => (num(b) > 0 ? num(a) / num(b) : null);
 
 /**
- * The day each ad of an account was last edited or switched on through ADTsunami (`renewed_id`, `renewed_on`): what it
- * spent and brought until the end of that day was, at least in part, the ad before the change, and says nothing of this one.
+ * When each ad of an account last became another ad through ADTsunami (`renewed_id`, `renewed_on` the day, `renewed_at`):
+ * switched on, an edit of what people see (more than its name), or a new audience or placements of its ad set. What it
+ * spent and brought until the end of that day was, at least in part, the ad before, and says nothing of this one.
  */
 export const renewals = (account: Account) => sql`(
-  select object_id renewed_id, max((coalesce(applied_at, requested_at) at time zone 'UTC' at time zone ${account.timeZone})::date) renewed_on from ad_change
-  where ad_account_id = ${account.id} and object_type = 'ad' and (field = 'edit' or (field = 'status' and after = 'active')) and ${MAY_HAVE_LANDED} group by 1)`;
+  select a.id renewed_id, max(c.at) renewed_at, (max(c.at) at time zone 'UTC' at time zone ${account.timeZone})::date renewed_on
+  from (
+    select object_id, max(coalesce(applied_at, requested_at)) at from ad_change
+    where ad_account_id = ${account.id} and ${MAY_HAVE_LANDED}
+      and case when field = 'edit' and object_type = 'ad' then after::jsonb - 'name' <> '{}'::jsonb
+        when field = 'edit' and object_type = 'adset' then jsonb_exists(after::jsonb, 'targeting')
+        else object_type = 'ad' and field = 'status' and after = 'active' end
+    group by 1
+  ) c join ad a on a.ad_account_id = ${account.id} and (a.id = c.object_id or a.adset_id = c.object_id)
+  group by 1)`;
+
+/** The ads that became another one within a period (`renewals`), and the day: over that period they cannot be judged. */
+export async function renewedIn(account: Account, { since, until }: { since: string; until: string }): Promise<Map<string, string>> {
+  const { rows } = await db.execute<{ id: string; day: string }>(sql`select renewed_id id, renewed_on::text as day from ${renewals(account)} n where renewed_on between ${since} and ${until}`);
+  return new Map(rows.map((r) => [r.id, r.day]));
+}
 
 /**
  * Every ad of the account with spend or leads in the window since it was last changed (`renewals`), judged against the account over the same window. Fatigue

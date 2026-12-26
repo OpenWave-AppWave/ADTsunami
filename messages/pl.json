@@ -1896,7 +1896,9 @@
         "stop": "Wyłącz",
         "unknown": "Za mało danych",
         "otherGoal": "Inny cel",
-        "leadsUnread": "Bez oceny"
+        "leadsUnread": "Bez oceny",
+        "changed": "Zmieniona {date}",
+        "changedSince": "Oceniamy od tego dnia"
       },
       "laneHelp": {
         "scale": "Taniej niż punkt odniesienia: daj im większy budżet.",
@@ -1927,7 +1929,8 @@
         "noBasis": "Brak odniesienia: konto nie ma leadów w tym okresie",
         "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie",
         "otherGoal": "Nie zbiera leadów z formularzy: bez oceny po koszcie leada",
-        "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach"
+        "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach",
+        "changed": "Zmieniona w tym okresie: liczby są z obu wersji reklamy"
       },
       "quadrant": {
         "title": "Wydatek a koszt leada",
@@ -3267,7 +3270,9 @@
       "title": "Ocena reklamy",
       "neutral": "Wyniki blisko średniej konta.",
       "computed": "Z ostatnich {days} dni, policzono {date}.",
-      "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone."
+      "changed": "Zmieniona {date}. Liczymy tylko dni po tej zmianie.",
+      "none": "Brak oceny: reklama nie ma wydatków ani leadów w ocenianym okresie albo jej konto nie jest śledzone.",
+      "noneSince": "Brak oceny: od tej zmiany reklama nie ma jeszcze pełnego dnia z wydatkami ani leadów."
     },
     "breakdown": {
       "title": "Podział",
@@ -4127,6 +4132,7 @@
         "done": "Utworzone",
         "pending": "W toku",
         "failed": "Błąd",
+        "unknown": "Nie wiadomo",
         "applied": "Utworzone",
         "notYet": "Jeszcze nie"
       },
@@ -4181,6 +4187,7 @@
       "teamOff": "Autopilot wyłączony dla całego zespołu",
       "stopped": "Autopilot zatrzymany do jutra: {reason}",
       "rowError": "Autopilot tego nie zrobił: {error}",
+      "rowUnknown": "Autopilot próbował to zrobić, ale nie dostał odpowiedzi, więc nie wiadomo, czy się udało. Sprawdź aktualny stan w Kampaniach.",
       "waiting": "{count, plural, one {Jeden przegrywający zestaw czeka na Twoją decyzję} few {# przegrywające zestawy czekają na Twoją decyzję} many {# przegrywających zestawów czeka na Twoją decyzję} other {# przegrywającego zestawu czeka na Twoją decyzję}}: autopilot nie wstrzymuje całych zestawów.",
       "adsetWaits": "Autopilot tego nie zrobi. Zestaw wydaje dalej, dopóki nie zdecydujesz."
     },
@@ -4318,6 +4325,7 @@
       "autopilot_daily_limit": "Dzisiejszy limit zmian autopilota jest wykorzystany.",
       "autopilot_off": "Autopilot jest wyłączony.",
       "not_open": "Ta propozycja jest już zamknięta.",
+      "network": "Odpowiedź nie dotarła, więc nie wiemy, czy to się zapisało. Poczekaj, aż strona się odświeży, i sprawdź, co pokazuje.",
       "action_off": "Autopilot nie ma już tego działania w ustawieniach.",
       "budgets_unknown": "Nie udało się odczytać wszystkich budżetów konta (albo któryś jest na cały okres), więc autopilot niczego nie podnosi. Budżet nadal możesz zmienić w Kampaniach.",
       "spend_unknown": "Wyniki tego konta nie były dziś jeszcze zsynchronizowane, więc autopilot niczego nie podnosi.",

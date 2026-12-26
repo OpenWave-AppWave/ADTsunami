@@ -3,6 +3,7 @@ import { AD_CHANGE_ACTORS, AD_CHANGE_FIELDS, AD_CHANGE_OBJECTS, AD_CHANGE_STATES
 import { accountDetail, listAccounts } from "@/lib/ad-accounts";
 import { adAnalysis, ANALYSIS_LEVELS, parseAnalysisFilters, ROW_LIMIT } from "@/lib/ad-analysis";
 import { changeHistory, type HistoryRow } from "@/lib/ad-changes";
+import { UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { scoreRules } from "@/lib/ad-scores";
 import { LANES } from "@/lib/ad-verdict";
@@ -429,7 +430,7 @@ export const routes = [
           after: z.string(),
           currency: z.string().nullable(),
           state: z.enum(AD_CHANGE_STATES),
-          errorCode: z.string().nullable().describe("Why it failed. With change_unknown or interrupted nobody knows whether the change was made."),
+          errorCode: z.string().nullable().describe(`Why it failed. With one of these nobody knows whether the change was made: ${UNKNOWN_OUTCOMES.join(", ")}.`),
           actor: z.enum(AD_CHANGE_ACTORS),
           memberName: piiField(z.string().nullable()),
         }),

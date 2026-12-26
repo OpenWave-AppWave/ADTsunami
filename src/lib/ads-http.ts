@@ -91,8 +91,8 @@ export const CREATIVE_EDIT_FIELDS = CREATIVE_PARTS.join(",");
 export const AD_EDIT_FIELDS = `id,name,account_id,campaign_id,status,effective_status,campaign{name},adset{name},creative{${CREATIVE_EDIT_FIELDS}}`;
 /** What a campaign or an ad set holds (feature 022): what a copy copies and what goes with a removed one. */
 const TREE_ADS = "ads.limit(200){id,adset_id,status,effective_status}";
-export const CAMPAIGN_TREE_FIELDS = `id,name,account_id,status,effective_status,adsets.limit(200){id,status},${TREE_ADS}`;
-export const ADSET_TREE_FIELDS = `id,name,account_id,campaign_id,status,effective_status,${TREE_ADS}`;
+export const CAMPAIGN_TREE_FIELDS = `id,name,account_id,status,effective_status,adsets.limit(200){id,status,end_time},${TREE_ADS}`;
+export const ADSET_TREE_FIELDS = `id,name,account_id,campaign_id,status,effective_status,end_time,${TREE_ADS}`;
 /** Locations by name (feature 022): the kinds of place the edit form takes, in the member's language. */
 export const LOCATION_TYPES = JSON.stringify(Object.keys(GEO_KEYS));
 export const SEARCH_LOCALES = ["pl_PL", "en_US"] as const;

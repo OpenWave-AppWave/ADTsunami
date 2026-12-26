@@ -119,7 +119,7 @@ export async function applyRecommendation(memberId: string, id: string, request:
   if (p.type === "budget") {
     const { currency } = row.snapshot;
     if (request.before !== majorToMetaAmount(String(p.before), currency)?.toString()) return { ok: false, error: "plan_outdated" };
-    if (BigInt(request.after) > BigInt(request.before)) caps = await raiseWithinCaps(row.adAccountId, row.objectId, Number(metaAmountToMajor(BigInt(request.after), currency)));
+    if (BigInt(request.after) > BigInt(request.before)) caps = await raiseWithinCaps(row.adAccountId, row.objectId, Number(metaAmountToMajor(BigInt(request.after), currency)), currency);
   }
   // What still fits the caps, beside the code that refuses.
   const fits: { most?: number | null } = {};

@@ -287,12 +287,16 @@ export function nextVariable(start: Variable, failed: Partial<Record<Variable, n
   return VARIABLE_ORDER[i];
 }
 
+export const cardKey = (r: { kind: string; objectId: string }) => `${r.kind}:${r.objectId}`;
+
 /**
  * The account's recommendations in the engine's order. The rules about cost work against the campaign's own maximum CPL,
  * else `costBasis`, and stay silent without one, for campaigns that are not for leads, and for what holds an ad whose leads are not known; those that would spend more money (scale, more ads) need a real
- * target. One object gets one card, and an ad set to pause takes its ads' and its own budget's cards with it.
+ * target. One object gets one card, and an ad set to pause takes its ads' and its own budget's cards with it. `decided`
+ * (`cardKey`): cards a member dismissed or that were applied; one of them takes no other card's place.
  */
-export function recommend(accountId: string, f: AccountFacts, rules: ManagerRules = DEFAULT_MANAGER_RULES): Recommendation[] {
+export function recommend(accountId: string, f: AccountFacts, rules: ManagerRules = DEFAULT_MANAGER_RULES, decided: Set<string> = new Set()): Recommendation[] {
+  const isDecided = (kind: Kind, objectId: string) => decided.has(cardKey({ kind, objectId }));
   const cost = costBasis(f);
   /** What an object is judged by: the maximum of its campaign, else the account's. */
   const costOf = (o: { maxCpl?: number | null }): CostBasis | null => (o.maxCpl ? { basis: "campaign", cpl: o.maxCpl } : cost);
@@ -323,7 +327,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     const siblings = f.adsets.map((adset) => ({ adset, ads: adsIn(adset.id) })).filter((s) => s.adset.campaignId === campaignId && s.ads > 0);
     const losers = siblings.flatMap(({ adset, ads }) => {
       const reason = losing(adset, adset.changedDaysAgo);
-      return reason && ads > 1 ? [{ adset, ads, reason }] : [];
+      return reason && ads > 1 && !isDecided("pause_adset", adset.id) ? [{ adset, ads, reason }] : [];
     });
     // Fewest leads for the money first: when all of them lose, the best one stays on and its ads are judged one by one.
     losers.sort((a, b) => a.adset.leads / a.adset.spend - b.adset.leads / b.adset.spend || b.adset.spend - a.adset.spend);
@@ -338,7 +342,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   const paused = new Set<string>();
   for (const ad of ads) {
     const reason = ad.active ? losing(ad, ad.adsetChangedDaysAgo) : null;
-    if (!reason) continue;
+    if (!reason || isDecided("pause_ad", ad.id)) continue;
     paused.add(ad.id);
     out.push({ kind: "pause_ad", level: "ad", objectId: ad.id, objectName: ad.name, snapshot: judged(ad, reason), proposed: { type: "pause", objectType: "ad" } });
   }
@@ -371,7 +375,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
     // Never above what the caps leave for this object.
     const room = Math.min(f.dailyCap ?? Infinity, f.weeklyCap === null ? Infinity : weekRoom(f.weeklyCap, f.weekSpend, f.todaySpend, f.daysLeft));
     after = Math.min(after, Math.floor(room - (total - b.daily) + EPSILON));
-    if (after <= b.daily) continue;
+    if (after <= b.daily || isDecided("scale_budget", b.id)) continue;
     total += after - b.daily;
     // The share of the budget that is really spent, at the cost of the last 7 days.
     const more = cpl > 0 ? Math.round(((after - b.daily) * Math.min(1, perDay(b) / b.daily) * 7) / cpl) : 0;
@@ -403,7 +407,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   }
 
   // Tired ads: a ready one from the same ad set (each replaces one), else a new version from the generator.
-  const spares = ads.filter((a) => a.spare);
+  const spares = ads.filter((a) => a.spare && !isDecided("swap_creative", a.id));
   for (const ad of ads) {
     // An ad switched on beside it lately gets its quiet days first.
     if (!ad.active || !ad.tired || (ad.freshAdDaysAgo !== null && ad.freshAdDaysAgo < rules.quietDays)) continue;
@@ -446,6 +450,7 @@ export function recommend(accountId: string, f: AccountFacts, rules: ManagerRule
   }
 
   return out
+    .filter((r) => !decided.has(cardKey(r)))
     .map((r, i) => ({ r, i }))
     .sort((a, b) => KIND_ORDER.indexOf(a.r.kind) - KIND_ORDER.indexOf(b.r.kind) || a.i - b.i)
     .map(({ r }, i) => ({ ...r, priority: i + 1 }));

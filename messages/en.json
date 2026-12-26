@@ -1896,7 +1896,9 @@
         "stop": "Stop",
         "unknown": "Not enough data",
         "otherGoal": "Other goal",
-        "leadsUnread": "Not judged"
+        "leadsUnread": "Not judged",
+        "changed": "Changed {date}",
+        "changedSince": "Judged from that day on"
       },
       "laneHelp": {
         "scale": "Cheaper than the basis: give them more budget.",
@@ -1927,7 +1929,8 @@
         "noBasis": "No basis: the account has no leads in this period",
         "noSpend": "{leads, plural, one {# lead} other {# leads}} but no spend stored for this period",
         "otherGoal": "Not for leads from forms: not judged by cost per lead",
-        "leadsUnread": "We cannot be sure we have all its leads: not judged by them"
+        "leadsUnread": "We cannot be sure we have all its leads: not judged by them",
+        "changed": "Changed within this period: the figures are of both versions of the ad"
       },
       "quadrant": {
         "title": "Spend and cost per lead",
@@ -3267,7 +3270,9 @@
       "title": "Ad score",
       "neutral": "Results close to the account average.",
       "computed": "Over the last {days} days, computed {date}.",
-      "none": "No score: the ad has no spend or leads in the scored period, or its account is not tracked."
+      "changed": "Changed {date}. Only the days after that change count.",
+      "none": "No score: the ad has no spend or leads in the scored period, or its account is not tracked.",
+      "noneSince": "No score: since that change the ad has no full day with spend and no lead yet."
     },
     "breakdown": {
       "title": "Breakdown",
@@ -4127,6 +4132,7 @@
         "done": "Created",
         "pending": "In progress",
         "failed": "Failed",
+        "unknown": "Not known",
         "applied": "Created",
         "notYet": "Not yet"
       },
@@ -4181,6 +4187,7 @@
       "teamOff": "Autopilot off for the whole team",
       "stopped": "Autopilot stopped until tomorrow: {reason}",
       "rowError": "Autopilot did not do this: {error}",
+      "rowUnknown": "Autopilot tried to do this but got no answer, so nobody knows whether it was done. Check the current state in Campaigns.",
       "waiting": "{count, plural, one {One losing ad set waits for your decision} other {# losing ad sets wait for your decision}}: autopilot does not pause whole ad sets.",
       "adsetWaits": "Autopilot will not do this. The ad set keeps spending until you decide."
     },
@@ -4318,6 +4325,7 @@
       "autopilot_daily_limit": "Today’s autopilot change limit is used up.",
       "autopilot_off": "Autopilot is off.",
       "not_open": "This proposal is already closed.",
+      "network": "No answer arrived, so we do not know whether this was saved. Wait until the page has refreshed and check what it shows.",
       "action_off": "Autopilot no longer has this action in its settings.",
       "budgets_unknown": "Not every budget on the account could be read (or one is a lifetime budget), so autopilot raises nothing. You can still change the budget in Campaigns.",
       "spend_unknown": "This account’s results were not synced today yet, so autopilot raises nothing.",

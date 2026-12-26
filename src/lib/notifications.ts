@@ -4,8 +4,7 @@ import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import { ad, adAccount, adChange, campaign, lead, type LeadAlertPreference, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, oceanInbox, oceanProposal, user, zernioDelivery } from "@/db/schema";
-import type { ChangeT } from "@/lib/ad-change-text";
-import { TOLD } from "@/lib/ad-changes";
+import { type ChangeT, isUnknown, UNKNOWN_OUTCOMES } from "@/lib/ad-change-text";
 import { rowChanges } from "@/lib/ad-edit-words";
 import { db } from "@/lib/db";
 import { alertMail, alertSlack } from "@/lib/alert-messages";
@@ -117,17 +116,17 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
       .from(adChange)
       .leftJoin(user, eq(user.id, adChange.requestedBy))
       .leftJoin(adAccount, eq(adAccount.id, adChange.adAccountId))
-      .where(and(sql`${adChange.id}::text = ${row.subject_id}`, or(eq(adChange.state, "applied"), inArray(adChange.errorCode, [...TOLD]))));
+      .where(and(sql`${adChange.id}::text = ${row.subject_id}`, or(eq(adChange.state, "applied"), inArray(adChange.errorCode, ["edit_not_kept", ...UNKNOWN_OUTCOMES]))));
     if (!c) return null;
     const url = new URL("/changes", base).toString();
     const values = (locale: Locale) => {
       const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "changes" }) as unknown as ChangeT;
       const format = createFormatter({ locale, timeZone: TIME_ZONE });
       // What was asked for, and that Meta shows something else or did not answer; the text around it adds the full stop.
-      const told = TOLD.find((code) => code === c.errorCode);
+      const told = c.errorCode === "edit_not_kept" || isUnknown(c.errorCode) ? c.errorCode : null;
       const said = [...(told ? [translator(locale)(`errors.${told}`).replace(/\.$/, "")] : []), ...rowChanges({ t, format, locale }, c)];
       return {
-        outcome: c.errorCode === "change_unknown" ? "unknown" : "done",
+        outcome: isUnknown(c.errorCode) ? "unknown" : "done",
         object: t(`objects.${c.objectType}`),
         name: oneLine(c.name),
         account: oneLine(c.account ?? ""),

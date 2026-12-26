@@ -94,7 +94,7 @@ async function storeRemoved(tx: Tx, type: AdObject, id: string, how: "archived" 
 }
 
 /** The object's switch as Meta has it now, `archived` or `deleted` once it is, null when it cannot be told; one the source no longer knows is deleted. */
-async function lookAtSwitch(source: Source, target: ChangeTarget) {
+export async function lookAtSwitch(source: Source, target: ChangeTarget) {
   const live = await read(source, target);
   if (live.ok) {
     const { status, delivery } = live.value;

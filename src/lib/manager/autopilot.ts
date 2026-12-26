@@ -18,7 +18,8 @@ import type { Tx } from "@/lib/team";
 
 /** Refusals by a cap: the row waits (open, with the code), autopilot goes on with the next one. */
 const CAP_CODES: Record<string, true> = { action_off: true, change_in_progress: true, cooldown: true, step_too_large: true, daily_cap: true, budgets_unknown: true, weekly_cap: true, spend_unknown: true, already_set: true, not_open: true, leads_unknown: true, leads_newer: true, site_leads: true, own_max_cpl: true, dismissed: true, last_ad: true, no_running_ad: true, ads_unread: true };
-const STOP_CODES: Record<string, true> = { autopilot_off: true, autopilot_daily_limit: true };
+// `rate_limited`: every further call would only add to it; the next run tries again.
+const STOP_CODES: Record<string, true> = { rate_limited: true, autopilot_off: true, autopilot_daily_limit: true };
 
 export type AutopilotSummary = { applied: number; refused: number; stopped: string | null };
 
@@ -73,6 +74,10 @@ export async function runAutopilot(accountId: string, now = new Date()): Promise
     if (early) {
       summary.refused++;
       await db.update(managerRecommendation).set({ errorCode: early }).where(and(eq(managerRecommendation.id, row.id), eq(managerRecommendation.status, "open")));
+      if (STOP_CODES[early]) {
+        summary.stopped = early;
+        break;
+      }
       continue;
     }
     if (up && (!budgets || Date.now() - budgets.at.getTime() > BUDGETS_FRESH_MS)) {

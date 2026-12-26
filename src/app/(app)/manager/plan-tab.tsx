@@ -6,6 +6,7 @@ import { Facts } from "@/components/facts";
 import { LeadsUnreadNote } from "@/components/leads-unread";
 import { Panel } from "@/components/panel";
 import { buttonVariants } from "@/components/ui/button";
+import { isUnknown } from "@/lib/ad-change-text";
 import { errorText } from "@/lib/error-text";
 import { planDay } from "@/lib/manager/settings";
 import { type ManagerAccount, type PlanRow, planRows } from "@/lib/manager/view";
@@ -228,7 +229,7 @@ async function Proposal({ row, account, label }: { row: PlanRow; account: Manage
             <span className="font-medium">{t("ai.label")}</span> {row.explanation}
           </p>
         )}
-        {row.errorCode && <p className="text-warning">{t("autopilot.rowError", { error: errorText(tt, row.errorCode, "manager") })}</p>}
+        {row.errorCode && <p className="text-warning">{isUnknown(row.errorCode) ? t("autopilot.rowUnknown") : t("autopilot.rowError", { error: errorText(tt, row.errorCode, "manager") })}</p>}
         {kind === "pause_adset" && account.autopilot?.enabled && <p className="text-warning">{t("autopilot.adsetWaits")}</p>}
         {change && !s.writable && <p className="text-warning">{t("readOnly")}</p>}
       </div>

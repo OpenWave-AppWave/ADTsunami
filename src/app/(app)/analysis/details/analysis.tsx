@@ -376,6 +376,8 @@ function reasonText(t: Translate, r: AnalysisRow, money: Money, change: (v: numb
       return t("reasons.otherGoal");
     case "leadsUnread":
       return t("reasons.leadsUnread");
+    case "changed":
+      return t("reasons.changed");
     case "learning":
       return first.minSpend === null ? t("reasons.noBasis") : t("reasons.learning", { spend: money(first.spend), leads: first.leads, minSpend: money(first.minSpend), minLeads: first.minLeads });
     default:

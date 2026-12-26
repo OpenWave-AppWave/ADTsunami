@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adChange, adVideo } from "@/db/schema";
-import { readError, type Refused, refusalDetail, type Source, writeAuth, writeError } from "@/lib/ad-changes";
+import { closeChange, readError, type Refused, refusalDetail, type Source, writeAuth, writeError } from "@/lib/ad-changes";
 import { remember } from "@/lib/ad-copy";
 import { videoFile } from "@/lib/ad-videos";
 import { adsWrite, ForbiddenCall, type HttpResult, type VideoStep, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
@@ -92,12 +92,6 @@ async function upload(changeId: string, videoId: string, source: Source): Promis
 const statusOf = ({ source, adAccountId }: VideoHome, id: string): Promise<Outcome<VideoState>> =>
   source.kind === "native" ? graph.videoStatus(source.credentials, id) : zernio.videoStatus(source.key, source.accountId, adAccountId, id);
 
-const close = (changeId: string, outcome: { readBack: string } | { errorCode: string }) =>
-  db
-    .update(adChange)
-    .set("readBack" in outcome ? { state: "applied", appliedAt: new Date(), readBack: outcome.readBack } : { state: "failed", errorCode: outcome.errorCode })
-    .where(and(eq(adChange.id, changeId), eq(adChange.state, "pending")));
-
 /** Waits until Meta has processed what a change sent; `video_processing` when it takes longer: the change stays open. */
 async function follow(changeId: string, home: VideoHome, videoId: string, made: Partial<Record<"video" | "job", string>>, waitMs: number): Promise<{ id: string } | Refused> {
   const { source } = home;
@@ -113,11 +107,11 @@ async function follow(changeId: string, home: VideoHome, videoId: string, made: 
     if (seen.ok && seen.value.state === "ready" && seen.value.id) {
       const { id } = seen.value;
       await db.update(adVideo).set({ libraries: sql`${adVideo.libraries} || ${JSON.stringify({ [home.adAccountId]: id })}::jsonb` }).where(eq(adVideo.id, videoId));
-      await close(changeId, { readBack: id });
+      await closeChange(changeId, { readBack: id });
       return { id };
     }
     if (seen.ok ? seen.value.state === "error" : seen.error.kind === "invalid") {
-      await close(changeId, { errorCode: "video_refused" });
+      await closeChange(changeId, { errorCode: "video_refused" });
       return { ok: false, error: "video_refused" };
     }
     // A read that failed says nothing about the video: it is asked again while there is time.
@@ -152,7 +146,7 @@ export async function videoInLibrary(home: VideoHome, videoId: string, { waitMs,
     if (!open.stuck || !("error" in followed) || followed.error !== "video_processing") return followed;
   }
   if (open && !open.made && open.sending) return { ok: false, error: "change_in_progress" };
-  if (open) await close(open.id, { errorCode: "interrupted" });
+  if (open) await closeChange(open.id, { errorCode: "interrupted" });
 
   if (!(await videoFile(videoId))) return { ok: false, error: "video_gone" };
   let changeId: string;
@@ -169,7 +163,7 @@ export async function videoInLibrary(home: VideoHome, videoId: string, { waitMs,
   await onChange?.(changeId);
   const sent = await upload(changeId, videoId, source);
   if ("error" in sent) {
-    await close(changeId, { errorCode: sent.error });
+    await closeChange(changeId, { errorCode: sent.error.endsWith("_unavailable") ? "change_unknown" : sent.error });
     return sent;
   }
   const [kind, id] = "video" in sent ? (["video", sent.video] as const) : (["job", sent.job] as const);

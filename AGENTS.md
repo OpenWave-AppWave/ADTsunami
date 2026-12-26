@@ -317,7 +317,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   transaction (`settleStep`). A failed Zernio ad job is sent again under a new key only when Zernio said it left nothing
   (`leftNothing`), otherwise never (`publish_parts_left`). "Delete created" removes the highest object that holds nothing else (campaign, else our ad
   set, else our ad) and refuses (`not_only_ours`) otherwise, and while nobody knows whether one of its objects was made
-  (`delete_unknown`).
+  (`delete_unknown`). What was archived or deleted elsewhere is left out; with nothing left the publish closes as deleted.
 - A change (014) applies only with a preview the member saw (`change_preview`, 10 min, same key, object and value).
   The pending row is inserted first (under a per-member lock that also counts the rate limit), then the object is
   read live; a value that moved meanwhile closes the row `changed_meanwhile`. Nothing is resumed without the budget it
@@ -326,7 +326,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - A write without an answer whose value does not show afterwards closes `failed` with `change_unknown`: the history calls
   it "Not known" (`shownState`), the team is told, a sync is asked for, and `MAY_HAVE_LANDED` counts it as a change. For 5
   minutes no other change of that budget goes out while Meta still shows the old amount (`change_settling`). A new code
-  for an outcome nobody knows belongs in `shownState`, and in `MAY_HAVE_LANDED` when it closes such a write.
+  for an outcome nobody knows belongs in `UNKNOWN_OUTCOMES` (`ad-change-text.ts`: the history, the team's message and the
+  sync ask it), and in `MAY_HAVE_LANDED` when it closes such a write. Rows are closed only by `finish`, `closeChange`
+  (steps of a publish, videos) and `closeStale`.
 - Lead changes (`updateLead`, `addNote`, `logContact`, `setFollowUp`) take a member id or an `Origin` (API key, connected
   app, AI client) and optionally the caller's transaction; an origin never sees leads not known to be ours, and the
   history shows its name, never the member who made the key. `lead.updated_at` is set by the trigger `lead_touch`.
@@ -367,8 +369,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   whose ads can be shown: `adsProblem` (`running-ads.ts`) reads the ads' delivery live, first of all and right before the
   write, and nothing is changed when it cannot be read. A dismissal holds `DISMISSED_DAYS` for the same kind and object
   (`dismissedLately`, in the plan and under autopilot's lock). A daily budget never gets more room than a seventh of the
-  weekly cap (`weekRoom`). An ad is judged only by the days after its last edit or switch-on (`renewals`,
-  `ad-scores.ts`), by the plan and the scores. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+  weekly cap (`weekRoom`). An ad is judged only by the days after it last became another ad (`renewals`: switched on, an
+  edit of more than its name, a new audience of its ad set) by the plan and the scores; the campaigns view and the
+  analysis say `changed` instead of Stop or Scale for an ad changed within their period (`renewedIn`). Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
 - Maximum CPL of a campaign (feature 025): `campaign_goal`, only through `saveCampaignGoal` (`src/lib/campaign-goal.ts`),
   which keeps its `cpl_above` alert rule in step. It replaces the account's target for the campaign and what is in it, in
   every verdict (`ownBasis`, `src/lib/ad-verdict.ts`) and in the manager's engine (`basis: "campaign"`). Autopilot leaves

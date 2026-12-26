@@ -25,8 +25,8 @@ export const DEFAULT_ALERTS = { slaMinutes: 15, includeContact: false, meetingRe
 
 /** Team settings stored as JSON in `app_setting` (features 009, 010, 012, 014, 019 and 028). */
 type SettingName = "lead_routing" | "lead_alerts" | "slack" | "team_time_zone" | "slack_summary" | "ad_scoring" | "change_notifications" | "publish_pages" | "ai_text" | "manager_rules" | "manager_autopilot_global" | "report_brand";
-export async function readSetting<T>(name: SettingName, schema: z.ZodType<T>): Promise<T | null> {
-  const [row] = await db.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, name));
+export async function readSetting<T>(name: SettingName, schema: z.ZodType<T>, tx: Tx | typeof db = db): Promise<T | null> {
+  const [row] = await tx.select({ value: appSetting.value }).from(appSetting).where(eq(appSetting.name, name));
   return row ? (schema.safeParse(JSON.parse(row.value)).data ?? null) : null;
 }
 

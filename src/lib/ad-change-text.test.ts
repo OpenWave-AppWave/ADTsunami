@@ -54,7 +54,7 @@ describe("changeEffect (the dialog's preview, feature 014)", () => {
 describe("shownState (the history)", () => {
   it("calls a change failed only when it surely was not made", () => {
     expect(shownState({ state: "failed", errorCode: "budget_refused" })).toBe("failed");
-    for (const errorCode of ["change_unknown", "interrupted"]) expect(shownState({ state: "failed", errorCode })).toBe("unknown");
+    for (const errorCode of ["change_unknown", "interrupted", "copy_running"]) expect(shownState({ state: "failed", errorCode })).toBe("unknown");
     expect(shownState({ state: "applied", errorCode: null })).toBe("applied");
   });
 });

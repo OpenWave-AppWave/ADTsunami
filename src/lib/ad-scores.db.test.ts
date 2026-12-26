@@ -141,7 +141,7 @@ describe("scoring after a sync", () => {
     await db.update(lead).set({ adId: id }).where(eq(lead.adId, "9512"));
     const score = async () => (await computeScores({ id: "951", timeZone: "Europe/Warsaw" }, DEFAULT_SCORE_RULES, TODAY, null)).ads.find((a) => a.adId === id);
     expect(await score()).toMatchObject({ badge: "loser", spend: 280 });
-    const [change] = await db.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: "951", objectType: "ad", objectId: id, objectName: "x", field: "edit", before: "{}", after: "{}", currency: "PLN", requestedBy: memberId, idempotencyKey: randomUUID() }).returning();
+    const [change] = await db.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: "951", objectType: "ad", objectId: id, objectName: "x", field: "edit", before: "{}", after: '{"text":"Nowa"}', currency: "PLN", requestedBy: memberId, idempotencyKey: randomUUID() }).returning();
     await db.update(adChange).set({ state: "applied", appliedAt: new Date("2026-12-14T10:00:00Z") }).where(eq(adChange.id, change.id));
     expect(await score()).toMatchObject({ badge: "learning", spend: 40 });
   });

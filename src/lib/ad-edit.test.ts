@@ -234,10 +234,13 @@ describe("parseTree (what a copy copies)", () => {
       name: "Zima",
       account_id: "1001",
       status: "PAUSED",
-      adsets: { data: [{ id: "81", status: "ACTIVE" }, { id: "82", status: "ARCHIVED" }] },
+      adsets: { data: [{ id: "81", status: "ACTIVE", end_time: "2020-01-01T00:00:00+0000" }, { id: "82", status: "ARCHIVED" }] },
       ads: { data: [{ id: "71", adset_id: "81", status: "PAUSED", effective_status: "ADSET_PAUSED" }, { id: "72", adset_id: "81", status: "DELETED" }, { id: "73", adset_id: "82", status: "ACTIVE" }], paging: { next: "https://graph.facebook.com/x" } },
     });
-    expect(tree).toEqual({ name: "Zima", accountId: "1001", status: "paused", adsets: ["81"], ads: [{ id: "71", adsetId: "81", delivery: "ADSET_PAUSED" }], more: true });
-    expect(parseTree({ id: "81", status: "ACTIVE", ads: { data: [{ id: "71", adset_id: "81", status: "PAUSED" }] } })).toMatchObject({ adsets: [], ads: [{ id: "71", adsetId: "81", delivery: null }], more: false });
+    expect(tree).toEqual({ name: "Zima", accountId: "1001", status: "paused", adsets: ["81"], ads: [{ id: "71", adsetId: "81", delivery: "ADSET_PAUSED", ended: true }], more: true });
+    // Read as an ad set: its own end counts, and Meta writes the epoch for none.
+    for (const [end_time, ended] of [[undefined, false], ["1970-01-01T00:00:00+0000", false], ["2099-01-01T00:00:00+0000", false], ["2020-01-01T00:00:00+0000", true]] as const) {
+      expect(parseTree({ id: "81", status: "ACTIVE", end_time, ads: { data: [{ id: "71", adset_id: "81", status: "PAUSED" }] } })).toMatchObject({ adsets: [], ads: [{ id: "71", adsetId: "81", delivery: null, ended }], more: false });
+    }
   });
 });

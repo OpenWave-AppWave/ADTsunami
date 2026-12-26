@@ -21,7 +21,7 @@ import {
 import type { LiveObject, ObjectSetup, ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { type HeldBudget, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
+import { type HeldBudget, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -625,8 +625,6 @@ export async function send(changeId: string, source: Source, applied: Applied, g
   const error = failed && refusal !== null && refusal !== "edit_not_kept" && !unknown && readBack === before ? failed : refusal;
   await finish(changeId, error, readBack, back.ok ? back.value.object : null, applied);
   if (error === null) return { ok: true, readBack };
-  // The next sync shows what became of it.
-  if (error === "change_unknown") await syncSoon(found.adAccountId);
   const detail = refusal === REFUSED[request.field] && result.ok ? refusalDetail(result.body) : undefined;
   return { ok: false, error, ...(detail && { detail }) };
 }
@@ -643,13 +641,32 @@ function inWords({ type, field, after }: Asked, before: string, currency: string
   return `${field}: ${shown(before)} → ${shown(after)}`;
 }
 
-/** Failures the team is told of like a change: an edit Meta did not keep whole, a write nobody knows the outcome of. */
-export const TOLD = ["edit_not_kept", "change_unknown"] as const;
+/** Queues the team's message about a change. */
+async function tell(tx: Tx, changeId: string) {
+  const [slack] = await tx.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
+  await tx.insert(notification).values((slack ? (["email", "slack"] as const) : (["email"] as const)).map((channel) => ({ kind: "ad_change" as const, channel, subjectId: changeId })));
+}
+
+/**
+ * Closes the row of a step that made something (a publish's, a video's). One whose outcome nobody knows is told to the
+ * team, and the next sync shows what became of it, as `finish` does for every other change.
+ */
+export async function closeChange(changeId: string, outcome: { readBack: string } | { errorCode: string }, tx?: Tx): Promise<void> {
+  if (!tx) return db.transaction((own) => closeChange(changeId, outcome, own));
+  const [row] = await tx
+    .update(adChange)
+    .set("readBack" in outcome ? { state: "applied", appliedAt: new Date(), readBack: outcome.readBack } : { state: "failed", errorCode: outcome.errorCode })
+    .where(and(eq(adChange.id, changeId), eq(adChange.state, "pending")))
+    .returning({ adAccountId: adChange.adAccountId });
+  if (!row || "readBack" in outcome || !isUnknown(outcome.errorCode)) return;
+  await syncSoon(row.adAccountId, tx);
+  if (await changeNotificationsOn(tx)) await tell(tx, changeId);
+}
 
 /** Records the outcome once, with the team history, our cached copy (from the read-back) and the team's notification. */
 export async function finish(changeId: string, problem: string | null, readBack: string | null, live: LiveObject | null, { found, request, before, name, memberId, also }: Omit<Applied, "look">) {
   // Something may be different now, so the team hears of these too.
-  const notify = (problem === null || (TOLD as readonly string[]).includes(problem)) && (memberId === null || (await changeNotificationsOn()));
+  const notify = (problem === null || problem === "edit_not_kept" || isUnknown(problem)) && (memberId === null || (await changeNotificationsOn()));
   await db.transaction(async (tx) => {
     const now = new Date();
     const [row] = await tx
@@ -682,15 +699,14 @@ export async function finish(changeId: string, problem: string | null, readBack:
     await also?.(tx, now, problem);
     const detail = `${memberId === null ? "autopilot · " : ""}${request.type} ${request.id} ${name.replace(/[\r\n]+/g, " ").slice(0, 120)} · ${inWords(request, before, found.currency)}${problem ? ` · ${problem}` : ""}`;
     await tx.insert(accountEvent).values({ type: problem ? "ad_change_failed" : "ad_change_applied", actorId: memberId, detail });
-    if (!notify) return;
-    const [slack] = await tx.select({ name: appSetting.name }).from(appSetting).where(eq(appSetting.name, "slack"));
-    await tx.insert(notification).values((slack ? (["email", "slack"] as const) : (["email"] as const)).map((channel) => ({ kind: "ad_change" as const, channel, subjectId: changeId })));
+    if (isUnknown(problem)) await syncSoon(found.adAccountId, tx);
+    if (notify) await tell(tx, changeId);
   });
 }
 
 /** Asks the worker to sync a tracked account at its next tick, after a change it alone can read whole; a member's own refreshes are not spent. */
-export async function syncSoon(adAccountId: string) {
-  await db.update(adAccount).set({ syncRequestedAt: new Date() }).where(and(eq(adAccount.id, adAccountId), eq(adAccount.tracked, true)));
+export async function syncSoon(adAccountId: string, tx: Tx | typeof db = db) {
+  await tx.update(adAccount).set({ syncRequestedAt: new Date() }).where(and(eq(adAccount.id, adAccountId), eq(adAccount.tracked, true)));
 }
 
 // ---- Autopilot (feature 019, constitution IV)
@@ -778,15 +794,15 @@ export async function applyAutopilotChange(change: AutopilotChange): Promise<Aut
     return { ok: false, error: "change_in_progress" };
   }
   if ("error" in recorded) return { ok: false, error: recorded.error };
-  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null, look: () => lookAt(source, request) }, change.guard)), changeId: recorded.id };
+  return { ...(await send(recorded.id, source, { found, request, before, name, memberId: null, look: () => lookAt(source, request), again: change.field !== "status" }, change.guard)), changeId: recorded.id };
 }
 
 // ---- The team setting: email and Slack about changes (default on)
 
 const notifyStored = z.object({ enabled: z.boolean() });
 
-export async function changeNotificationsOn() {
-  return (await readSetting("change_notifications", notifyStored))?.enabled ?? true;
+export async function changeNotificationsOn(tx?: Tx) {
+  return (await readSetting("change_notifications", notifyStored, tx))?.enabled ?? true;
 }
 
 export async function saveChangeNotifications(memberId: string, enabled: boolean): Promise<Result> {

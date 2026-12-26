@@ -3,6 +3,7 @@ import { z } from "zod";
 import { adset, campaign } from "@/db/schema";
 import { backfillLimit, storedWhole } from "@/lib/ad-backfill";
 import type { ScoreRules } from "@/lib/ad-score-rules";
+import { renewedIn } from "@/lib/ad-scores";
 import { type Basis, LANES, type Lane, ownBasis, verdict, type Verdict, verdictBasis } from "@/lib/ad-verdict";
 import { counted, forLeads, otherObjective } from "@/lib/counted";
 import { campaignMaxOf } from "@/lib/campaign-max";
@@ -179,6 +180,8 @@ export type RawRow = {
   parent: string | null;
   /** Its campaign is for something else than leads. */
   otherGoal: boolean;
+  /** The day of the period an ad became another one (`renewedIn`). */
+  changedOn?: string;
   /** Its campaign's own maximum CPL. */
   maxCpl: number | null;
   status: string | null;
@@ -236,7 +239,7 @@ export const wonAmounts = (of: SQL = sql`true`) => sql`sum(l.value) filter (wher
 export const LEAD_SUMS = sql`count(*) leads, count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won,
         ${wonAmounts()} revenue`;
 
-export type Sums = Omit<RawRow, "key" | "name" | "parent" | "otherGoal" | "maxCpl" | "status" | "format" | "image" | "resultType">;
+export type Sums = Omit<RawRow, "key" | "name" | "parent" | "otherGoal" | "changedOn" | "maxCpl" | "status" | "format" | "image" | "resultType">;
 
 /** `prefix`: more than one set of sums in a row. `whole`: every day of the period was read (`storedWhole`); days without a row do not count themselves as unknown. */
 export function sumsOf(r: Record<string, unknown>, prefix = "", whole = true): Sums {
@@ -438,11 +441,11 @@ export function sortRows(rows: AnalysisRow[], sort: SortKey, dir: "asc" | "desc"
 export async function adAnalysis(account: Account, f: AnalysisFilters, rules: ScoreRules, known?: LeadKnowledge) {
   const [leads, whole] = await Promise.all([known ?? leadsOf(account.id, f.period), storedWhole(account.id, f.period.since)]);
   const open = f.campaign ? { type: "campaign" as const, id: f.campaign } : f.adset ? { type: "adset" as const, id: f.adset } : null;
-  const [raw, totals, max] = await Promise.all([analysisRows(account, f, whole), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open)]);
+  const [raw, totals, max, renewed] = await Promise.all([analysisRows(account, f, whole), accountTotals(account, f.period, leads), open && campaignMaxOf(db, open), f.level === "ad" ? renewedIn(account, f.period) : null]);
   // One campaign open: everything in it is judged by its maximum, if it has one.
   const basis = ownBasis(max, verdictBasis(totals.target, totals.basis));
   const accountCpq = div(totals.basis.spend, totals.basis.qualified);
-  const rated = raw.map((r) => rateRow({ ...r, otherGoal: r.otherGoal || leads.elsewhere[f.level].has(r.key) }, basis, accountCpq, rules, leads.unknown[f.level].has(r.key), whole)).filter((r) => matchesRow(r, f));
+  const rated = raw.map((r) => rateRow({ ...r, changedOn: renewed?.get(r.key), otherGoal: r.otherGoal || leads.elsewhere[f.level].has(r.key) }, basis, accountCpq, rules, leads.unknown[f.level].has(r.key), whole)).filter((r) => matchesRow(r, f));
   const lanes = LANES.map((lane) => {
     const rows = rated.filter((r) => r.verdict.lane === lane);
     return { lane, count: rows.length, top: sortRows(rows, "spend", "desc").slice(0, 3) };

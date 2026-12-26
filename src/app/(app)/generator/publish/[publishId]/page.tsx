@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const STATE_TONE = { running: "neutral", created: "success", failed: "danger", deleted: "neutral" } as const;
-const STEP_TONE = { done: "success", applied: "success", pending: "neutral", failed: "danger" } as const;
+const STEP_TONE = { done: "success", applied: "success", pending: "neutral", failed: "danger", unknown: "warning" } as const;
 const linkClass = "w-fit text-sm text-text-secondary underline-offset-4 hover:text-foreground hover:underline";
 
 /** One publish (feature 015): what exists in Meta, links to Ads Manager, continue or delete, and activation through 014. */
@@ -43,7 +43,8 @@ export default async function PublishResultPage({ params }: Props) {
   const stopped = detail.state === "running" && !live;
   // What only a new summary can go on from: an ad set that changed, an ad Zernio may have left parts of, or a summary somebody else confirmed or that is too old.
   const needsSummary = detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
-  const unfinished = (detail.state === "failed" && detail.errorCode !== "outcome_unknown") || stopped;
+  // `change_unknown`: its deletion had no answer, so nothing more goes into what may be gone.
+  const unfinished = (detail.state === "failed" && detail.errorCode !== "outcome_unknown" && detail.errorCode !== "change_unknown") || stopped;
   const refused = unfinished && !needsSummary ? detail.continueRefused : null;
   const done = detail.steps.filter((s) => s.id).length;
   const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
@@ -78,7 +79,7 @@ export default async function PublishResultPage({ params }: Props) {
             <span className="grid min-w-0 gap-0.5">
               <span className="font-medium">{t(`result.steps.${s.step}`)}</span>
               {s.id && <span className="text-xs break-all text-text-secondary">{t.rich("result.id", { id: s.id, code: (chunks) => <code className="font-mono">{chunks}</code> })}</span>}
-              {s.state === "failed" && s.errorCode && <span className="text-xs text-destructive">{errorText(tAll, s.errorCode)}</span>}
+              {(s.state === "failed" || s.state === "unknown") && s.errorCode && <span className="text-xs text-destructive">{errorText(tAll, s.errorCode)}</span>}
             </span>
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <Badge variant={s.state ? STEP_TONE[s.state] : "neutral"}>{t(`result.stepStates.${s.state ?? "notYet"}`)}</Badge>

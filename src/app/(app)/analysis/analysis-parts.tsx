@@ -1,5 +1,5 @@
 import { CircleDashed, CircleStop, Eye, type LucideIcon, TrendingUp } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { hitClass } from "@/components/ui/control";
@@ -28,7 +28,18 @@ export const LANE_STYLE: Record<Lane, { variant: "success" | "info" | "danger" |
 export function LaneBadge({ verdict: { lane, reasons } }: { verdict: Verdict }) {
   const t = useTranslations("adAccount.analysis.lanes");
   const { variant, icon: Icon } = LANE_STYLE[lane];
-  const why = reasons[0]?.kind;
+  const format = useFormatter();
+  const [reason] = reasons;
+  const why = reason?.kind;
+  if (reason?.kind === "changed")
+    return (
+      <span className="inline-grid justify-items-start gap-0.5">
+        <Badge variant={variant} icon={<Icon aria-hidden />}>
+          {t("changed", { date: format.dateTime(new Date(reason.on), { day: "numeric", month: "short", timeZone: "UTC" }) })}
+        </Badge>
+        <span className="text-xs font-normal text-text-secondary">{t("changedSince")}</span>
+      </span>
+    );
   return (
     <Badge variant={variant} icon={<Icon aria-hidden />}>
       {t(why === "otherGoal" || why === "leadsUnread" ? why : lane)}

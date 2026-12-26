@@ -600,6 +600,9 @@ describe("copying", () => {
     };
     expect(await lost((call) => (call.path.endsWith("/copies") ? json({ error: { code: "internal_error" } }, 500) : null))).toEqual({ ok: false, error: "copy_lost", made: 0 });
     expect(await lost((call) => (call.path.startsWith("/jobs/") ? json({ id: "j", status: "failed", result: null, errors: [{ code: "outcome_unknown", message: "x" }] }) : null))).toEqual({ ok: false, error: "copy_lost", made: 0 });
+    const lostRows = await db.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.requestedBy, memberId), eq(adChange.errorCode, "copy_lost")));
+    expect(lostRows).toHaveLength(2);
+    for (const { id } of lostRows) expect(await db.select({ channel: notification.channel }).from(notification).where(eq(notification.subjectId, id))).toEqual([{ channel: "email" }]);
 
     // The server stopped half-way, once before and once after it knew the copy's id.
     for (const made of [null, "9901"]) {

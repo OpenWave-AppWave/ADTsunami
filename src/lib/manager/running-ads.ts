@@ -5,8 +5,10 @@ import { db } from "@/lib/db";
 
 /**
  * Why autopilot leaves an object to a member by the ads that can be shown now, read live: an ad that is its ad set's last
- * one (`last_ad`), a budget nothing runs on any more (`no_running_ad`); `ads_unread` when nobody could tell. Meta's
- * delivery decides: an ad that is rejected, in review or paused above it is not shown, whatever its own switch says.
+ * one (`last_ad`), a budget nothing runs on any more (`no_running_ad`); `ads_unread` when nobody could tell,
+ * `rate_limited` when Meta or Zernio asks to wait. Meta's
+ * delivery decides: an ad that is rejected, in review or paused above it is not shown, whatever its own switch says,
+ * and neither is one whose ad set has ended.
  */
 export async function adsProblem(type: AdObject, id: string): Promise<string | null> {
   const reached = await reachable({ type, id });
@@ -14,8 +16,9 @@ export async function adsProblem(type: AdObject, id: string): Promise<string | n
   const { found, source } = reached;
   if (type === "ad" && !found.adsetId) return "ads_unread";
   const tree = await readTree(source, type === "ad" ? { type: "adset", id: found.adsetId as string } : { type, id });
-  if (!tree.ok || (tree.value.accountId && tree.value.accountId !== found.adAccountId)) return "ads_unread";
-  const others = tree.value.ads.filter((a) => a.id !== id);
+  if (!tree.ok) return tree.error.kind === "rate_limited" ? "rate_limited" : "ads_unread";
+  if (tree.value.accountId && tree.value.accountId !== found.adAccountId) return "ads_unread";
+  const others = tree.value.ads.filter((a) => a.id !== id && !a.ended);
   // Paused a moment ago, or on its way, by this run or anybody: Meta may still answer the old state.
   const pausing = others.length
     ? await db
