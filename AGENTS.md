@@ -133,7 +133,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - An action that waits on the network before it saves a secret passes `SignedIn` (member and session) and asks
   `stillSignedIn` again inside the transaction that saves.
 - Every change of an ad account asks it too, in the transaction that records its row: `recordChange` takes `allowed`, and the actions pass
-  `stillSignedIn`. What goes on after that (publish steps, an ad's edit that waits for its video) asks `confirmed` (`team.ts`)
+  `stillSignedIn`. What goes on after that (publish steps, copies, an ad's edit that waits for its video) asks `confirmed` (`team.ts`)
   before each write: signing out stops nothing, an event of `ACCESS_ENDS` (deactivation, reset, new or temporary password) does. What is stopped
   closes as `access_ended`, and the team is told (`TOLD`). Something new that ends a member's access goes into `ACCESS_ENDS`.
 - Sign-in goes through better-auth's HTTP endpoint (`authClient.signIn.email`): server-side `auth.api` calls skip the
