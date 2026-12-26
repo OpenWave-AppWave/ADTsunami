@@ -65,7 +65,7 @@ const pageButtonOff = cn(pageButton, "pointer-events-none text-disabled shadow-[
  * lanes with their top rows), the spend-vs-CPL quadrant, the rows as a sortable table or as cards, and the breakdown of
  * what the filters name. Only for tracked accounts.
  */
-export async function Analysis({ account, params, access, storedSince }: { account: Account; params: Params; access: ChangeAccess; storedSince: string | null }) {
+export async function Analysis({ account, params, access, storedSince, syncedAt }: { account: Account; params: Params; access: ChangeAccess; storedSince: string | null; syncedAt: Date | null }) {
   const { since: windowSince, until: today } = syncWindow(account.timeZone);
   const [choices, views, rules, t, all, format] = await Promise.all([analysisChoices(account.id), listViews(), scoreRules(), getTranslations("adAccount.analysis"), getTranslations(), getFormatter()]);
   const f = parseAnalysisFilters(params, today, choices.owned);
@@ -249,12 +249,13 @@ export async function Analysis({ account, params, access, storedSince }: { accou
           <SavedViews accountId={account.id} views={views} query={query.toString()} />
         </div>
 
-        {f.period.since < windowSince && (
+        {(f.period.since < windowSince || data.gap === "end") && (
           <StatusLine
-            tone={f.period.since < oldest ? "stale" : "ok"}
+            tone={f.period.since < oldest || data.gap === "end" ? "stale" : "ok"}
             className="max-w-3xl"
             items={[
-              t("window", { date: day(windowSince) }),
+              f.period.since < windowSince && t("window", { date: day(windowSince) }),
+              data.gap === "end" && syncedAt && all("analysis.stored.ends", { time: format.dateTime(syncedAt, { dateStyle: "medium", timeStyle: "short", timeZone: account.timeZone }) }),
               f.period.since < oldest && (
                 <>
                   {t("notStored", { date: day(oldest) })}{" "}
@@ -269,7 +270,7 @@ export async function Analysis({ account, params, access, storedSince }: { accou
       </div>
 
       <div className="grid gap-10 transition-opacity group-has-[[data-pending]]/live:opacity-60">
-        <Decision t={t} f={f} lanes={data.lanes} basis={data.basis} ownLimits={data.basis.kind !== "campaign" && data.judged.some((r) => r.maxCpl !== null)} unread={data.unread} floor={{ spend: data.basis.cpl === null ? null : rules.minSpendMultiple * data.basis.cpl, leads: rules.minLeads }} money={money} href={href} levelWord={levelWord} />
+        <Decision t={t} f={f} lanes={data.lanes} basis={data.basis} whole={data.gap === null} ownLimits={data.basis.kind !== "campaign" && data.judged.some((r) => r.maxCpl !== null)} unread={data.unread} floor={{ spend: data.basis.cpl === null ? null : rules.minSpendMultiple * data.basis.cpl, leads: rules.minLeads }} money={money} href={href} levelWord={levelWord} />
         <Quadrant t={t} rows={data.judged} basis={data.basis} money={money} levelWord={levelWord} />
 
         <Panel
@@ -378,6 +379,8 @@ function reasonText(t: Translate, r: AnalysisRow, money: Money, change: (v: numb
       return t("reasons.leadsUnread");
     case "changed":
       return t("reasons.changed");
+    case "daysMissing":
+      return t("reasons.daysMissing");
     case "learning":
       return first.minSpend === null ? t("reasons.noBasis") : t("reasons.learning", { spend: money(first.spend), leads: first.leads, minSpend: money(first.minSpend), minLeads: first.minLeads });
     default:
@@ -391,6 +394,7 @@ async function Decision({
   f,
   lanes,
   basis,
+  whole,
   ownLimits,
   unread,
   floor,
@@ -402,6 +406,8 @@ async function Decision({
   f: AnalysisFilters;
   lanes: LaneData[];
   basis: Basis;
+  /** Every day of the period is there: else a missing basis is no sign of missing leads. */
+  whole: boolean;
   /** Some rows are judged by their campaign's own maximum instead. */
   ownLimits: boolean;
   unread: LeadsUnread | null;
@@ -417,7 +423,7 @@ async function Decision({
     <Panel variant="plain" headingLevel={3} aria-labelledby="analysis-decision-title" title={<span id="analysis-decision-title">{t("decision.title")}</span>} bodyClassName="grid gap-6">
       <div className="grid gap-1">
         {unread && <LeadsUnreadNote unread={unread} />}
-        <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(({ campaign: "decision.basisCampaign", target: "decision.basisTarget", average: "decision.basisAverage" } as const)[basis.kind], { value: money(basis.cpl) })}</p>
+        {(whole || basis.cpl !== null) && <p className="text-sm">{basis.cpl === null ? t("decision.basisNone") : t(({ campaign: "decision.basisCampaign", target: "decision.basisTarget", average: "decision.basisAverage" } as const)[basis.kind], { value: money(basis.cpl) })}</p>}
         {ownLimits && <p className="text-sm">{t("decision.ownLimits")}</p>}
         {floor.spend !== null && <p className="text-xs text-muted-foreground">{t("decision.floor", { spend: money(floor.spend), leads: floor.leads })}</p>}
       </div>

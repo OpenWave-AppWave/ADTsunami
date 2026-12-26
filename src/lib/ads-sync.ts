@@ -1,14 +1,14 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, type PeriodLevel, reachCache, zernioConnect } from "@/db/schema";
+import { ad, adAccount, adDay, adset, adWindow, campaign, campaignDay, campaignReach as campaignReachTable, metaConnection, type PeriodLevel, zernioConnect } from "@/db/schema";
 import { applyListing } from "@/lib/ad-accounts";
 import { MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
-import type { AdAccountInfo, AdList, AdsetInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, PeriodAnswer, PeriodById, ReachById, ReachLevel, Outcome, ProviderError, Window } from "@/lib/ads-types";
+import type { AdAccountInfo, AdList, AdsetInfo, Breakdown, BreakdownLevel, CampaignDayRow, CampaignInfo, PeriodAnswer, PeriodById, ReachById, Outcome, ProviderError, Window } from "@/lib/ads-types";
 import { markBroken, nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db, withoutQueryValues } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import * as graph from "@/lib/meta-graph";
-import { type Dimension, reachOf } from "@/lib/meta-insights";
+import type { Dimension } from "@/lib/meta-insights";
 import { addDays } from "@/lib/report-period";
 import * as zernio from "@/lib/zernio";
 
@@ -521,43 +521,4 @@ export async function adWindowReach(adAccountId: string, today: string, deps: Pr
     }
   });
   return read;
-}
-
-const REACH_TTL_MS = 6 * 60 * 60_000;
-
-/**
- * Reach of one ad account over a period, read live from its source (reach is not additive over days) and kept 6 hours
- * (FR-006). Null when unknown: no working connection, the source refused, or Meta reports none.
- */
-export async function accountReach(adAccountId: string, since: string, until: string, deps: { provider?: (c: Connection) => Promise<Provider | null> } = {}): Promise<number | null> {
-  const key = `${adAccountId}|${since}|${until}`;
-  const [cached] = await db.select().from(reachCache).where(eq(reachCache.key, key));
-  if (cached && Date.now() - cached.fetchedAt.getTime() < REACH_TTL_MS) return cached.reach;
-  const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
-  if (!row) return cached?.reach ?? null;
-  const provider = await (deps.provider ?? ((c: Connection) => providerFor(c, MEMBER_TIMEOUT_MS)))(row.connection);
-  const read = await periodOf(provider, row.connection, "account", adAccountId, since, until);
-  if (!read) return cached?.reach ?? null;
-  const reach = reachOf(read[adAccountId]);
-  await db.insert(reachCache).values({ key, reach, fetchedAt: new Date() }).onConflictDoUpdate({ target: reachCache.key, set: { reach, fetchedAt: new Date() } });
-  return reach;
-}
-
-/**
- * Reach of one campaign, ad set or ad over a period (feature 016, the comparison): read live with one insights call at
- * the object's level for its ad account and kept 6 hours in `reach_cache` like an account's reach. Null when unknown
- * (no working connection, the source refused, or Meta reports nothing for the object in the period).
- */
-export async function objectReach(level: ReachLevel, adAccountId: string, id: string, since: string, until: string, deps: ProviderDeps = {}): Promise<number | null> {
-  const key = `${level}:${id}|${since}|${until}`;
-  const [cached] = await db.select().from(reachCache).where(eq(reachCache.key, key));
-  if (cached && Date.now() - cached.fetchedAt.getTime() < REACH_TTL_MS) return cached.reach;
-  const [row] = await db.select({ connection: metaConnection }).from(adAccount).innerJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId)).where(and(eq(adAccount.id, adAccountId), eq(metaConnection.status, "ok")));
-  if (!row) return cached?.reach ?? null;
-  const provider = await (deps.provider ?? ((c: Connection) => providerFor(c, MEMBER_TIMEOUT_MS)))(row.connection);
-  const read = await periodOf(provider, row.connection, level, adAccountId, since, until);
-  if (!read) return cached?.reach ?? null;
-  const reach = reachOf(read[id]);
-  await db.insert(reachCache).values({ key, reach, fetchedAt: new Date() }).onConflictDoUpdate({ target: reachCache.key, set: { reach, fetchedAt: new Date() } });
-  return reach;
 }

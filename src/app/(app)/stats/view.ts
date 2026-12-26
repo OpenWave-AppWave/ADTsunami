@@ -34,7 +34,7 @@ export type RatedRow = BreakdownRow & {
 export function sortBreakdown(rows: BreakdownRow[], sort: string, dir: "asc" | "desc") {
   const key: SortKey = (SORT_KEYS as readonly string[]).includes(sort) ? (sort as SortKey) : "spend";
   const sign = dir === "asc" ? 1 : -1;
-  const rated: RatedRow[] = rows.map((r) => ({ ...r, ...ratios({ ...r, wonValued: r.won }) }));
+  const rated: RatedRow[] = rows.map((r) => ({ ...r, ...ratios(r) }));
   rated.sort((a, b) => {
     const x = a[key];
     const y = b[key];

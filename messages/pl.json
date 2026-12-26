@@ -220,7 +220,7 @@
     },
     "ads": {
       "title": "Najlepsze i najsłabsze reklamy",
-      "rule": "Według kosztu leada, reklamy z wystarczającą ilością danych w okresie: wydatki co najmniej {multiple} × średni koszt leada albo {leads} leadów.",
+      "rule": "Według kosztu leada, tylko reklamy na leady, których wszystkie leady znamy i które mają dość danych w okresie: wydatki co najmniej {multiple} × ich średni koszt leada albo {leads} leadów.",
       "top": "Najlepsze",
       "bottom": "Najsłabsze",
       "empty": "Żadna reklama nie ma jeszcze dość danych w tym okresie. Wybierz dłuższy okres albo wróć tu za kilka dni.",
@@ -269,7 +269,6 @@
       "empty": "Nie ma jeszcze leadów w tym okresie, więc lejek jest pusty. Pojawi się, gdy ktoś wypełni formularz z reklamy."
     },
     "title": "Pulpit",
-    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",
     "mail": {
       "unconfirmed": "Poczta systemowa stoi: potwierdź serwer",
       "changed": "Poczta systemowa idzie przez {host}, ustawia: {name}"
@@ -1878,7 +1877,7 @@
         "deleting": "Usuwam widok…"
       },
       "window": "Meta nie odświeża już dni sprzed {date}: ich dane są ostateczne.",
-      "notStored": "Dni sprzed {date} nie są jeszcze zapisane.",
+      "notStored": "Dni sprzed {date} nie są jeszcze zapisane, dlatego nie pokazujemy kosztu leada ani ocen.",
       "lanes": {
         "scale": "Skaluj",
         "watch": "Obserwuj",
@@ -1918,7 +1917,8 @@
         "noSpend": "{leads, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}, ale brak zapisanego wydatku w tym okresie",
         "otherGoal": "Nie zbiera leadów z formularzy: bez oceny po koszcie leada",
         "leadsUnread": "Nie mamy pewności, że są tu wszystkie leady: bez oceny po leadach",
-        "changed": "Zmieniona w tym okresie: żeby ją ocenić, wybierz okres od następnego dnia"
+        "changed": "Zmieniona w tym okresie: żeby ją ocenić, wybierz okres od następnego dnia",
+        "daysMissing": "Brakuje dni z tego okresu: bez oceny"
       },
       "quadrant": {
         "title": "Wydatek a koszt leada",
@@ -2174,7 +2174,8 @@
       "managerLink": "Plan menedżera",
       "managerLine": "{account}: {items}",
       "autopilotLine": "Autopilot – {account}: {name}, {before} → {after}",
-      "leadsUnread": "{account}: bez oceny {count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}, bo nie mamy pewności, że znamy wszystkie leady."
+      "leadsUnread": "{account}: bez oceny {count, plural, one {# reklama} few {# reklamy} many {# reklam} other {# reklamy}}, bo nie mamy pewności, że znamy wszystkie leady.",
+      "daysMissing": "{account}: brakuje danych z części tego okresu, dlatego nie podajemy wydatków, kosztów ani zmian w walucie tego konta."
     }
   },
   "leads": {
@@ -2781,7 +2782,8 @@
         "revenue": "Przychód",
         "roas": "ROAS"
       },
-      "partial": "Konto {account}: nie mamy wszystkich dni z tego okresu, dlatego nie liczymy częstotliwości ani ROAS. <link>Pobierz starsze dane</link>"
+      "partial": "Konto {account}: nie mamy wszystkich dni z tego okresu, dlatego nie liczymy kosztu leada ani ROAS i nie porównujemy wydatków. <link>Pobierz starsze dane</link>",
+      "ended": "Konto {account}: dane kończą się przed końcem tego okresu, dlatego nie liczymy kosztu leada ani ROAS i nie porównujemy wydatków. <link>Strona konta</link>"
     },
     "delta": {
       "up": "Więcej o {value} niż A",
@@ -2965,7 +2967,8 @@
       "until": "Do",
       "rangeHelp": "Maksymalnie 366 dni.",
       "rangeInvalid": "Ten zakres nie działa: początek musi być pierwszy, a całość może mieć najwyżej 366 dni. Pokazujemy ostatnie 30 dni.",
-      "organic": "Uwzględnij leady organiczne"
+      "organic": "Dolicz leady organiczne ze wszystkich Stron",
+      "organicHelp": "Leady organiczne są tylko w liczbach na górze i w lejku. Koszty, trend i podział ich nie obejmują."
     },
     "tiles": {
       "title": "Najważniejsze liczby",
@@ -3073,10 +3076,9 @@
       "spend": "Wydatki",
       "leads": "Leady",
       "spendChart": "Wydatki {unit, select, week {tygodniowo} other {dziennie}}",
-      "leadsChart": "Leady {unit, select, week {tygodniowo} other {dziennie}}"
-    },
-    "noCompare": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",
-    "partial": "Nie mamy wszystkich dni z tego okresu, dlatego nie liczymy ROAS. Starsze dane pobierzesz na stronie konta reklamowego."
+      "leadsChart": "Leady {unit, select, week {tygodniowo} other {dziennie}}",
+      "leadsCount": "{count, plural, one {# lead} few {# leady} many {# leadów} other {# leada}}"
+    }
   },
   "winners": {
     "title": "Zwycięzcy",
@@ -3095,7 +3097,7 @@
       "tired": "Zmęczone kreacje",
       "hideTired": "Ukryj zmęczone kreacje"
     },
-    "rule": "Zwycięzca: CPL najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt kwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} kwalifikowanych, z ostatnich {days} dni.",
+    "rule": "Zwycięzca: CPL najwyżej {ratio} × średnia konta przy co najmniej {leads} leadach albo koszt kwalifikowanego leada najwyżej {ratio} × średnia przy {qualified} kwalifikowanych, z ostatnich {days} dni. Reklama z CPL powyżej maks. CPL kampanii nie jest zwycięzcą.",
     "changeRules": "Zmień zasady",
     "list": {
       "title": "Zwycięskie reklamy: {count}",
@@ -3249,7 +3251,8 @@
       },
       "leadsTitle": "Ostatnie leady",
       "noLeads": "Ta reklama nie przyniosła jeszcze leadów.",
-      "inCampaign": "Kampania „{campaign}”"
+      "inCampaign": "Kampania „{campaign}”",
+      "otherGoal": "Ta reklama nie zbiera leadów z formularzy, więc nie liczymy kosztu jej leada."
     },
     "score": {
       "title": "Ocena reklamy",
@@ -3361,7 +3364,9 @@
       "ctrDrop": "CTR z 3 dni {recent} vs {before} w 7 dniach wcześniej ({change})",
       "cplRise": "CPL z 7 dni {recent} vs {before} tydzień wcześniej ({change})",
       "otherGoal": "Ta reklama nie zbiera leadów z formularzy, więc nie oceniamy jej po leadach i ich koszcie.",
-      "leadsUnread": "Nie mamy pewności, że znamy wszystkie leady tej reklamy, więc nie oceniamy jej po leadach i ich koszcie."
+      "leadsUnread": "Nie mamy pewności, że znamy wszystkie leady tej reklamy, więc nie oceniamy jej po leadach i ich koszcie.",
+      "daysMissing": "Brakuje dni z ocenianego okresu, więc nie oceniamy reklamy.",
+      "overMax": "Nie jest zwycięzcą: CPL {value} przekracza maks. CPL kampanii, {base} ({change})."
     }
   },
   "changes": {
@@ -3696,7 +3701,6 @@
       "roasLeads": "ROAS z leadów"
     },
     "listed": "Razem na liście",
-    "noBefore": "Poprzedni okres nie ma pełnych danych, więc liczby są bez porównania.",
     "creatives": {
       "label": "Reklamy z największymi wydatkami",
       "none": "Brak reklam"
@@ -3843,7 +3847,8 @@
       "slow": "Meta długo nie podaje zasięgu i unikalnych kliknięć. Odśwież stronę za chwilę.",
       "unavailable": "Nie udało się odczytać z Meta zasięgu i unikalnych kliknięć. Odśwież stronę za kilka minut."
     },
-    "partial": "Nie mamy wszystkich dni z tego okresu, dlatego nie pokazujemy zakupów, kliknięć wychodzących, ROAS ani sumy zasięgu. <link>Pobierz starsze dane</link>"
+    "partial": "Nie mamy wszystkich dni z tego okresu, dlatego nie pokazujemy kosztu leada, ocen, zmian, zakupów, kliknięć wychodzących, ROAS ani sumy zasięgu. <link>Pobierz starsze dane</link>",
+    "ended": "Dane kończą się {time}, przed końcem tego okresu, dlatego nie pokazujemy kosztu leada, ocen, zmian, zakupów, kliknięć wychodzących, ROAS ani sumy zasięgu. <link>Strona konta</link>"
   },
   "campaignPage": {
     "fallbackTitle": "Kampania",
@@ -4017,7 +4022,8 @@
     },
     "resolved": {
       "title": "Rozwiązane w ostatnich 30 dniach",
-      "resolvedAt": "Rozwiązany"
+      "resolvedAt": "Rozwiązany",
+      "unchecked": "Zamknięty, bo nie można go już sprawdzić: konto przestało się synchronizować."
     },
     "rules": {
       "title": "Reguły",
@@ -5299,7 +5305,7 @@
         "leads": "W innych {direction, select, up {ubyło} other {przybyło}} razem {rest}."
       }
     },
-    "sameAge": "Zakwalifikowane, wygrane i ROAS z poprzedniego okresu liczymy tak, jak wyglądały po tym samym czasie. Mogą być niższe niż w Statystykach.",
+    "sameAge": "Zakwalifikowane, wygrane i ROAS z poprzedniego okresu liczymy tak, jak wyglądały po tym samym czasie.",
     "opens": {
       "campaigns": "otwórz w Kampaniach",
       "stats": "otwórz w Statystykach"
@@ -5659,5 +5665,21 @@
     "removeTitle": "Usunąć ten raport?",
     "removeBody": "{name}. Znikną liczby, komentarz i plik PDF. Tego nie da się cofnąć.",
     "removed": "Usunięto raport."
+  },
+  "periodNotes": {
+    "without": {
+      "start": "Bez konta {account}: nie mamy jego danych sprzed {date}.",
+      "end": "Bez konta {account}: brak jego danych od {time}.",
+      "never": "Bez konta {account}: nie ma jeszcze jego danych."
+    },
+    "partly": {
+      "start": "{account}: mamy dane dopiero od {date}, dlatego nie pokazujemy kosztu leada, ocen ani zmian.",
+      "end": "{account}: wydatki to stan z {time}, dlatego nie pokazujemy kosztu leada, ocen ani zmian.",
+      "never": "{account}: nie ma jeszcze danych, dlatego nie pokazujemy kosztu leada, ocen ani zmian."
+    },
+    "withoutBefore": "Zmiany nie obejmują: {accounts}. Nie mamy danych z poprzedniego okresu.",
+    "noBefore": "Poprzedni okres nie ma pełnych danych, więc liczby są bez porównania.",
+    "empty": "Poprzedni okres nie ma danych, więc liczby są bez porównania.",
+    "withoutLeads": "Zmiany leadów i kosztów nie obejmują: {accounts}. Nie znamy tam wszystkich leadów."
   }
 }

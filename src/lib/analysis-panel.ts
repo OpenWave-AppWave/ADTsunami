@@ -1,15 +1,16 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { ad, adAccount, adScore, campaign } from "@/db/schema";
-import { adAnalysis, type AnalysisLevel, type AnalysisRow, parseAnalysisFilters } from "@/lib/ad-analysis";
+import { ad, adScore, campaign } from "@/db/schema";
+import { adAnalysis, type AnalysisLevel, type AnalysisRow, judgingOf, parseAnalysisFilters } from "@/lib/ad-analysis";
+import { periodGap } from "@/lib/ad-backfill";
 import { improvement, type ScoreReason, type ScoreRules } from "@/lib/ad-score-rules";
 import { type Basis, type Lane, NOTABLE, ownBasis } from "@/lib/ad-verdict";
 import { syncWindow } from "@/lib/ads-sync";
 import { rejectedAds } from "@/lib/ads-tree";
-import { counted, otherObjective } from "@/lib/counted";
+import { otherObjective } from "@/lib/counted";
 import { db, withoutQueryValues } from "@/lib/db";
 import { leadsOf } from "@/lib/lead-access";
 import { type PeriodReads, periodSums } from "@/lib/period-figures";
-import { daysBetween, delta, type Period, previousPeriod, trend } from "@/lib/stats";
+import { cellsOf, clock, delta, type Period, previousPeriod, readDays, scopePeriod, tells, trend } from "@/lib/stats";
 
 /**
  * The analysis panel (feature 027): one ad account over a period against the same length right before, as one plain
@@ -213,8 +214,6 @@ function causeOf(changes: Changes | null, cost: Direction, leads: Direction): Ca
  * today alone, and the sync has not run since midnight.
  */
 type Until = "past" | "today" | "tooEarly" | "notYet";
-// Of a week, a day is little enough.
-const WEEK = 7;
 // Below the fewest leads that are judged, a count still says something against one this many times that.
 const CLEARLY_MORE = 4;
 
@@ -303,31 +302,6 @@ export function costly(campaigns: AnalysisRow[], ads: AnalysisRow[], campaignOf:
 
 type Account = { id: string; name: string; currency: string; timeZone: string };
 
-/**
- * Every ad's figures in both periods; its leads' meetings, qualifications and wins of the period before as they stood after
- * the same time as now. `share`: how much of the last day has gone when the period runs into today, else null; the period
- * before then ends at the same hour (Meta reports whole days, so that much of its last day's figures: an estimate).
- */
-async function cellsOf(account: Account, period: Period, previous: Period, now: Date, share: number | null): Promise<AdCell[]> {
-  const day = sql`(l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date`;
-  // Leads of the period before had a whole period more to get anywhere: without this every newer one would look worse.
-  const then = new Date(now.getTime() - (daysBetween(previous.since, previous.until) + 1) * 86_400_000).toISOString();
-  const reached = (at: "meeting_booked_at" | "qualified_at" | "won_at") => sql`(${sql.raw(`l.${at}`)} is not null and (${day} >= ${period.since} or ${sql.raw(`l.${at}`)} <= ${then}::timestamp))`;
-  const won = sql`l.stage = 'won' and (${day} >= ${period.since} or l.won_at <= ${then}::timestamp)`;
-  const part = sql`case when d.day = ${previous.until} then ${share ?? 1}::numeric else 1 end`;
-  const sameHour = share === null ? sql`` : sql` and (${day} >= ${period.since} or l.created_time <= ${then}::timestamp)`;
-  const [days, leads] = await Promise.all([
-    db.execute<Record<string, string | boolean | null>>(sql`
-      select d.campaign_id campaign, d.ad_id ad, d.day >= ${period.since} is_now, sum(d.spend * ${part}) spend, sum(d.impressions * ${part}) impressions, sum(d.link_clicks * ${part}) "linkClicks", count(*) filter (where d.link_clicks is null) "linksUnknown"
-      from ad_day d where d.ad_account_id = ${account.id} and d.day between ${previous.since} and ${period.until} group by 1, 2, 3`),
-    db.execute<Record<string, string | boolean | null>>(sql`
-      select l.campaign_id campaign, l.ad_id ad, ${day} >= ${period.since} is_now, count(*) leads, count(*) filter (where ${reached("meeting_booked_at")}) meetings, count(*) filter (where ${reached("qualified_at")}) qualified,
-        count(*) filter (where ${won}) won, count(*) filter (where ${won} and l.value is not null and l.currency = ${account.currency}) valued, sum(l.value) filter (where ${won} and l.currency = ${account.currency}) revenue
-      from lead l where l.ad_account_id = ${account.id} and ${counted} and ${day} between ${previous.since} and ${period.until}${sameHour} group by 1, 2, 3`),
-  ]);
-  return [...days.rows, ...leads.rows].map((r) => ({ campaign: r.campaign as string | null, ad: r.ad as string | null, now: r.is_now as boolean, ...(Object.fromEntries(KEYS.map((key) => [key, Number(r[key] ?? 0)])) as Cell) }));
-}
-
 const tiredAds = (accountId: string) =>
   db
     .select({ id: ad.id, name: ad.name, campaign: sql<string | null>`coalesce(${campaign.name}, ${ad.campaignName})`, reasons: adScore.reasons })
@@ -337,31 +311,19 @@ const tiredAds = (accountId: string) =>
     .where(and(eq(adScore.adAccountId, accountId), eq(adScore.tired, true), eq(ad.status, "active")))
     .orderBy(desc(adScore.spend), ad.id);
 
-/** The local day and how much of it has gone at `at`. */
-function clock(at: Date, timeZone: string) {
-  const [date, time] = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" }).format(at).split(" ");
-  const [h, m, s] = time.split(":").map(Number);
-  return { day: date, gone: (h * 3600 + m * 60 + s) / 86_400 };
-}
-// The sync runs hourly and waits up to 6 hours after failures: longer without one, and leads have come whose spend has not.
-const FRESH_MS = 6 * 60 * 60_000;
-
 export async function analysisPanel(account: Account, period: Period, rules: ScoreRules, now = new Date()) {
   const previous = previousPeriod(period);
   const today = syncWindow(account.timeZone, now).until;
-  const [stored] = await db.select({ since: adAccount.storedSince, at: adAccount.lastSyncedAt }).from(adAccount).where(eq(adAccount.id, account.id));
-  const untilNow = period.until === today;
-  const synced = stored?.at ? clock(stored.at, account.timeZone) : null;
-  // A day is whole once a sync ran after it ended; today while the last one is fresh.
-  const upTo = (day: string) => synced !== null && (synced.day > day || (day === today && now.getTime() - (stored.at as Date).getTime() <= FRESH_MS));
-  const since = (day: string) => stored?.since != null && stored.since <= day;
-  const whole = { now: since(period.since) && upTo(period.until), before: since(previous.since) && upTo(previous.until) };
-  // Spend is as old as the last sync: the last day before counts up to the hour of it.
-  const share = untilNow ? (synced?.day === today ? synced.gone : 0) : null;
-  const tooEarly = untilNow && daysBetween(period.since, period.until) + 1 < WEEK;
+  const sp = await scopePeriod({ kind: "account", id: account.id }, period, now);
+  const [stored] = sp.accounts;
+  const untilNow = sp.runs !== "over";
+  const synced = stored?.lastSyncedAt ? clock(stored.lastSyncedAt, account.timeZone) : null;
+  const gaps = { now: stored ? periodGap(stored, period, now) : "start", before: stored ? periodGap(stored, previous, now) : "start" };
+  const whole = { now: gaps.now === null, before: gaps.before === null };
+  const tooEarly = sp.runs === "short";
   const until: Until = !untilNow ? "past" : period.since === today && synced !== null && synced.day < today ? "notYet" : tooEarly ? "tooEarly" : "today";
-  const storedUntil = since(period.since) && !upTo(period.until) ? (stored.at?.toISOString() ?? null) : null;
-  const rowsOf = async (level: AnalysisLevel) => adAnalysis(account, { ...parseAnalysisFilters({ level }, today, null), period }, rules, await leadsKnowledge);
+  const storedUntil = gaps.now === "end" ? (stored.lastSyncedAt?.toISOString() ?? null) : null;
+  const rowsOf = async (level: AnalysisLevel) => adAnalysis(account, { ...parseAnalysisFilters({ level }, today, null), period }, rules, await judging);
   const failed: ("rejected" | "tired" | "trend")[] = [];
   // Parts nothing else rests on: one that cannot be read is empty and named, and the rest stands.
   const alone = <T>(part: (typeof failed)[number], work: Promise<T[]>): Promise<T[]> =>
@@ -371,22 +333,24 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
       return [];
     });
   const leadsKnowledge = leadsOf(account.id, period, { now, earlier: previous.since });
+  const judging = leadsKnowledge.then((leads) => judgingOf(account, period, leads, now));
   const [known, cells, campaigns, ads, byCampaign, rejected, tired, days] = await Promise.all([
     leadsKnowledge,
-    cellsOf(account, period, previous, now, share),
+    cellsOf(sp, { of: "both" }).then((all) => all.map((c): AdCell => ({ ...c, valued: c.wonValued }))),
     db.execute<{ id: string; name: string; other: boolean }>(sql`select c.id, c.name, ${otherObjective("c")} other from campaign c where c.ad_account_id = ${account.id}`),
     rowsOf("ad"),
     rowsOf("campaign"),
     alone("rejected", rejectedAds(account.id)),
     alone("tired", tiredAds(account.id)),
-    alone("trend", trend({ kind: "account", id: account.id }, period)),
+    alone("trend", trend(sp)),
   ]);
 
   const names = new Map(campaigns.rows.map((c) => [c.id, c.name]));
   const others = new Set(campaigns.rows.filter((c) => c.other).map((c) => c.id));
   const { elsewhere } = known.sinceEarlier;
   const unknown = whole.before ? known.sinceEarlier.unknown : known.unknown.ad;
-  const isBought = (c: AdCell) => !others.has(c.campaign ?? "") && !elsewhere.has(c.ad ?? "");
+  // Each period by its own: an ad that was for a website before and opens a form now is like a new one.
+  const isBought = (c: AdCell) => !others.has(c.campaign ?? "") && !(c.now ? known.elsewhere.ad : elsewhere).has(c.ad ?? "");
   const isKnown = (c: AdCell) => !unknown.has(c.ad ?? "");
   const [all, bought, judged] = [both(cells), both(cells.filter(isBought)), both(cells.filter((c) => isBought(c) && isKnown(c)))];
   // Leads of the period, or of the one before, that may be missing: what they number and cost is not compared.
@@ -396,6 +360,7 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
     const [current, before] = [value("now"), whole.now && whole.before && comparable ? value("before") : null];
     return { value: current, previous: before, change: delta(current, before) };
   };
+  const can = tells(sp.runs, leadsKnown.both);
   const cost = (when: "now" | "before") => (whole.now ? div(bought[when].spend, bought[when].leads) : null);
   const roas = (when: "now" | "before") => (whole.now && leadsKnown.now && (bought[when].won === 0 || bought[when].valued > 0) ? div(bought[when].revenue, bought[when].spend) : null);
   const changes = whole.now && whole.before && !tooEarly ? changesOf(cells.filter(isKnown), isBought, names) : null;
@@ -425,14 +390,14 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
     /** What went to campaigns and ads for something else than leads of forms. */
     otherSpend: all.now.spend - bought.now.spend,
     headline: {
-      spend: figure((when) => all[when].spend, !tooEarly),
-      leads: figure((when) => all[when].leads, leadsKnown.both),
-      cpl: figure(cost, leadsKnown.both && !tooEarly),
-      qualified: figure((when) => all[when].qualified, leadsKnown.both),
-      won: figure((when) => all[when].won, leadsKnown.both),
-      roasLeads: figure(roas, leadsKnown.both && !tooEarly),
+      spend: figure((when) => all[when].spend, can.days),
+      leads: figure((when) => all[when].leads, can.leads),
+      cpl: figure(cost, can.costs),
+      qualified: figure((when) => all[when].qualified, can.leads),
+      won: figure((when) => all[when].won, can.leads),
+      roasLeads: figure(roas, can.costs),
       /** Unknown while leads were won and none has an amount in the account's currency. */
-      revenue: figure((when) => (all[when].won === 0 || all[when].valued > 0 ? all[when].revenue : null), leadsKnown.both),
+      revenue: figure((when) => (all[when].won === 0 || all[when].valued > 0 ? all[when].revenue : null), can.leads),
     },
     summary: summaryOf(all, bought, { ...whole, leads: leadsKnown.both }, changes, rules.minLeads, until),
     /** Without the ads whose leads are not known. Null when either period is not stored whole, or it is too early. */
@@ -451,11 +416,10 @@ export async function analysisPanel(account: Account, period: Period, rules: Sco
     weakestAds: ranked.weakest,
     /** Ads with a verdict, of those that can get one: for leads of forms, all of them known, and not changed within the period. */
     judgedAds: ranked.judged,
-    judgeableAds: ads.rows.filter((r) => !["otherGoal", "leadsUnread", "changed"].includes(r.verdict.reasons[0]?.kind)).length,
+    judgeableAds: ads.rows.filter((r) => !["otherGoal", "leadsUnread", "changed", "daysMissing"].includes(r.verdict.reasons[0]?.kind)).length,
     /** Ads left without a verdict because they were changed: whatever they cost, nothing here says it. */
     changedAds: ads.rows.filter((r) => r.verdict.reasons[0]?.kind === "changed").length,
-    /** Only days that were read: the others are not known, not 0. */
-    series: { unit: "day" as const, points: days.filter(({ day }) => since(day) && synced !== null && day <= synced.day).map(({ day, spend, leads }) => ({ date: day, spend, leads })) },
+    series: { unit: "day" as const, points: readDays(days).map(({ day, spend, leads }) => ({ date: day, spend, leads })) },
   };
 }
 export type AnalysisPanel = Awaited<ReturnType<typeof analysisPanel>>;

@@ -275,7 +275,7 @@ export const adAccount = pgTable(
     syncLease: uuid("sync_lease"),
     lastAttemptAt: timestamp("last_attempt_at"),
     lastSyncedAt: timestamp("last_synced_at"),
-    // Every day from this one on was read (`storedWhole`): the sync's windows without a break, and older data next to them.
+    // Every day from this one on was read (`periodGap`): the sync's windows without a break, and older data next to them.
     storedSince: date("stored_since"),
     lastSyncError: text("last_sync_error"),
     // Zernio's sync.errorCategory after account.ads.sync_failed; cleared by sync_recovered or a sync through Zernio.
@@ -724,7 +724,7 @@ export const adset = pgTable(
   (table) => [index("adset_account_idx").on(table.adAccountId), check("adset_own_status_check", sql`${table.ownStatus} in (${inList(OWN_STATUSES)})`)],
 );
 
-/** Reach of one ad account for one period, read live from Meta (not additive over days), kept 6 hours. */
+/** Not used any more: reach is in `period_cache`, and `pruneOld` empties this one within a day. Drop both in a release after the one that stopped reading it, so that an old web still runs during a deployment. */
 export const reachCache = pgTable("reach_cache", {
   key: text("key").primaryKey(),
   reach: bigint("reach", { mode: "number" }),

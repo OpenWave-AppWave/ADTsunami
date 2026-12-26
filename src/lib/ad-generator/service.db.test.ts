@@ -414,7 +414,7 @@ describe("images", () => {
 describe("winners", () => {
   it("ranks ads with leads in the last 90 days by cost per qualified lead, then CPL", async () => {
     const today = new Date().toISOString().slice(0, 10);
-    await db.insert(adAccount).values({ id: "901", name: "Konto", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true });
+    await db.insert(adAccount).values({ id: "901", name: "Konto", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, storedSince: "2020-01-01", lastSyncedAt: new Date() });
     await db.insert(campaign).values({ id: "c1", adAccountId: "901", name: "Kampania" });
     await db.insert(ad).values([
       { id: "11", adAccountId: "901", campaignId: "c1", name: "A", thumbnail: JPEG, thumbnailType: "image/jpeg" },

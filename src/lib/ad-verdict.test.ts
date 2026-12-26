@@ -99,3 +99,16 @@ describe("quadrantScale", () => {
     expect(quadrantScale([], null)).toMatchObject({ maxSpend: 1, maxCpl: 1, target: null, points: [] });
   });
 });
+
+it("says first what no other period would change: another goal, then missing days, missing leads, and last that the ad was changed", () => {
+  const why = (over: Partial<Parameters<typeof verdict>[0]>) => {
+    const { lane, reasons } = verdict({ spend: 100, leads: 1, qualified: 0, ...over }, target, null, rules);
+    return [lane, reasons[0].kind];
+  };
+  const changedOn = "2026-12-10";
+  expect(why({ changedOn, leadsUnread: true, daysMissing: true, otherGoal: true })).toEqual(["unknown", "otherGoal"]);
+  expect(why({ changedOn, leadsUnread: true, daysMissing: true })).toEqual(["unknown", "daysMissing"]);
+  expect(why({ changedOn, leadsUnread: true })).toEqual(["unknown", "leadsUnread"]);
+  expect(why({ changedOn })).toEqual(["unknown", "changed"]);
+  expect(why({})).toEqual(["stop", "cpl"]);
+});

@@ -11,7 +11,7 @@ import { compose, knowLeads, sql } from "./mail";
 //
 //   campaign 9001 Zimowa wyprzedaż (ads 7101–7103)  PLN 200.00 (120.50 the day before, 79.50 the last day), 15,000
 //                                                  impressions, 400 clicks, reach 6,000; 3 leads → CPL PLN 66.67
-//   campaign 9002 Brand awareness (ad 7104)         PLN 30.00, 20,000 impressions, 100 clicks, reach 8,000; 1 lead
+//   campaign 9002 Brand awareness (ad 7104)         PLN 30.00, 20,000 impressions, 100 clicks, reach 8,000; 1 lead, no CPL
 //   ad set 8101 Polska 25-45 (PLN)                  PLN 165.50, 12,500 impressions, 335 clicks
 //   ad set 8001 Polska 25-45 (Zernio Shop, EUR)     €200.00, 15,000 impressions, 400 clicks
 //
@@ -93,7 +93,7 @@ test.beforeAll(async ({ browser }) => {
     ["7004", until, "29.50", 2000, 50],
   ];
   sql(
-    `update ad_account set tracked = true, last_synced_at = now(), wait_until = now() + interval '1 day' where id = '2001';
+    `update ad_account set tracked = true, last_synced_at = now(), stored_since = '${since}', wait_until = now() + interval '1 day' where id = '2001';
      insert into adset (id, campaign_id, ad_account_id, name) values ('8001', '9001', '2001', 'Polska 25-45');
      insert into ad (id, ad_account_id, campaign_id, adset_id, name, adset_name, campaign_name) values
        ('7001', '2001', '9001', '8001', 'Zima -30% karuzela', 'Polska 25-45', 'Zimowa wyprzedaż'), ('7004', '2001', '9001', '8001', 'Zima -30% stories', 'Polska 25-45', 'Zimowa wyprzedaż');
@@ -164,14 +164,15 @@ test("two campaigns picked in the pickers: key numbers with the difference and t
   await expect(page).toHaveURL(new RegExp(`from=${since}&to=${until}`));
 
   await expect.poll(() => cells(kpi(), "Spend")).toEqual(["PLN 200.00", "PLN 30.00", "Down 85% on A", "—"]);
-  expect(await cells(kpi(), "CPL")).toEqual(["PLN 66.67", "PLN 30.00", "Down 55% on A, better", "B"]);
+  // Brand awareness is not for leads: its lead has no cost, so there is nothing to compare.
+  expect(await cells(kpi(), "CPL")).toEqual(["PLN 66.67", "—", t.delta.none, "—"]);
   expect(await cells(kpi(), "CTR")).toEqual(["2.67%", "0.5%", "Down 81.3% on A, worse", "A"]);
   await expect.poll(() => cells(kpi(), "Reach")).toEqual(["6,000", "8,000", "Up 33.3% on A, better", "B"]);
   expect(await cells(kpi(), "Leads")).toEqual(["3", "1", "Down 66.7% on A, worse", "A"]);
 
   const significance = region(t.significance.title);
   expect(await cells(significance, t.significance.rows.ctr)).toEqual(["2.67%", "0.5%", `${t.significance.verdicts["95"]} A is better`]);
-  expect((await cells(significance, t.significance.rows.cpl))[2]).toBe(t.significance.verdicts.low);
+  expect((await cells(significance, t.significance.rows.cpl))[2]).toBe("—");
 
   const funnel = region(t.funnel.title);
   expect(await cells(funnel, t.funnel.steps.leads)).toEqual(["3", "1"]);
@@ -305,7 +306,7 @@ test("Export CSV downloads one row per metric with A, B, the difference and the 
   expect(lines.slice(0, 2)).toEqual(['"metric","a","b","difference","significance"', '"name","Zimowa wyprzedaż","Brand awareness",,']);
   expect(lines).toContain('"spend",200,30,-0.85,');
   expect(lines).toContain('"ctr",0.026667,0.005,-0.8125,"significant_95"');
-  expect(lines).toContain('"cpl",66.666667,30,-0.55,"too_little_data"');
+  expect(lines).toContain('"cpl",66.666667,,,');
 });
 
 test("the comparison has no WCAG 2.1 AA violations and fits a phone screen", async () => {

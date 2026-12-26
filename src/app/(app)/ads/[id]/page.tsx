@@ -13,6 +13,7 @@ import { Figure, FigureRow } from "@/components/figure";
 import { MetaPreview } from "@/components/meta-preview";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { PeriodNotes } from "@/components/period-notes";
 import { buttonVariants } from "@/components/ui/button";
 import { CTA_TYPES, humaniseCta } from "@/lib/ad-preview";
 import { accessFor, changeHistory } from "@/lib/ad-changes";
@@ -21,7 +22,7 @@ import { renewedIn, scoreRules, scoresFor } from "@/lib/ad-scores";
 import { withoutQueryValues } from "@/lib/db";
 import { syncWindow } from "@/lib/ads-sync";
 import { addDays } from "@/lib/report-period";
-import { ratios } from "@/lib/stats";
+import { NOTHING_BOUGHT, ratios } from "@/lib/stats";
 import { requireMember } from "@/lib/session";
 import { TrendChart } from "../../stats/trend-chart";
 import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
@@ -69,7 +70,7 @@ export default async function AdPage({ params }: Props) {
   const name = found.name ?? found.id;
   const when = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const totals = results.totals;
-  const r = ratios({ ...totals, whole: true, wonValued: totals.won, revenue: totals.revenue ?? 0 });
+  const r = ratios({ ...totals, wonValued: 0, bought: results.costs ? totals : NOTHING_BOUGHT });
   const creative = found.creative;
   const cta = creative?.cta ? ((CTA_TYPES as readonly string[]).includes(creative.cta) ? t(`preview.cta.${creative.cta}`) : humaniseCta(creative.cta)) : null;
 
@@ -137,6 +138,8 @@ export default async function AdPage({ params }: Props) {
             <Figure key={f.key} label={t(`page.metrics.${f.key}`)} value={f.value} />
           ))}
         </FigureRow>
+        <PeriodNotes missing={results.missing} />
+        {!results.costs && results.missing.length === 0 && <p className="mt-1 max-w-prose text-sm text-text-secondary">{t("page.otherGoal")}</p>}
       </Panel>
 
       <div className="grid items-start gap-x-8 gap-y-10 @4xl/main:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
@@ -178,7 +181,7 @@ export default async function AdPage({ params }: Props) {
         </div>
 
         <div className="grid min-w-0 gap-10">
-          <TrendChart days={results.trend} currency={found.currency} />
+          {results.trend.length > 0 && <TrendChart days={results.trend} currency={found.currency} />}
 
           {found.tracked && (
             <Section id="ad-breakdown" title={t("breakdown.title")}>

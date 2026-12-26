@@ -104,6 +104,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
 
   const money = (value: number) => format.number(value, { style: "currency", currency: account.currency });
   const { spend, leads, cpl, otherSpend, target, maxCpl } = tree.totals;
+  // One line for all of it: a row without a figure before says so itself.
+  const { note } = tree;
   const filtered = Boolean(f.q || f.state);
   const clearHref = href({ q: null, state: null });
   const synced = tree.total > 0 || filtered || detail?.lastSyncedAt;
@@ -154,7 +156,20 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             }
           />
         </FigureRow>
-        {tree.total > 0 && !tree.totals.change && <p className="text-xs text-muted-foreground">{t("noBefore")}</p>}
+        {tree.gap ? (
+          <p className="mt-3 max-w-prose text-sm text-text-secondary">
+            {t.rich(tree.gap === "end" ? "ended" : "partial", {
+              time: detail?.lastSyncedAt ? format.dateTime(detail.lastSyncedAt, { dateStyle: "medium", timeStyle: "short" }) : "",
+              link: (chunks) => (
+                <Link href={`/accounts/${account.id}${tree.gap === "end" ? "" : "#backfill-title"}`} className="underline underline-offset-4 hover:text-foreground">
+                  {chunks}
+                </Link>
+              ),
+            })}
+          </p>
+        ) : (
+          tree.total > 0 && note && <p className="text-xs text-muted-foreground">{all(note === "sameHour" || note === "sameHourLeads" ? `analysis.${note}` : `periodNotes.${note}`)}</p>
+        )}
         {tree.unread && (
           <div className="mt-3">
             <LeadsUnreadNote unread={tree.unread} />
@@ -293,7 +308,6 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             stats={store.get(STATS_COOKIE)?.value}
             total={tree.total}
             listed={tree.listed}
-            whole={tree.whole}
             changeable={access === "ok"}
             maxBulk={BULK_MAX}
             here={href({}, f.page)}

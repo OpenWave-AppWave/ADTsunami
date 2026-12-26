@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, inArray, isNotNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { adAccount, adAccountGoal, managerRecommendation, managerRun } from "@/db/schema";
-import { backfillLimit, storedWhole } from "@/lib/ad-backfill";
+import { backfillLimit, gapOf, storedWhole } from "@/lib/ad-backfill";
 import { accessFor, livePlanCampaign, MAY_HAVE_LANDED } from "@/lib/ad-changes";
 import { renewals, scoreRules } from "@/lib/ad-scores";
 import { syncWindow } from "@/lib/ads-sync";
@@ -46,7 +46,8 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
   // ADTsunami made, and what spent nothing in the older data either once that was fetched.
   const olderData = await storedWhole(account.id, backfillLimit(today));
 
-  const known = await leadsOf(account.id, { since: d29, until: today }, { now });
+  // With days missing the account's average is of a part of its spend: only a target the team set says what a lead may cost then.
+  const [known, gap] = await Promise.all([leadsOf(account.id, { since: d29, until: today }, { now }), gapOf(account.id, { since: d29, until: today }, now)]);
   const { rows: goals } = await db.execute<{ id: string; max: string }>(sql`select g.campaign_id id, g.max_cpl max from campaign_goal g join campaign c on c.id = g.campaign_id where c.ad_account_id = ${account.id}`);
   const ownMax = new Map(goals.map((g) => [g.id, Number(g.max)]));
   const maxOf = (campaignId: unknown) => ownMax.get(campaignId as string) ?? null;
@@ -160,7 +161,7 @@ export async function loadFacts(account: Account, rules: ManagerRules, now = new
     budgets.push({ ...h, spend7: num(r.spend7), days7: num(r.days7), leads7: num(r.leads7), daysNearBudget: num(r.near), changedDaysAgo: numOrNull(r.changed) });
   }
 
-  const t = totals.rows[0];
+  const t: Record<string, string | null> = gap ? {} : totals.rows[0];
   const failedTests: Partial<Record<Variable, number>> = {};
   for (const r of tests.rows) failedTests[r.variable as Variable] = num(r.failed);
   return {

@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ad, adAccount, adChange, adDay, adScore, adWindow, appSetting, campaign, lead, metaConnection } from "@/db/schema";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
-import { computeScores, saveScoreRules, scoreDueAccounts, winners } from "@/lib/ad-scores";
+import { computeScores, saveScoreRules, scoreDueAccounts, scoresFor, winners } from "@/lib/ad-scores";
 import { adWindowReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
 import { db } from "@/lib/db";
@@ -34,7 +34,7 @@ async function clean() {
 async function seed() {
   const connectionId = randomUUID();
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native", accountsListedAt: NOW });
-  await db.insert(adAccount).values({ id: "951", name: "Sklep 951", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, lastSyncedAt: NOW });
+  await db.insert(adAccount).values({ id: "951", name: "Sklep 951", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, lastSyncedAt: NOW, storedSince: "2026-11-01" });
   await db.insert(ad).values(["9511", "9512", "9513", "9514"].map((id) => ({ id, adAccountId: "951", campaignId: "c951", name: `Ad ${id}` })));
   const day = (adId: string, offset: number, spend: number, impressions: number, clicks: number) => ({
     adId,
@@ -95,7 +95,7 @@ describe("scoring after a sync", () => {
   it("takes the account's average from lead campaigns alone", async () => {
     await db.insert(campaign).values({ id: "c952", adAccountId: "951", name: "Ruch", status: "active", objective: "OUTCOME_TRAFFIC" });
     await db.insert(adDay).values({ adId: "9520", day: TODAY, adAccountId: "951", campaignId: "c952", spend: "2000", impressions: BigInt(100), clicks: BigInt(100) });
-    const { baseline } = await computeScores({ id: "951", currency: "PLN", timeZone: "Europe/Warsaw" } as Parameters<typeof computeScores>[0], DEFAULT_SCORE_RULES, TODAY, null);
+    const { baseline } = await computeScores({ id: "951", currency: "PLN", timeZone: "Europe/Warsaw" } as Parameters<typeof computeScores>[0], DEFAULT_SCORE_RULES, TODAY, null, NOW);
     expect(baseline).toEqual({ cpl: 640 / 21, cpq: 320 });
   });
 
@@ -156,7 +156,7 @@ describe("scoring after a sync", () => {
     await db.update(ad).set({ id }).where(eq(ad.id, "9512"));
     await db.update(adDay).set({ adId: id }).where(eq(adDay.adId, "9512"));
     await db.update(lead).set({ adId: id }).where(eq(lead.adId, "9512"));
-    const score = async () => (await computeScores({ id: "951", timeZone: "Europe/Warsaw" }, DEFAULT_SCORE_RULES, TODAY, null)).ads.find((a) => a.adId === id);
+    const score = async () => (await computeScores({ id: "951", timeZone: "Europe/Warsaw" }, DEFAULT_SCORE_RULES, TODAY, null, NOW)).ads.find((a) => a.adId === id);
     expect(await score()).toMatchObject({ badge: "loser", spend: 280 });
     const [change] = await db.insert(adChange).values({ connectionId: randomUUID(), source: "native", adAccountId: "951", objectType: "ad", objectId: id, objectName: "x", field: "edit", before: "{}", after: '{"text":"Nowa"}', currency: "PLN", requestedBy: memberId, idempotencyKey: randomUUID() }).returning();
     await db.update(adChange).set({ state: "applied", appliedAt: new Date("2026-12-14T10:00:00Z") }).where(eq(adChange.id, change.id));
@@ -206,15 +206,18 @@ describe("winners", () => {
   it("lists winners most improved first, hides tired ones on request and judges another window from stored figures", async () => {
     const { provider } = reachProvider();
     await scoreDueAccounts({ provider, now: NOW });
-    const list = await winners({ accountId: null, includeTired: true, windowDays: 14 });
+    const list = await winners({ accountId: null, includeTired: true, windowDays: 14 }, NOW);
     // 9513 saves 34 % against the account by CPL, 9511 31 %; both well below.
     expect(list.map((w) => [w.adId, w.tired])).toEqual([
       ["9513", false],
       ["9511", true],
     ]);
     expect(list[0]).toMatchObject({ name: "Ad 9513", accountName: "Sklep 951", currency: "PLN", leads: 7, qualified: 2 });
-    expect((await winners({ accountId: "951", includeTired: false, windowDays: 14 })).map((w) => w.adId)).toEqual(["9513"]);
-    expect(await winners({ accountId: "nope", includeTired: true, windowDays: 14 })).toEqual([]);
+    expect((await winners({ accountId: "951", includeTired: false, windowDays: 14 }, NOW)).map((w) => w.adId)).toEqual(["9513"]);
+    // Its sync stopped 10 days ago: what was cheap then is no winner now.
+    expect(await winners({ accountId: null, includeTired: true, windowDays: 14 }, new Date(NOW.getTime() + 10 * 86_400_000))).toEqual([]);
+    expect([...(await scoresFor(["9513"], new Date(NOW.getTime() + 10 * 86_400_000))).values()]).toMatchObject([{ badge: "learning", tired: false, reasons: [{ kind: "daysMissing" }] }]);
+    expect(await winners({ accountId: "nope", includeTired: true, windowDays: 14 }, NOW)).toEqual([]);
     // Over the last 7 days instead (judged now): account CPL 325 / 18 = 18.06, so 9511 at 15.00 is no winner, 9513 at 10.00 is.
     expect((await winners({ accountId: null, includeTired: true, windowDays: 7 }, NOW)).map((w) => [w.adId, w.cpl, w.tired])).toEqual([["9513", 10, false]]);
   });

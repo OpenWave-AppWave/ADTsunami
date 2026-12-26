@@ -1,17 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
+import { accountEvent, ad, adAccount, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
+import { dayRead } from "@/lib/ad-backfill";
 import { GOALS } from "@/lib/ad-goals";
 import { removeVideoFiles } from "@/lib/ad-videos";
-import { counted } from "@/lib/counted";
+import { counted, otherObjective } from "@/lib/counted";
+import { leadKnowledge } from "@/lib/lead-access";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { imageSize, sniffImage, withoutMetadata } from "@/lib/image-metadata";
 import { buildOf } from "@/lib/manager/builder";
 import { allow } from "@/lib/rate-limit";
+import { addDays } from "@/lib/report-period";
 import * as runware from "@/lib/runware";
 import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
+import { todayIn } from "@/lib/stats";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MAX_PHOTO_PIXELS, MAX_PHOTO_SIDE, MIN_PHOTO_SIDE, TEXT_MODEL, UPLOAD } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
@@ -424,15 +428,22 @@ export async function referenceFor(briefId: string): Promise<CopySource | null> 
 }
 
 /**
- * Known ads with leads in the last 90 days, best first: lowest cost per qualified lead, then lowest CPL (FR-008).
+ * Known ads with leads in the last 90 days, best first: lowest cost per qualified lead, then lowest CPL (FR-008), both over
+ * those of the 90 days that were read: most accounts have only their first 30. No cost for what is not for leads of forms.
  * shortcut: accounts in different currencies are ranked together; split by currency if teams mix them.
  */
 export async function winnerAds() {
+  const today = todayIn([]);
+  const accounts = await db.select({ id: adAccount.id }).from(adAccount);
+  const known = await leadKnowledge(accounts.map((a) => a.id), { since: addDays(today, -89), until: today });
+  const elsewhere = [...known.values()].flatMap((k) => [...k.elsewhere.ad]);
+  const read = sql`${dayRead(sql`(l.created_time at time zone 'UTC' at time zone a.time_zone)::date`)}`;
+  const forms = sql`not coalesce(${otherObjective("c")}, false) and not le.ad_id = any(${sql.param(elsewhere)}::text[])`;
   const { rows } = await db.execute<Record<string, string | boolean | null>>(sql`
     with leads as (
-      select l.ad_id, max(l.ad_account_id) ad_account_id, count(*) leads,
+      select l.ad_id, max(l.ad_account_id) ad_account_id, count(*) leads, count(*) filter (where ${read}) read_leads, count(*) filter (where l.qualified_at is not null and ${read}) read_qualified,
         count(*) filter (where l.qualified_at is not null) qualified, count(*) filter (where l.stage = 'won') won
-      from lead l
+      from lead l left join ad_account a on a.id = l.ad_account_id
       where l.ad_id is not null and ${counted} and l.created_time >= (now() at time zone 'UTC') - interval '90 days'
       group by 1
     ), spend as (
@@ -442,7 +453,7 @@ export async function winnerAds() {
     )
     select le.ad_id, ad.name, coalesce(c.name, ad.campaign_name) campaign_name, a.name ad_account_name, a.currency,
       ad.thumbnail is not null has_thumbnail, s.spend, le.leads, le.qualified, le.won,
-      s.spend / le.leads cpl, case when le.qualified > 0 then s.spend / le.qualified end cost_per_qualified
+      case when ${forms} then s.spend / nullif(le.read_leads, 0) end cpl, case when ${forms} then s.spend / nullif(le.read_qualified, 0) end cost_per_qualified
     from leads le
     left join ad on ad.id = le.ad_id
     left join campaign c on c.id = ad.campaign_id

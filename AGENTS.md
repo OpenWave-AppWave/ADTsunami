@@ -266,7 +266,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   objective is another, or whose results Meta counts elsewhere (a website, a chat, calls), shows "Other goal" in place of a
   verdict and gets no pause or budget proposal; so does an ad that leads there, with its ad set and campaign. Every average
   or rule that judges by the cost of a lead asks `forLeads` (`src/lib/counted.ts`) of its spend and leads.
-  Shown spend, caps and the statistics take every campaign.
+  Shown spend, lead counts and caps take every campaign. The cost of a lead, a meeting, a qualified lead or a customer and
+  ROAS from leads are one number on every page, in the API, digests, alerts and reports: `ratios` divides `Totals.bought`, never the
+  spend and leads shown beside it, and `Totals.otherSpend` says how much went elsewhere. Home, Statistics, digests and the API take a
+  period's figures, changes and notes from one `scopeFigures` (`stats.ts`), which reads the days, the leads and `leadKnowledge` once.
 - The outbox (`notifications.ts`): one row per message and channel, claimed by moving `retry_at` ahead, `sent_at` only once it
   went, so a killed worker loses none. What fails is tried for 24 hours, only for the members it did not reach (`waiting_for`); a channel
   that is down pauses as a whole (`notification_pause`) until the first message goes. `prepare` and `leadFacts` drop what is no
@@ -280,22 +283,26 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - People do not add up over days or objects: reach and unique outbound clicks come only from one read of the whole period
   (`readPeriod`), their totals only from Meta's row of the account, open campaign or ad set and only while the list holds
   everything that was shown in it, and frequency and the cost of a unique click use the impressions and spend of that same
-  read. They are read only when shown, sorted by or exported (`needsPeriod`), after the page has rendered; a failed or slow
+  read; Statistics and the comparison take theirs from the same place (`readObject`). They are read only when shown, sorted by or exported (`needsPeriod`), after the page has rendered; a failed or slow
   read shows "—" with one line why. Through Zernio these reads take at most 20 queries an hour per ad account, so the sync has room.
-- A period is whole only when `storedWhole` (`ad-backfill.ts`) says so, and everything that asks whether days are stored asks
-  it: a day that was never fetched has no row to be unknown in. It compares with `ad_account.stored_since`, which the sync
-  starts anew after a break longer than its window and "Fetch older data" moves back, month by month to Meta's limit. Without it, or with a day of the row stored before they were read, outbound clicks, purchases and ROAS are
+- A period is whole only when `periodGap` (`ad-backfill.ts`; `gapOf`, `missingDays` and `dayRead` ask it too) says so, and
+  everything that asks whether days are stored asks it: a day that was never fetched has no row to be unknown in. It must begin
+  at `ad_account.stored_since` or later, which the sync starts anew after a break longer than its window and "Fetch older data"
+  moves back, month by month to Meta's limit, and end before the last sync ran (today: within 6 hours; a day just ended: a sync of its last 90 minutes will do). An account whose
+  period is not whole has no cost, ROAS, verdict, score or change. The totals of its currency leave it out and name it (`scopePeriod`,
+  `PeriodNotes`); one that lacks only the period before is left out of the changes, on both sides, and one with leads that are not known out of those of leads and costs. With no whole account left, costs and changes are
+  a dash, spend is what was read ("as of", a dash in a digest) and leads stay. An open alert stays open until its whole window is unread, then it is closed as unchecked. `storedWhole` knows only the beginning. Without a whole period, or with a day of the row stored before they were read, outbound clicks, purchases and ROAS are
   null (`sumsOf`, `ratiosOf`; `orderBy` in `ads-tree.ts` for sorting), and the page points to "Fetch older data". Purchases,
   their value and ROAS by Meta are null also when Meta reported no purchase at all, so null there never means one of the two for
-  sure. In Statistics and the dashboard `Totals.whole` does the same for ROAS. ROAS from leads needs known leads that come into the app, and totals take only what leads are bought with (as `cac`).
+  sure. ROAS from leads needs known leads that come into the app, and totals take only what leads are bought with (as `cac`).
 - The analysis panel (feature 027) adds no rule of its own: verdicts, tired ads, rejected ads (`rejectedAds`) and what is
   known of leads come from where they are. `splitCost` splits the change of the cost per lead so that the campaigns' parts add
   up to it exactly (the method is in its comment); keep that when you touch it. Every cost and change needs both periods
-  stored whole: from `ad_account.stored_since` on, and up to a sync that ran after the last day ended (today: within 6 hours).
-  A period that runs into today is compared with the same hours of the one before: its leads are counted up to that hour and
+  stored whole (`periodGap`).
+  A period that runs into today is compared with the same hours of the one before, on this page as on Home, in Statistics, Campaigns
+  and digests (`cellsOf` counts it, `tells` says what may be compared): its leads are counted up to that hour and
   the spend and views of its last day scaled by it, an estimate the page names, and one too rough for a period under 7 days (`tooEarly`): there only leads are compared. Reach cannot be scaled and is not compared.
-  Meetings, qualified and won leads of the period before count as they stood after the same time, so its numbers can be
-  lower than in Statistics. The sentence blames nothing on chance: one or two leads are no change, and leads that went with
+  Meetings, qualified and won leads of the period before count as they stood after the same time, everywhere. The sentence blames nothing on chance: one or two leads are no change, and leads that went with
   the spend at the same cost are neither better nor worse. Reach is read after the page, the segments once they are in view. An old address with analysis filters
   (`/accounts/<id>?level=…`, `isAnalysisQuery`) leads to `/analysis/details`.
 - PDF reports (feature 028): a draft is made only when every live read answered, or the member was told what is missing and

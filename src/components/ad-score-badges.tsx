@@ -41,7 +41,7 @@ export function AdScoreBadges({ score, className }: { score: ScoreForBadges | nu
       {shown.map((key) => {
         const reasons = score.reasons.filter((r) => FATIGUE.includes(r.kind) === (key === "tired"));
         const why = reasons[0]?.kind;
-        const label = t(why === "otherGoal" || why === "leadsUnread" ? why : key);
+        const label = t(why === "otherGoal" ? why : why === "leadsUnread" || why === "daysMissing" ? "leadsUnread" : key);
         // No reason stored: the badge alone, never an empty tooltip.
         if (reasons.length === 0) {
           return (

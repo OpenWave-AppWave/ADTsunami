@@ -13,7 +13,7 @@ import { compose, inbox, sql, knowLeads } from "./mail";
 //   Ewa Minione     a meeting 3 days ago, then qualified (stored)
 //   Jan Bez         no meeting
 //
-// so 3 of 4 leads had a meeting (75 %), PLN 230.00 / 3 = PLN 76.67 per meeting, and 2 of 3 came. Runs after the
+// so 3 of 4 leads had a meeting (75 %), PLN 200.00 / 3 = PLN 66.67 per meeting (9002 is not for leads), and 2 of 3 came. Runs after the
 // comparison spec in the shared ads chain and sets up all it needs, so it also runs alone (`--no-deps`).
 test.describe.configure({ mode: "serial" });
 
@@ -217,7 +217,7 @@ test("statistics and the dashboard count meetings and their cost", async () => {
   await expect(tile(tiles, ts.tiles.spend)).toContainText("PLN 230.00");
   await expect(tile(tiles, ts.tiles.meetings)).toContainText("3");
   await expect(tile(tiles, ts.tiles.meetingRate)).toContainText("75%");
-  await expect(tile(tiles, ts.tiles.costPerMeeting)).toContainText("PLN 76.67");
+  await expect(tile(tiles, ts.tiles.costPerMeeting)).toContainText("PLN 66.67");
   await expect(tile(tiles, ts.tiles.showRate)).toContainText("66.67%");
   const funnel = page.getByRole("list", { name: ts.funnel.listLabel });
   await expect(funnel.getByRole("listitem").filter({ hasText: ts.funnel.steps.meetings })).toContainText("3");
@@ -228,7 +228,7 @@ test("statistics and the dashboard count meetings and their cost", async () => {
   await page.goto("/?scope=account%3A1001");
   const home = page.getByRole("region", { name: en.dashboard.tiles.title });
   await expect(home.getByRole("list", { name: en.dashboard.funnel.title }).getByRole("listitem").filter({ hasText: ts.funnel.steps.meetings })).toContainText("3");
-  await expect(tile(home, ts.tiles.costPerMeeting)).toContainText("PLN 76.67");
+  await expect(tile(home, ts.tiles.costPerMeeting)).toContainText("PLN 66.67");
   const waiting = page.getByRole("region", { name: en.dashboard.waiting.title });
   await expect(waiting.getByRole("link", { name: new RegExp(`^${en.dashboard.waiting.meetingsToday} \\d+$`) })).toHaveAttribute("href", "/leads?view=meetings&when=upcoming");
   await expect(waiting).not.toContainText(LEADS.ola);

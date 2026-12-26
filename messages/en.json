@@ -220,7 +220,7 @@
     },
     "ads": {
       "title": "Best and worst ads",
-      "rule": "By cost per lead, ads with enough data in the period: spend of at least {multiple} × the average cost per lead or {leads} leads.",
+      "rule": "By cost per lead, ads for leads with all their leads known and enough data in the period: spend of at least {multiple} × their average cost per lead or {leads} leads.",
       "top": "Best",
       "bottom": "Worst",
       "empty": "No ad has enough data in this period yet. Pick a longer period or check back in a few days.",
@@ -269,7 +269,6 @@
       "empty": "There are no leads in this period yet, so the funnel is empty. It fills in once someone submits an ad form."
     },
     "title": "Home",
-    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with.",
     "mail": {
       "unconfirmed": "System mail is stopped: confirm the server",
       "changed": "System mail goes through {host}, set by {name}"
@@ -1878,7 +1877,7 @@
         "deleting": "Deleting the view…"
       },
       "window": "Meta no longer refreshes days before {date}: their figures are final.",
-      "notStored": "Days before {date} are not stored yet.",
+      "notStored": "Days before {date} are not stored yet, so the cost of a lead and verdicts are not shown.",
       "lanes": {
         "scale": "Scale",
         "watch": "Watch",
@@ -1918,7 +1917,8 @@
         "noSpend": "{leads, plural, one {# lead} other {# leads}} but no spend stored for this period",
         "otherGoal": "Not for leads from forms: not judged by cost per lead",
         "leadsUnread": "We cannot be sure we have all its leads: not judged by them",
-        "changed": "Changed within this period: to judge it, pick a period from the next day on"
+        "changed": "Changed within this period: to judge it, pick a period from the next day on",
+        "daysMissing": "Days of this period are missing: not judged"
       },
       "quadrant": {
         "title": "Spend and cost per lead",
@@ -2174,7 +2174,8 @@
       "managerLink": "Manager plan",
       "managerLine": "{account}: {items}",
       "autopilotLine": "Autopilot – {account}: {name}, {before} → {after}",
-      "leadsUnread": "{account}: {count, plural, one {# ad is} other {# ads are}} not judged, because we cannot be sure we have all their leads."
+      "leadsUnread": "{account}: {count, plural, one {# ad is} other {# ads are}} not judged, because we cannot be sure we have all their leads.",
+      "daysMissing": "{account}: figures for part of this period are missing, so spend, costs and changes in its currency are not given."
     }
   },
   "leads": {
@@ -2781,7 +2782,8 @@
         "revenue": "Revenue",
         "roas": "ROAS"
       },
-      "partial": "Account {account}: some days of this period are missing, so frequency and ROAS are not worked out. <link>Fetch older data</link>"
+      "partial": "Account {account}: some days of this period are missing, so the cost of a lead and ROAS are not worked out, and spend is not compared. <link>Fetch older data</link>",
+      "ended": "Account {account}: the figures end before this period does, so the cost of a lead and ROAS are not worked out, and spend is not compared. <link>Account page</link>"
     },
     "delta": {
       "up": "Up {value} on A",
@@ -2965,7 +2967,8 @@
       "until": "To",
       "rangeHelp": "Up to 366 days.",
       "rangeInvalid": "This range does not work: the start must come first and it can span at most 366 days. Showing the last 30 days.",
-      "organic": "Include organic leads"
+      "organic": "Include organic leads of all Pages",
+      "organicHelp": "Organic leads are only in the key numbers and the funnel. Costs, the trend and the breakdown leave them out."
     },
     "tiles": {
       "title": "Key numbers",
@@ -3073,10 +3076,9 @@
       "spend": "Spend",
       "leads": "Leads",
       "spendChart": "{unit, select, week {Weekly} other {Daily}} spend",
-      "leadsChart": "{unit, select, week {Weekly} other {Daily}} leads"
-    },
-    "noCompare": "The previous period has no data, so there is nothing to compare these numbers with.",
-    "partial": "Some days of this period are missing, so ROAS is not worked out. Fetch older data on the ad account's page."
+      "leadsChart": "{unit, select, week {Weekly} other {Daily}} leads",
+      "leadsCount": "{count, plural, one {# lead} other {# leads}}"
+    }
   },
   "winners": {
     "title": "Winners",
@@ -3095,7 +3097,7 @@
       "tired": "Tired creatives",
       "hideTired": "Hide tired creatives"
     },
-    "rule": "Winner: CPL at most {ratio} × the account average with at least {leads} leads, or cost per qualified lead at most {ratio} × the average with {qualified} qualified, over the last {days} days.",
+    "rule": "Winner: CPL at most {ratio} × the account average with at least {leads} leads, or cost per qualified lead at most {ratio} × the average with {qualified} qualified, over the last {days} days. An ad over the max CPL of its campaign is not a winner.",
     "changeRules": "Change the rules",
     "list": {
       "title": "Winning ads: {count}",
@@ -3249,7 +3251,8 @@
       },
       "leadsTitle": "Latest leads",
       "noLeads": "No leads from this ad yet.",
-      "inCampaign": "Campaign “{campaign}”"
+      "inCampaign": "Campaign “{campaign}”",
+      "otherGoal": "This ad does not collect leads from forms, so the cost of its lead is not worked out."
     },
     "score": {
       "title": "Ad score",
@@ -3361,7 +3364,9 @@
       "ctrDrop": "CTR over 3 days {recent} vs {before} in the 7 days before ({change})",
       "cplRise": "CPL over 7 days {recent} vs {before} the week before ({change})",
       "otherGoal": "This ad is not for leads from forms, so it is not judged by leads and their cost.",
-      "leadsUnread": "We cannot be sure we have all leads of this ad, so it is not judged by them and their cost."
+      "leadsUnread": "We cannot be sure we have all leads of this ad, so it is not judged by them and their cost.",
+      "daysMissing": "Days of the scored period are missing, so the ad is not judged.",
+      "overMax": "Not a winner: CPL {value} is over the max CPL of its campaign, {base} ({change})."
     }
   },
   "changes": {
@@ -3696,7 +3701,6 @@
       "roasLeads": "ROAS from leads"
     },
     "listed": "Total listed",
-    "noBefore": "The previous period has no complete data, so these numbers have nothing to compare with.",
     "creatives": {
       "label": "Ads with the highest spend",
       "none": "No ads"
@@ -3843,7 +3847,8 @@
       "slow": "Meta is taking long to answer with reach and unique clicks. Refresh the page in a moment.",
       "unavailable": "Reach and unique clicks could not be read from Meta. Refresh the page in a few minutes."
     },
-    "partial": "Some days of this period are missing, so purchases, outbound clicks, ROAS and the total reach are not shown. <link>Fetch older data</link>"
+    "partial": "Some days of this period are missing, so the cost of a lead, verdicts, changes, purchases, outbound clicks, ROAS and the total reach are not shown. <link>Fetch older data</link>",
+    "ended": "The figures end on {time}, before this period does, so the cost of a lead, verdicts, changes, purchases, outbound clicks, ROAS and the total reach are not shown. <link>Account page</link>"
   },
   "campaignPage": {
     "fallbackTitle": "Campaign",
@@ -4017,7 +4022,8 @@
     },
     "resolved": {
       "title": "Resolved in the last 30 days",
-      "resolvedAt": "Resolved"
+      "resolvedAt": "Resolved",
+      "unchecked": "Closed, because it can no longer be checked: the account stopped syncing."
     },
     "rules": {
       "title": "Rules",
@@ -5299,7 +5305,7 @@
         "leads": "The others together {direction, select, up {lost} other {gained}} {rest}."
       }
     },
-    "sameAge": "Qualified and won leads and ROAS of the previous period are counted as they stood after the same time. They may be lower than in Statistics.",
+    "sameAge": "Qualified and won leads and ROAS of the previous period are counted as they stood after the same time.",
     "opens": {
       "campaigns": "open in Campaigns",
       "stats": "open in Statistics"
@@ -5659,5 +5665,21 @@
     "removeTitle": "Delete this report?",
     "removeBody": "{name}. Its figures, comment and PDF file will be gone. This cannot be undone.",
     "removed": "Report deleted."
+  },
+  "periodNotes": {
+    "without": {
+      "start": "Without {account}: we do not have its figures from before {date}.",
+      "end": "Without {account}: we do not have its figures from {time} on.",
+      "never": "Without {account}: there are no figures of it yet."
+    },
+    "partly": {
+      "start": "{account}: the figures only begin on {date}, so the cost of a lead, verdicts and changes are not shown.",
+      "end": "{account}: the spend is as of {time}, so the cost of a lead, verdicts and changes are not shown.",
+      "never": "{account}: there are no figures yet, so the cost of a lead, verdicts and changes are not shown."
+    },
+    "withoutBefore": "The changes leave out: {accounts}. We do not have the figures of the previous period.",
+    "noBefore": "The previous period has no complete data, so these numbers have nothing to compare with.",
+    "empty": "The previous period has no data, so there is nothing to compare these numbers with.",
+    "withoutLeads": "The changes of leads and costs leave out: {accounts}. We do not know all the leads there."
   }
 }

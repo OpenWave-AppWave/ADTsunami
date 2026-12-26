@@ -31,7 +31,7 @@ beforeEach(async () => {
   await clean();
   connectionId = randomUUID();
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Meta", leadScopesOk: true, leadPages: [page("4001", true), page("4002", true)] });
-  await db.insert(adAccount).values({ ...account, name: "Konto 2301", status: 1, tracked: true, connectionId, lastSyncedAt: new Date() });
+  await db.insert(adAccount).values({ ...account, name: "Konto 2301", status: 1, tracked: true, connectionId, lastSyncedAt: new Date(), storedSince: period.since });
   await db.insert(campaign).values(["41", "42"].map((id) => ({ id, adAccountId: account.id, name: `Kampania ${id}`, status: "active" as const, objective: "OUTCOME_LEADS" })));
   await db.insert(ad).values(["1", "2"].map((n) => ({ id: `5${n}`, adAccountId: account.id, campaignId: `4${n}`, adsetId: `6${n}`, name: `Reklama ${n}`, status: "active" as const, creative: creative(n) })));
   await db.insert(adDay).values(["1", "2"].map((n) => ({ adId: `5${n}`, day: TODAY, adAccountId: account.id, campaignId: `4${n}`, adsetId: `6${n}`, spend: "300", impressions: BigInt(1000), clicks: BigInt(20), results: n === "1" ? "10" : "0", resultType: "lead" })));
@@ -221,7 +221,7 @@ describe("while the leads of one ad are not known", () => {
 
   it("the digest ranks the others and says how many ads it left out; the suggested budget goes by the known ones", async () => {
     await lose();
-    expect(await digestData("weekly", period, period)).toMatchObject({ leadsUnread: [{ account: "Konto 2301", ads: 1 }], currencies: [{ now: { spend: 600 }, best: [{ id: "51" }], worst: [] }] });
+    expect(await digestData("weekly", period)).toMatchObject({ leadsUnread: [{ account: "Konto 2301", ads: 1 }], currencies: [{ now: { spend: 600 }, best: [{ id: "51" }], worst: [] }] });
     await db.update(adAccountGoal).set({ targetCpl: null }).where(eq(adAccountGoal.adAccountId, account.id));
     expect(await suggestedBudget(account.id)).toMatchObject({ basis: "average", cpl: 30 });
   });
@@ -252,7 +252,7 @@ describe("a lead campaign whose leads come in elsewhere", () => {
       expect(view.totals).toMatchObject({ spend: 600, cpl: 30, otherSpend: 300 });
     }
     expect((await scores())["52"]).toMatchObject({ badge: "learning", reasons });
-    const { currencies } = await digestData("weekly", period, period);
+    const { currencies } = await digestData("weekly", period);
     expect(currencies[0]).toMatchObject({ now: { spend: 600 }, best: [{ id: "51" }], worst: [] });
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digestDue, digestPeriod, localTime } from "./report-period";
+import { digestDue, digestPeriod, lastDays, localTime } from "./report-period";
 
 const WARSAW = "Europe/Warsaw";
 
@@ -11,17 +11,23 @@ describe("localTime", () => {
   });
 });
 
+describe("lastDays", () => {
+  it("ends today in the account's time zone", () => {
+    expect(lastDays(1, new Date("2026-12-15T23:30:00Z"), WARSAW)).toEqual({ since: "2026-12-16", until: "2026-12-16" });
+    expect(lastDays(7, new Date("2026-12-15T23:30:00Z"), "UTC")).toEqual({ since: "2026-12-09", until: "2026-12-15" });
+  });
+});
+
 describe("digestPeriod", () => {
   it("daily: yesterday in the team time zone, against the day before", () => {
     expect(digestPeriod("daily", new Date("2026-12-16T07:00:00Z"), WARSAW)).toEqual({
       key: "daily:2026-12-15",
       period: { since: "2026-12-15", until: "2026-12-15" },
-      previous: { since: "2026-12-14", until: "2026-12-14" },
     });
   });
 
   it("weekly: the Monday–Sunday before the current week, whatever day it is", () => {
-    const expected = { key: "weekly:2026-12-07", period: { since: "2026-12-07", until: "2026-12-13" }, previous: { since: "2026-11-30", until: "2026-12-06" } };
+    const expected = { key: "weekly:2026-12-07", period: { since: "2026-12-07", until: "2026-12-13" } };
     expect(digestPeriod("weekly", new Date("2026-12-14T07:00:00Z"), WARSAW)).toEqual(expected);
     expect(digestPeriod("weekly", new Date("2026-12-20T22:00:00Z"), WARSAW)).toEqual(expected);
   });
@@ -31,7 +37,6 @@ describe("digestPeriod", () => {
     expect(digestPeriod("weekly", new Date("2026-03-30T06:00:00Z"), WARSAW)).toEqual({
       key: "weekly:2026-03-23",
       period: { since: "2026-03-23", until: "2026-03-29" },
-      previous: { since: "2026-03-16", until: "2026-03-22" },
     });
   });
 });

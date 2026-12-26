@@ -20,7 +20,7 @@ import { loadFacts } from "@/lib/manager/plan";
 import { managerAccounts } from "@/lib/manager/view";
 import { sendPendingNotifications } from "@/lib/notifications";
 import { addDays } from "@/lib/report-period";
-import { breakdown, periodTotals, sameTimeYesterday, trend } from "@/lib/stats";
+import { figuresOf, rowsOf, totalsOf, trendOf } from "@/test/scope";
 import { createMember } from "@/lib/team";
 import { knowLeads } from "@/test/leads-known";
 
@@ -49,7 +49,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clean();
-  await db.insert(adAccount).values({ ...account, status: 1, tracked: true });
+  await db.insert(adAccount).values({ ...account, status: 1, tracked: true, storedSince: addDays(TODAY, -120), lastSyncedAt: NOW });
   // Its own daily budget: the plan then reads nothing live.
   await db.insert(campaign).values({ id: "c951", adAccountId: "951", name: "Zima", status: "active", dailyBudget: "100" });
   await db.insert(ad).values({ id: "9511", adAccountId: "951", campaignId: "c951", adsetId: "s951", name: "Zima - karuzela", creativeId: "cr951", status: "active" });
@@ -81,16 +81,16 @@ async function figures() {
   const adPage = await adResults({ id: "9511", adAccountId: "951", timeZone: account.timeZone, currency: "PLN" });
   await db.delete(alert);
   await evaluateAlerts(NOW, { reach: async () => ({ ok: true, value: {} }) as never });
-  const digest = await digestData("weekly", period, { since: addDays(TODAY, -19), until: addDays(TODAY, -10) });
+  const digest = await digestData("weekly", period);
   return {
-    totals: await periodTotals(scope, period, false),
-    currencyTotals: await periodTotals({ kind: "currency", currency: "PLN" }, period, true),
-    yesterday: await sameTimeYesterday(scope, TODAY, NOW),
-    byCampaign: await breakdown("campaign", scope, period),
-    byAdset: await breakdown("adset", scope, period),
-    byAd: await breakdown("ad", scope, period),
-    byCreative: await breakdown("creative", scope, period),
-    trend: await trend(scope, period),
+    totals: await totalsOf(scope, period),
+    currencyTotals: await totalsOf({ kind: "currency", currency: "PLN" }, period, true),
+    yesterday: (await figuresOf(scope, { since: TODAY, until: TODAY }, { now: NOW })).before,
+    byCampaign: await rowsOf("campaign", scope, period),
+    byAdset: await rowsOf("adset", scope, period),
+    byAd: await rowsOf("ad", scope, period),
+    byCreative: await rowsOf("creative", scope, period),
+    trend: await trendOf(scope, period),
     analysis: await analysisRows(account, { period, level: "ad", campaign: null, adset: null, status: null, format: null, tired: false }),
     analysisTotals: await accountTotals(account, period),
     treeRows: tree.rows,

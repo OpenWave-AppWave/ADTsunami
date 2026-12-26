@@ -21,6 +21,8 @@ const emails = (key: string) => `report-${key}.${tag}@db-test.example`;
 const NOW = new Date("2026-12-16T11:00:00Z");
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+// Read whole for as long as these tests play.
+const synced = { storedSince: "2026-11-01", lastSyncedAt: later(3 * 24 * 60) };
 let ids: Record<"a" | "b" | "c", string>;
 let connectionId: string;
 
@@ -54,8 +56,8 @@ beforeEach(async () => {
   connectionId = randomUUID();
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native", accountsListedAt: new Date() });
   await db.insert(adAccount).values([
-    { id: "801", name: "Sklep 801", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, amountSpentMinor: BigInt(95000), spendCapMinor: BigInt(100000) },
-    { id: "802", name: "Shop 802", status: 1, currency: "EUR", timeZone: "Europe/Berlin", tracked: true },
+    { id: "801", name: "Sklep 801", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, amountSpentMinor: BigInt(95000), spendCapMinor: BigInt(100000), ...synced },
+    { id: "802", name: "Shop 802", status: 1, currency: "EUR", timeZone: "Europe/Berlin", tracked: true, ...synced },
     { id: "803", name: "Untracked 803", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: false },
   ]);
   await db.insert(campaign).values([
@@ -350,7 +352,7 @@ describe("digests", () => {
     await db.insert(ad).values({ id: "8032", adAccountId: "801", campaignId: "803002", name: "Ruch - film" });
     await db.insert(adDay).values({ adId: "8032", day: "2026-12-13", adAccountId: "801", campaignId: "803002", spend: "300", impressions: BigInt(100), clicks: BigInt(9) });
     try {
-      const { currencies } = await digestData("weekly", { since: "2026-12-07", until: "2026-12-13" }, { since: "2026-11-30", until: "2026-12-06" });
+      const { currencies } = await digestData("weekly", { since: "2026-12-07", until: "2026-12-13" });
       expect(currencies.find((c) => c.currency === "PLN")).toMatchObject({ now: { spend: 350 }, best: [{ id: "8011" }], worst: [] });
     } finally {
       await db.delete(adDay).where(eq(adDay.adId, "8032"));
@@ -376,6 +378,22 @@ describe("digests", () => {
     await sendDueDigests(new Date(MONDAY.getTime() + 287 * 60_000), out.send, out.post);
     await sendDueDigests(new Date(MONDAY.getTime() + 400 * 60_000), out.send, out.post);
     expect(ours(out.mails).map((m) => m.to)).toEqual([emails("c")]);
+  });
+
+  it("a later try has the figures of then: an account left out in the morning is in it once its sync ran", async () => {
+    await saveNotificationPreferences(ids.c, { leadAlerts: "off", digest: "daily", alerts: true });
+    const [{ lastSyncedAt }] = await db.select({ lastSyncedAt: adAccount.lastSyncedAt }).from(adAccount).where(eq(adAccount.id, "801"));
+    const texts: string[] = [];
+    const later = new Date(MONDAY.getTime() + 11 * 60_000);
+    try {
+      await db.update(adAccount).set({ lastSyncedAt: new Date("2026-12-12T12:00:00Z") }).where(eq(adAccount.id, "801"));
+      await sendDueDigests(MONDAY, async (m) => (texts.push(...ours(m).map((x) => x.text)), m.map(() => "connection_refused" as const)));
+      await db.update(adAccount).set({ lastSyncedAt: later }).where(eq(adAccount.id, "801"));
+      await sendDueDigests(later, async (m) => (texts.push(...ours(m).map((x) => x.text)), m.map(() => null)));
+    } finally {
+      await db.update(adAccount).set({ lastSyncedAt }).where(eq(adAccount.id, "801"));
+    }
+    expect(texts.map((text) => /50[.,]00/.test(text))).toEqual([false, true]);
   });
 
   it("post the weekly Slack summary once when the team turned it on; the CLI helper sends one member's digest once", async () => {

@@ -39,7 +39,7 @@ beforeAll(async () => {
   const secret = encryptSecret(JSON.stringify({ appSecret, token }), `meta_connection:${connectionId}:secret`);
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Meta app", appId: "1234567890", secret, canWrite: true });
   await db.insert(adAccount).values([
-    { id: ACCOUNT, name: "Sklep 981", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId },
+    { id: ACCOUNT, name: "Sklep 981", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, storedSince: day(29), lastSyncedAt: new Date() },
     { id: "982", name: "Inne 982", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId },
   ]);
   await db.insert(campaign).values([

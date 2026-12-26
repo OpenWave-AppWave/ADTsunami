@@ -3,10 +3,10 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adAccount, metaConnection, type PeriodLevel, periodCache } from "@/db/schema";
 import type { Outcome, PeriodById } from "@/lib/ads-types";
-import { accountReach, objectReach, type Provider } from "@/lib/ads-sync";
+import type { Provider } from "@/lib/ads-sync";
 import { db } from "@/lib/db";
 import { insightsReach } from "@/lib/meta-graph";
-import { knownPeriod, readPeriod } from "@/lib/period-figures";
+import { knownPeriod, readObject, readPeriod } from "@/lib/period-figures";
 
 // Feature 026: Meta's figures of a whole period, read once per account, level and period. These tests own the ads tables.
 const connectionId = randomUUID();
@@ -166,11 +166,20 @@ describe("answers of Meta itself", () => {
     await db.update(metaConnection).set({ waitUntil: null });
   });
 
-  it("a reach Meta leaves out is unknown in Statistics and in the comparison too, never 0", async () => {
-    const { since, until } = fresh();
-    expect(await accountReach(ACCOUNT, since, until, { provider: native({ impressions: "5000", spend: "10" }) })).toBeNull();
-    expect(await objectReach("campaign", ACCOUNT, `${ACCOUNT}1`, since, until, { provider: native({ campaign_id: `${ACCOUNT}1`, impressions: "5000" }) })).toBeNull();
-    const other = fresh();
-    expect(await accountReach(ACCOUNT, other.since, other.until, { provider: native({ reach: "0", impressions: "0" }) })).toBe(0);
+  it("Statistics, the comparison and Campaigns read one and the same reach, and one Meta leaves out is unknown, never 0", async () => {
+    const period = fresh();
+    let reach = 1000;
+    const provider = async () => ({ reach: async () => ({ ok: true, value: { objects: { [ACCOUNT]: { ...FIGURES, reach } } } }) }) as unknown as Provider;
+    const statistics = async () => (await readObject(randomUUID(), ACCOUNT, period, "account", ACCOUNT, { provider })).figures?.reach;
+    expect(await statistics()).toBe(1000);
+    reach = 1400;
+    expect(await readPeriod(randomUUID(), ACCOUNT, period, ["account"], { provider })).toBeNull();
+    expect((await knownPeriod(ACCOUNT, period, ["account"])).account?.[ACCOUNT]?.reach).toBe(1000);
+    expect(await statistics()).toBe(1000);
+    const [none, zero] = [fresh(), fresh()];
+    expect(await readObject(randomUUID(), ACCOUNT, none, "account", ACCOUNT, { provider: native({ impressions: "5000", spend: "10" }) })).toEqual({ figures: null, error: null });
+    expect(await readObject(randomUUID(), ACCOUNT, none, "campaign", `${ACCOUNT}1`, { provider: native({ campaign_id: `${ACCOUNT}1`, impressions: "5000" }) })).toEqual({ figures: null, error: null });
+    expect((await readObject(randomUUID(), ACCOUNT, zero, "account", ACCOUNT, { provider: native({ reach: "0", impressions: "0" }) })).figures?.reach).toBe(0);
+    expect(await readObject(randomUUID(), ACCOUNT, fresh(), "account", ACCOUNT, { provider: async () => null })).toEqual({ figures: null, error: "unavailable" });
   });
 });

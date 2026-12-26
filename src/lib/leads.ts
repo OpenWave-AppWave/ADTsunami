@@ -8,6 +8,7 @@ import { toStorable } from "@/lib/storable";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { hmacsOf } from "@/lib/connect/people";
 import { queueOceanEvents } from "@/lib/jobs";
+import { addDays } from "@/lib/report-period";
 import { derivedKeys } from "@/lib/secrets";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 
@@ -58,7 +59,7 @@ export type LeadFilters = {
 };
 
 // Years before 2000 are ignored like other invalid values (Postgres has no year 0).
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).transform((v) => new Date(`${v}T00:00:00Z`)).refine((d) => !Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 2000);
+const day = z.iso.date().refine((d) => d >= "2000");
 const filterParams = z.object({
   stage: z.enum(LEAD_STAGES).optional().catch(undefined),
   owner: z.string().max(100).optional().catch(undefined),
@@ -72,19 +73,20 @@ const filterParams = z.object({
   when: z.enum(MEETING_TIMES).optional().catch(undefined),
 });
 
-/** The start of tomorrow in the app's time zone (Europe/Warsaw, as `src/i18n/request.ts`). */
-export function endOfToday(now = new Date()): Date {
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(now);
-  const next = new Date(`${day}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
+/** When a day (YYYY-MM-DD) begins in the app's time zone (Europe/Warsaw, as `src/i18n/request.ts`). */
+function startOfDay(day: string): Date {
+  const utc = new Date(`${day}T00:00:00Z`);
   // Warsaw is UTC+1 or +2: midnight there is 22:00 or 23:00 UTC the day before.
-  const offset = (d: Date) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Warsaw", hour: "numeric", hourCycle: "h23" }).format(d));
-  return new Date(next.getTime() - offset(next) * 3_600_000);
+  const offset = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Warsaw", hour: "numeric", hourCycle: "h23" }).format(utc));
+  return new Date(utc.getTime() - offset * 3_600_000);
 }
+
+/** The start of tomorrow in the app's time zone. */
+export const endOfToday = (now = new Date()): Date => startOfDay(addDays(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(now), 1));
 
 /**
  * The filters from a query string (the list page and the export use the same names): stage, owner (`mine`, `nobody` or
- * a member id), adAccount, campaign, from and to (YYYY-MM-DD, both inclusive, UTC days), q. Invalid values are ignored.
+ * a member id), adAccount, campaign, from and to (YYYY-MM-DD, both inclusive, days in Warsaw as the list shows them), q. Invalid values are ignored.
  */
 export function parseLeadFilters(params: URLSearchParams | Record<string, string | string[] | undefined>, memberId: string, now = new Date()): LeadFilters {
   const raw = params instanceof URLSearchParams ? Object.fromEntries(params) : Object.fromEntries(Object.entries(params).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
@@ -94,8 +96,8 @@ export function parseLeadFilters(params: URLSearchParams | Record<string, string
     ownerId: p.owner === "mine" ? memberId : p.owner || undefined,
     adAccountId: p.adAccount,
     campaignId: p.campaign,
-    from: p.from,
-    to: p.to ? new Date(p.to.getTime() + 86_400_000) : undefined,
+    from: p.from ? startOfDay(p.from) : undefined,
+    to: p.to ? startOfDay(addDays(p.to, 1)) : undefined,
     q: p.q || undefined,
     view: p.view === "all" ? undefined : p.view,
     memberId,

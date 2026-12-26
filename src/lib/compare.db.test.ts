@@ -1,13 +1,13 @@
+import { rowsOf } from "@/test/scope";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ad, adAccount, adDay, adset, campaign, lead, metaConnection } from "@/db/schema";
-import { objectReach } from "@/lib/ads-sync";
 import { bestAds, compareObject, compareOptions, sideFigures, storedSetup } from "@/lib/compare";
 import { metricValues } from "@/lib/compare-view";
 import { db } from "@/lib/db";
 import { addDays } from "@/lib/report-period";
-import { breakdown } from "@/lib/stats";
+import {  } from "@/lib/stats";
 import { knowLeads } from "@/test/leads-known";
 
 // Feature 016: one side of a comparison counts as `/stats` does with its ad account as the scope. These tests own the
@@ -19,7 +19,7 @@ const connectionId = randomUUID();
 
 async function clean() {
   await db.execute(
-    sql`delete from reach_cache; delete from lead_event; delete from lead; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`,
+    sql`delete from period_cache; delete from lead_event; delete from lead; delete from ad_day; delete from adset; delete from ad; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection`,
   );
 }
 
@@ -27,7 +27,7 @@ beforeAll(async () => {
   await clean();
   await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Native", accountsListedAt: new Date() });
   await db.insert(adAccount).values([
-    { id: "951", name: "Sklep 951", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, storedSince: "2026-11-25" },
+    { id: "951", name: "Sklep 951", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, storedSince: "2026-11-25", lastSyncedAt: new Date() },
     { id: "952", name: "Shop 952", status: 1, currency: "EUR", timeZone: "Europe/Berlin", tracked: true },
     { id: "953", name: "Old 953", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: false },
   ]);
@@ -112,7 +112,7 @@ describe("one side", () => {
       const o = await compareObject(kind, id);
       if (!o) throw new Error(`${kind} ${id} not found`);
       const { totals } = await sideFigures(o, period);
-      const row = (await breakdown(kind, account, period)).find((r) => r.key === id);
+      const row = (await rowsOf(kind, account, period)).find((r) => r.key === id);
       expect(row, `${kind} ${id}`).toBeDefined();
       expect([totals.spend, totals.impressions, totals.clicks, totals.leads, totals.meetings, totals.qualified, totals.won, totals.revenue], `${kind} ${id}`).toEqual([
         row?.spend,
@@ -146,7 +146,7 @@ describe("one side", () => {
     expect([early.totals.spend, early.totals.leads, early.totals.days]).toEqual([70, 0, 11]);
     expect([late.totals.spend, late.totals.leads, late.totals.days]).toEqual([150, 3, 3]);
     // Days were read back to 25 November.
-    expect([early.totals.partial, late.totals.partial]).toEqual([true, undefined]);
+    expect([early.totals.partial, late.totals.partial]).toEqual(["start", undefined]);
     await db.update(campaign).set({ objective: "OUTCOME_SALES" }).where(eq(campaign.id, "9501"));
     try {
       const ofAd = await compareObject("ad", "7501");
@@ -176,7 +176,9 @@ describe("objects and pickers", () => {
   });
 
   it("lists a kind's objects by 30-day spend, without untracked accounts", async () => {
-    const since = addDays(new Date().toISOString().slice(0, 10), -30);
+    // The 31st day back is no part of 30 days.
+    await db.insert(adDay).values({ adId: "7501", day: addDays(today, -30), adAccountId: "951", campaignId: "9501", adsetId: "8501", spend: "1000", impressions: BigInt(1), clicks: BigInt(1) }).onConflictDoNothing();
+    const since = addDays(new Date().toISOString().slice(0, 10), -29);
     const spend30 = (rows: [string, number][]) => rows.filter(([d]) => d >= since).reduce((s, [, v]) => s + v, 0);
     const campaigns = await compareOptions("campaign");
     // The other account's row with the same campaign id (999) is not counted.
@@ -207,26 +209,5 @@ describe("objects and pickers", () => {
     expect(await storedSetup(o)).toMatchObject({ objective: "OUTCOME_LEADS", dailyBudget: BigInt(15000), lifetimeBudget: null });
     const s = await compareObject("adset", "8501");
     expect(s && (await storedSetup(s))).toBeNull();
-  });
-});
-
-describe("object reach", () => {
-  it("reads one call at the object's level, keeps it per object and window, and says unknown for an object Meta does not list", async () => {
-    const calls: string[] = [];
-    const provider = async () =>
-      ({
-        reach: async (level: string, accountId: string, since: string, until: string) =>
-          level === "adset"
-            ? (calls.push(`adset|${accountId}|${since}|${until}`), { ok: true as const, value: { objects: { "8501": { reach: 4000, impressions: 15000 } } } })
-            : (calls.push(level), { ok: false as const, error: { kind: "transient" as const, code: "x" } }),
-      }) as never;
-    expect(await objectReach("adset", "951", "8501", period.since, period.until, { provider })).toBe(4000);
-    expect(await objectReach("adset", "951", "8501", period.since, period.until, { provider })).toBe(4000);
-    expect(calls).toEqual(["adset|951|2026-12-01|2026-12-10"]);
-    expect(await objectReach("adset", "951", "8502", period.since, period.until, { provider })).toBeNull();
-    expect(await objectReach("campaign", "951", "9501", period.since, period.until, { provider })).toBeNull();
-    // An account without a working connection: unknown, nothing read.
-    expect(await objectReach("adset", "952", "8503", period.since, period.until, { provider })).toBeNull();
-    expect(calls).toHaveLength(3);
   });
 });

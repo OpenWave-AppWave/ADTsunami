@@ -45,7 +45,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clean();
-  await db.insert(adAccount).values({ id: "1234567890", name: "Garden", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true });
+  await db.insert(adAccount).values({ id: "1234567890", name: "Garden", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, storedSince: "2026-12-01", lastSyncedAt: new Date() });
   await db.insert(campaign).values({ id: "120210000000000001", adAccountId: "1234567890", name: "Spring" });
   await db.insert(ad).values({ id: "120210000000000003", adAccountId: "1234567890", campaignId: "120210000000000001", adsetId: "61", name: "Carousel" });
   await db.insert(adDay).values({ adId: "120210000000000003", day: "2026-12-01", adAccountId: "1234567890", campaignId: "120210000000000001", adsetId: "61", spend: "100.50", impressions: BigInt(1000), clicks: BigInt(20) });

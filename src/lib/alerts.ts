@@ -2,6 +2,7 @@ import { and, type AnyColumn, asc, desc, eq, gt, inArray, isNull, lte, or, type 
 import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, alertRule, type AlertSubjectType, appSetting, campaign, notification, user } from "@/db/schema";
 import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
+import { periodGap } from "@/lib/ad-backfill";
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
 import { reachOf } from "@/lib/meta-insights";
@@ -9,6 +10,7 @@ import { counted, forLeads } from "@/lib/counted";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { leadKnowledge } from "@/lib/lead-access";
+import { lastDays } from "@/lib/report-period";
 import type { Result, Tx } from "@/lib/team";
 
 // Alerts (feature 010): rules members set on /alerts, and the worker's evaluation that opens and resolves alerts.
@@ -165,7 +167,7 @@ export async function snoozeAlert(id: string, now = new Date()): Promise<Result>
 }
 
 /** An alert with its rule and subject: the account or campaign name, its ad account and currency. */
-export type AlertRow = AlertFacts & { id: string; subjectId: string; accountId: string | null; openedAt: Date; resolvedAt: Date | null; snoozedUntil: Date | null };
+export type AlertRow = AlertFacts & { id: string; subjectId: string; accountId: string | null; openedAt: Date; resolvedAt: Date | null; snoozedUntil: Date | null; /** Closed because its account had not synced for the whole window, not because the condition was over. */ unchecked: boolean };
 
 function alertRows(where: SQL | undefined, order: SQL, limit: number): Promise<AlertRow[]> {
   return db
@@ -183,6 +185,8 @@ function alertRows(where: SQL | undefined, order: SQL, limit: number): Promise<A
       openedAt: alert.openedAt,
       resolvedAt: alert.resolvedAt,
       snoozedUntil: alert.snoozedUntil,
+      // shortcut: read from the last sync, not kept: once the account syncs again, the closed alert reads like any other.
+      unchecked: sql<boolean>`(${alert.resolvedAt} is not null and (${adAccount.lastSyncedAt} is null or ${adAccount.lastSyncedAt} < ${alert.resolvedAt} - ${alertRule.windowDays} * interval '1 day'))`,
     })
     .from(alert)
     .innerJoin(alertRule, eq(alertRule.id, alert.ruleId))
@@ -229,9 +233,13 @@ export async function alertToNotify(id: string, now = new Date()): Promise<Alert
 
 /** `unsure`: some of its leads may not have reached us, so a cost per qualified lead or meeting is at most what it says. */
 type Facts = { spend: number; leads: number; qualified: number | null; meetings: number | null; unsure: boolean };
-type Window = { accounts: Map<string, Facts & { since: string; today: string }>; campaigns: Map<string, Facts & { accountId: string; impressions: number; gone: boolean }> };
+/**
+ * `stale`: accounts with days of the window missing: nothing opens by what a lead costs there, and what is open stays. `lost`: their last
+ * sync is older than the whole window: nothing of it can be checked any more, so what is open is closed (`AlertRow.unchecked`).
+ */
+type Window = { stale: Set<string>; lost: Set<string>; accounts: Map<string, Facts & { since: string; today: string }>; campaigns: Map<string, Facts & { accountId: string; impressions: number; gone: boolean }> };
 type Budgets = { caps: Map<string, { spent: number; cap: number }>; lifetime: Map<string, { accountId: string; remaining: number; lastThreeDays: number }> };
-type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: string }>; unknown: Set<string> };
+type Outcome = { firing: Map<string, Firing & { type: AlertSubjectType; id: string }>; unknown: Set<string>; stale: Set<string>; lost: Set<string> };
 
 /**
  * Spend and leads of every tracked account and its campaigns over the last `days` days of each account's time zone.
@@ -276,7 +284,10 @@ async function windowFacts(days: number, now: Date): Promise<Window> {
         s.for_spend, s.for_insight_leads, le.for_leads, le.for_qualified, le.for_meetings
       from spend s full join leads le on le.account_id = s.account_id and le.campaign_id = s.campaign_id`);
   const access = new Map(accounts.rows.map((a) => [a.id, a.lead_access]));
+  const stored = await db.select({ id: adAccount.id, storedSince: adAccount.storedSince, lastSyncedAt: adAccount.lastSyncedAt, timeZone: adAccount.timeZone }).from(adAccount).where(eq(adAccount.tracked, true));
   const window: Window = {
+    stale: new Set(stored.filter((a) => periodGap(a, lastDays(days, now, a.timeZone), now)).map((a) => a.id)),
+    lost: new Set(stored.filter((a) => !a.lastSyncedAt || now.getTime() - a.lastSyncedAt.getTime() > days * 86_400_000).map((a) => a.id)),
     accounts: new Map(accounts.rows.map((a) => [a.id, { spend: 0, leads: 0, qualified: a.lead_access ? 0 : null, meetings: a.lead_access ? 0 : null, unsure: Boolean(known.get(a.id)?.unread), since: a.since, today: a.today }])),
     campaigns: new Map(),
   };
@@ -328,17 +339,18 @@ type Context = {
 
 /** Which subjects of one rule fire, and which could not be judged (their open alerts stay as they are). */
 async function judge(rule: Rule, ctx: Context): Promise<Outcome> {
-  const out: Outcome = { firing: new Map(), unknown: new Set() };
+  const window = await ctx.window(rule.windowDays);
+  const out: Outcome = { firing: new Map(), unknown: new Set(), stale: window.stale, lost: window.lost };
   const threshold = Number(rule.threshold);
   const set = (type: AlertSubjectType, id: string, firing: Firing | null | undefined) => {
     // A figure past its column (almost no reach) is as good as none.
     if (firing === undefined || (firing && !(Math.abs(firing.value) < 1e16))) out.unknown.add(`${type}:${id}`);
     else if (firing) out.firing.set(`${type}:${id}`, { ...firing, type, id });
   };
-  const window = await ctx.window(rule.windowDays);
-  const accounts = rule.scopeCampaignId ? [] : rule.scopeAccountId ? [rule.scopeAccountId].filter((id) => window.accounts.has(id)) : [...window.accounts.keys()];
+  const watched = (id: string) => window.accounts.has(id) && !window.lost.has(id);
+  const accounts = rule.scopeCampaignId ? [] : (rule.scopeAccountId ? [rule.scopeAccountId] : [...window.accounts.keys()]).filter(watched);
   // The campaign rule watches, while its account is tracked.
-  const scopedCampaign = rule.scopeCampaignId && rule.scopeAccountId && window.accounts.has(rule.scopeAccountId) ? rule.scopeCampaignId : null;
+  const scopedCampaign = rule.scopeCampaignId && rule.scopeAccountId && watched(rule.scopeAccountId) ? rule.scopeCampaignId : null;
 
   if (rule.kind === "cpl_above" || rule.kind === "spend_no_leads" || rule.kind === "cost_per_qualified_above" || rule.kind === "cost_per_meeting_above") {
     // Qualified leads and meetings are unknown (undefined) where the account's leads do not reach the app, or where some may
@@ -350,19 +362,19 @@ async function judge(rule: Rule, ctx: Context): Promise<Outcome> {
       const firing = n === null ? undefined : costAbove(f.spend, n, threshold);
       return firing && f.unsure ? undefined : firing;
     };
-    if (scopedCampaign) {
+    if (scopedCampaign && !window.stale.has(rule.scopeAccountId as string)) {
       const account = window.accounts.get(rule.scopeAccountId as string);
       const unknown = account?.qualified === null;
       set("campaign", scopedCampaign, check(window.campaigns.get(scopedCampaign) ?? { spend: 0, leads: 0, qualified: unknown ? null : 0, meetings: unknown ? null : 0, unsure: false }));
     }
-    for (const id of accounts) set("account", id, check(window.accounts.get(id) as Facts));
+    for (const id of accounts) if (!window.stale.has(id)) set("account", id, check(window.accounts.get(id) as Facts));
   } else if (rule.kind === "frequency_above") {
     // Meta still tells the frequency of an archived or deleted campaign, which nobody can do anything about.
-    const watched = (scopedCampaign
+    const campaigns = (scopedCampaign
       ? [[scopedCampaign, rule.scopeAccountId as string] as const]
       : [...window.campaigns].filter(([, c]) => c.impressions > 0 && accounts.includes(c.accountId)).map(([id, c]) => [id, c.accountId] as const)
     ).filter(([id]) => !window.campaigns.get(id)?.gone);
-    for (const [id, accountId] of watched) {
+    for (const [id, accountId] of campaigns) {
       const account = window.accounts.get(accountId);
       const reach = account ? await ctx.reach(accountId, rule.windowDays, account.since, account.today) : null;
       const r = reach?.[id];
@@ -386,9 +398,14 @@ async function apply(rule: Rule, outcome: Outcome, slack: boolean, now: Date) {
   return db.transaction(async (tx) => {
     // One evaluation of a rule at a time (the worker queue is serial; the CLI may run alongside).
     await tx.select({ id: alertRule.id }).from(alertRule).where(eq(alertRule.id, rule.id)).for("update");
-    const open = await tx.select({ id: alert.id, subjectType: alert.subjectType, subjectId: alert.subjectId }).from(alert).where(and(eq(alert.ruleId, rule.id), isNull(alert.resolvedAt)));
+    const open = await tx
+      .select({ id: alert.id, subjectType: alert.subjectType, subjectId: alert.subjectId, accountId: sql<string | null>`case when ${alert.subjectType} = 'account' then ${alert.subjectId} else ${campaign.adAccountId} end` })
+      .from(alert)
+      .leftJoin(campaign, and(eq(alert.subjectType, "campaign"), eq(campaign.id, alert.subjectId)))
+      .where(and(eq(alert.ruleId, rule.id), isNull(alert.resolvedAt)));
     const openIds = new Map(open.map((a) => [`${a.subjectType}:${a.subjectId}`, a.id]));
-    const resolve = [...openIds].filter(([key]) => !outcome.firing.has(key) && !outcome.unknown.has(key)).map(([, id]) => id);
+    const over = (key: string) => !outcome.firing.has(key) && !outcome.unknown.has(key);
+    const resolve = open.filter((a) => outcome.lost.has(a.accountId ?? "") || (over(`${a.subjectType}:${a.subjectId}`) && !outcome.stale.has(a.accountId ?? ""))).map((a) => a.id);
     if (resolve.length) await tx.update(alert).set({ resolvedAt: now }).where(inArray(alert.id, resolve));
     let opened = 0;
     const channels = rule.channels.filter((c) => c === "email" || slack);
@@ -420,7 +437,8 @@ async function apply(rule: Rule, outcome: Outcome, slack: boolean, now: Date) {
 
 /**
  * One evaluation (after an ads sync and hourly): every active rule against the latest figures. A condition that holds
- * opens one alert per rule and subject (notified unless snoozed); one that no longer holds resolves it (not notified).
+ * opens one alert per rule and subject (notified unless snoozed); one that no longer holds resolves it (not notified),
+ * except where days of the window are missing: nobody can tell then, and once all of them are it is closed as such.
  * Alerts of rules turned off are resolved. Reach for frequency is read at most hourly per account and window.
  */
 export async function evaluateAlerts(now = new Date(), deps: { reach?: typeof campaignReach } = {}, signal?: AbortSignal) {

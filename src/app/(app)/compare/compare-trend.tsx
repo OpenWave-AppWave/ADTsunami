@@ -6,7 +6,6 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type DayFigures, dayValue, TREND_METRICS, type TrendMetric } from "@/lib/compare-view";
-import { warsawToday } from "../stats/view";
 
 const MONEY: TrendMetric[] = ["spend", "cpc", "cpm", "cpl"];
 // The plot is a fixed 240 px tall and stretches across: x in thousandths of the width, y in pixels, so ticks keep their
@@ -85,7 +84,7 @@ function Series({ values, max, x, partial, line, dash }: { values: Values; max: 
  * colour), with a legend and the same data as a table. Dates on the axis when both cover the same days, "day 1 … n"
  * otherwise; money in two currencies gets a scale per line (no shared ticks, each line's top in the legend).
  */
-export async function CompareTrend({ a, b, metric, sameDays }: { a: Side; b: Side; metric: TrendMetric; sameDays: boolean }) {
+export async function CompareTrend({ today, a, b, metric, sameDays }: { today: string; a: Side; b: Side; metric: TrendMetric; sameDays: boolean }) {
   const [t, tChart, format] = await Promise.all([getTranslations("compare.trend"), getTranslations("chart"), getFormatter()]);
   const n = Math.max(a.days.length, b.days.length);
   const last = n - 1;
@@ -110,7 +109,7 @@ export async function CompareTrend({ a, b, metric, sameDays }: { a: Side; b: Sid
   const short = (iso: string) => format.dateTime(at(iso), { day: "numeric", month: "short", timeZone: "UTC" });
   const label = (i: number) => (sameDays ? short(a.days[i].day) : t("dayN", { n: i + 1 }));
   const rowLabel = (i: number) => (sameDays ? date(a.days[i].day) : t("dayN", { n: i + 1 }));
-  const todayIndex = sameDays && a.days[last]?.day === warsawToday() ? last : undefined;
+  const todayIndex = sameDays && a.days[last]?.day === today ? last : undefined;
   const partial = todayIndex === last && last > 0;
   const empty = [...va, ...vb].every((v) => v === null || v === 0);
 

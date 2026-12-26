@@ -25,7 +25,7 @@ export default async function AnalysisDetailsPage({ searchParams }: { searchPara
   return (
     // Another account has other campaigns and ad sets, so those two filters are left behind.
     <AnalysisFrame accounts={accounts} account={account} tab="details" period={period} keep={["period", "since", "until", "level", "status", "format", "leads", "minSpend", "maxCpl", "lane", "tired", "q", "sort", "dir", "view"]}>
-      {account && access && <Analysis account={account} params={params} access={access} storedSince={detail?.storedSince ?? null} />}
+      {account && access && <Analysis account={account} params={params} access={access} storedSince={detail?.storedSince ?? null} syncedAt={detail?.lastSyncedAt ?? null} />}
     </AnalysisFrame>
   );
 }

@@ -1,12 +1,14 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { ad, adAccount, adMedia, campaign, lead, metaConnection } from "@/db/schema";
+import { dayRead, missingDays } from "@/lib/ad-backfill";
 import { type CreativeRead, type PreviewFormat, storedCreative } from "@/lib/ad-preview";
 import { fetchThumbnail, isThumbnailType, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS, WORKER_TIMEOUT_MS } from "@/lib/ads-http";
 import { isNotFound, type Outcome } from "@/lib/ads-types";
 import { backoffMs, later, syncWindow } from "@/lib/ads-sync";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
-import { counted } from "@/lib/counted";
+import { counted, otherObjective } from "@/lib/counted";
 import { db } from "@/lib/db";
+import { leadsOf } from "@/lib/lead-access";
 import * as graph from "@/lib/meta-graph";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
@@ -276,11 +278,11 @@ const orNull = (v: string | null) => (v === null ? null : Number(v));
 /** The ad page's 30-day results (FR: spend … revenue), its daily trend and its last 10 leads. */
 export async function adResults(found: { id: string; adAccountId: string; timeZone: string; currency: string }) {
   const { since, until } = syncWindow(found.timeZone);
-  const [[ads], [leads], trend, recent] = await Promise.all([
+  const [[ads], [leads], trend, recent, known, missing] = await Promise.all([
     db
-      .execute<Record<string, string | null>>(
+      .execute<Record<string, string | null> & { other_goal: boolean | null }>(
         // Feature 020: figures stored before they were read are null; their ratios count only days that carry them.
-        sql`select coalesce(sum(spend), 0) spend, coalesce(sum(impressions), 0) impressions, coalesce(sum(clicks), 0) clicks, sum(results) results, max(result_type) result_type,
+        sql`select bool_or(exists (select 1 from campaign g where g.id = ad_day.campaign_id and ${otherObjective("g")})) other_goal, coalesce(sum(spend), 0) spend, coalesce(sum(impressions), 0) impressions, coalesce(sum(clicks), 0) clicks, case when count(distinct result_type) < 2 then sum(results) end results, case when count(distinct result_type) = 1 then max(result_type) end result_type,
           sum(link_clicks) link_clicks, sum(impressions) filter (where link_clicks is not null) link_impressions, sum(landing_page_views) landing_page_views,
           sum(video_plays) video_plays, sum(impressions) filter (where video_plays is not null) video_impressions,
           sum(thruplays) thruplays, sum(video_plays) filter (where thruplays is not null) hold_plays
@@ -301,7 +303,8 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
           coalesce((select sum(spend) from ad_day d where d.ad_id = ${found.id} and d.day = g.day::date), 0) spend,
           (select count(*) from lead l join ad_account a on a.id = l.ad_account_id
             where l.ad_id = ${found.id} and ${counted} and (l.created_time at time zone 'UTC' at time zone a.time_zone)::date = g.day::date) leads
-          from generate_series(${since}::date, ${until}::date, interval '1 day') g(day) order by 1`,
+          from generate_series(${since}::date, ${until}::date, interval '1 day') g(day)
+          where exists (select 1 from ad_account a where a.id = ${found.adAccountId} and ${dayRead(sql`g.day::date`)}) order by 1`,
       )
       .then((r) => r.rows.map((d) => ({ day: d.day, spend: num(d.spend), leads: num(d.leads) }))),
     db
@@ -310,10 +313,16 @@ export async function adResults(found: { id: string; adAccountId: string; timeZo
       .where(and(eq(lead.adId, found.id), eq(lead.adAccountId, found.adAccountId)))
       .orderBy(desc(lead.createdTime))
       .limit(10),
+    leadsOf(found.adAccountId, { since, until }),
+    missingDays([found.adAccountId], { since, until }),
   ]);
   return {
     since,
     until,
+    /** The account when days of the period are missing. */
+    missing,
+    /** A lead of it has a cost: it is for leads of forms, and every day was read. */
+    costs: !missing.length && !ads.other_goal && !known.elsewhere.ad.has(found.id),
     totals: {
       spend: num(ads.spend),
       impressions: num(ads.impressions),

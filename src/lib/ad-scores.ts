@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { accountEvent, ad, adAccount, adScore, adWindow } from "@/db/schema";
 import { type AdBadge, type AdFigures, type Baseline, classifyAd, DEFAULT_SCORE_RULES, improvement, type Score, type ScoreReason, type ScoreRules, scoreRulesSchema } from "@/lib/ad-score-rules";
+import { gapOf, periodGap } from "@/lib/ad-backfill";
 import type { ReachById } from "@/lib/ads-types";
 import { MAY_HAVE_LANDED } from "@/lib/ad-changes";
 import { adWindowReach, type ProviderDeps, syncWindow } from "@/lib/ads-sync";
@@ -9,7 +10,7 @@ import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
 import { leadsOf } from "@/lib/lead-access";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
-import { addDays } from "@/lib/report-period";
+import { addDays, lastDays } from "@/lib/report-period";
 import type { Result } from "@/lib/team";
 
 // Winners and creative fatigue (feature 012): the worker scores each tracked account's ads after a sync; pages read
@@ -38,6 +39,14 @@ type Account = { id: string; timeZone: string };
 export type ComputedScore = Score & { adId: string; spend: number; leads: number; qualified: number; frequency: number | null; ctrRecent: number | null; ctrBefore: number | null };
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const numOrNull = (v: string | null) => (v === null ? null : Number(v));
+/** Days of the window are missing. */
+const NOT_JUDGED = { badge: "learning", tired: false, reasons: [{ kind: "daysMissing" }] } satisfies Partial<Score>;
+/** A winner of which a lead costs more than its campaign may pay is none: its verdict says stop. */
+const within = (score: Score, max: number | null): Score =>
+  score.badge !== "winner" || score.cpl === null || max === null || score.cpl <= max
+    ? score
+    : { ...score, badge: "neutral", reasons: [{ kind: "overMax", value: score.cpl, base: max }, ...score.reasons.filter((r) => r.kind !== "cpl" && r.kind !== "cpq")] };
 const ratio = (a: unknown, b: unknown) => (num(b) > 0 ? num(a) / num(b) : null);
 
 /**
@@ -72,14 +81,15 @@ export async function renewedIn(account: Account, { since, until }: { since: str
 /**
  * Every ad of the account with spend or leads in the window since it was last changed (`renewals`), judged against the account over the same window. Fatigue
  * looks at fixed spans ending today: frequency over 7 days (`reach`), CTR of the last 3 days against the 7 before them,
- * CPL of the last 7 days against the 7 before them.
+ * CPL of the last 7 days against the 7 before them. Nothing is judged while days are missing, and no ad over its campaign's own
+ * maximum CPL is a winner, however much cheaper than the account it is: its verdict says stop.
  */
-export async function computeScores(account: Account, rules: ScoreRules, today: string, reach: ReachById | null): Promise<{ baseline: Baseline; ads: ComputedScore[] }> {
+export async function computeScores(account: Account, rules: ScoreRules, today: string, reach: ReachById | null, now = new Date()): Promise<{ baseline: Baseline; ads: ComputedScore[] }> {
   const since = addDays(today, -(rules.windowDays - 1));
   const [d2, d3, d6, d7, d9, d13] = [2, 3, 6, 7, 9, 13].map((n) => addDays(today, -n));
   const from = since < d13 ? since : d13;
   const leadDay = sql`(l.created_time at time zone 'UTC' at time zone ${account.timeZone})::date`;
-  const known = await leadsOf(account.id, { since, until: today });
+  const [known, gap] = await Promise.all([leadsOf(account.id, { since, until: today }), gapOf(account.id, { since, until: today }, now)]);
   const [{ rows }, { rows: totals }] = await Promise.all([
     db.execute<Record<string, string | boolean | null>>(sql`
       with n as ${renewals(account)}, d as (
@@ -100,7 +110,8 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
         where day between ${from} and ${today} and (renewed_on is null or day > renewed_on)
         group by 1
       )
-      select ad.id ad_id, d.spend, d.imp_recent, d.clk_recent, d.imp_before, d.clk_before, d.spend_recent, d.spend_before, l.leads, l.qualified, l.leads_recent, l.leads_before, exists (select 1 from campaign g where g.id = ad.campaign_id and ${otherObjective("g")}) other_goal
+      select ad.id ad_id, d.spend, d.imp_recent, d.clk_recent, d.imp_before, d.clk_before, d.spend_recent, d.spend_before, l.leads, l.qualified, l.leads_recent, l.leads_before, exists (select 1 from campaign g where g.id = ad.campaign_id and ${otherObjective("g")}) other_goal,
+        (select g.max_cpl from campaign_goal g where g.campaign_id = ad.campaign_id) max_cpl
       from ad left join d on d.ad_id = ad.id left join l on l.ad_id = ad.id
       where ad.id in (select ad_id from d union select ad_id from l) and (coalesce(d.spend, 0) > 0 or coalesce(l.leads, 0) > 0)`),
     db.execute<Record<string, string | null>>(sql`
@@ -122,9 +133,9 @@ export async function computeScores(account: Account, rules: ScoreRules, today: 
       cplRecent: ratio(r.spend_recent, r.leads_recent),
       cplBefore: ratio(r.spend_before, r.leads_before),
     };
-    return { adId: r.ad_id as string, ...figures, ...classifyAd(figures, baseline, rules) };
+    return { adId: r.ad_id as string, ...figures, ...(gap ? { ...NOT_JUDGED, cpl: null, cpq: null } : within(classifyAd(figures, baseline, rules), numOrNull(r.max_cpl as string | null))) };
   });
-  return { baseline, ads };
+  return { baseline: gap ? { cpl: null, cpq: null } : baseline, ads };
 }
 
 const decimal = (v: number | null) => (v === null ? null : String(v));
@@ -141,7 +152,7 @@ export async function scoreAccount(accountId: string, deps: ScoreDeps = {}) {
   if (!account) return 0;
   const today = syncWindow(account.timeZone, deps.now ?? new Date()).until;
   const [rules, reach] = await Promise.all([scoreRules(), adWindowReach(account.id, today, deps)]);
-  const { baseline, ads } = await computeScores(account, rules, today, reach);
+  const { baseline, ads } = await computeScores(account, rules, today, reach, deps.now);
   const computedAt = new Date();
   await db.transaction(async (tx) => {
     // The minute's round and a refresh may score the account at the same moment.
@@ -199,15 +210,15 @@ export async function scoreDueAccounts(deps: ScoreDeps = {}, signal?: AbortSigna
 /** A stored badge as the badges and reasons show it. */
 export type AdScoreView = { badge: AdBadge; tired: boolean; reasons: ScoreReason[]; currency: string; windowDays: number; computedAt: Date };
 
-/** The stored scores of these ads (ads without one have no badge). */
-export async function scoresFor(adIds: string[]): Promise<Map<string, AdScoreView>> {
+/** The stored scores of these ads (ads without one have no badge); one from before the account's sync stopped judges no more. */
+export async function scoresFor(adIds: string[], now = new Date()): Promise<Map<string, AdScoreView>> {
   if (!adIds.length) return new Map();
   const rows = await db
-    .select({ adId: adScore.adId, badge: adScore.badge, tired: adScore.tired, reasons: adScore.reasons, currency: adAccount.currency, windowDays: adScore.windowDays, computedAt: adScore.computedAt })
+    .select({ adId: adScore.adId, badge: adScore.badge, tired: adScore.tired, reasons: adScore.reasons, currency: adAccount.currency, windowDays: adScore.windowDays, computedAt: adScore.computedAt, account: { storedSince: adAccount.storedSince, lastSyncedAt: adAccount.lastSyncedAt, timeZone: adAccount.timeZone } })
     .from(adScore)
     .innerJoin(adAccount, eq(adAccount.id, adScore.adAccountId))
     .where(inArray(adScore.adId, [...new Set(adIds)]));
-  return new Map(rows.map(({ adId, ...view }) => [adId, view]));
+  return new Map(rows.map(({ adId, account, ...view }) => [adId, periodGap(account, lastDays(view.windowDays, now, account.timeZone), now) ? { ...view, ...NOT_JUDGED } : view]));
 }
 
 export type WinnerRow = {
@@ -228,18 +239,18 @@ export type WinnerRow = {
   reasons: ScoreReason[];
 };
 
-const numOrNull = (v: string | null) => (v === null ? null : Number(v));
-
 /**
  * Winner ads of tracked accounts (one account or all), most improved against their account first. The team's window
- * reads the stored scores; another window is judged now from stored figures (frequency from the last reach reading).
+ * reads the stored scores; another window is judged now from stored figures (frequency from the last reach reading). An
+ * account with days of the window missing has none: what was cheap before its sync stopped says nothing of now.
  */
 export async function winners(filters: { accountId: string | null; includeTired: boolean; windowDays: ScoreRules["windowDays"] }, now = new Date()): Promise<WinnerRow[]> {
   const rules = await scoreRules();
-  const accounts = await db
-    .select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone })
+  const tracked = await db
+    .select({ id: adAccount.id, name: adAccount.name, currency: adAccount.currency, timeZone: adAccount.timeZone, storedSince: adAccount.storedSince, lastSyncedAt: adAccount.lastSyncedAt })
     .from(adAccount)
     .where(and(eq(adAccount.tracked, true), filters.accountId ? eq(adAccount.id, filters.accountId) : undefined));
+  const accounts = tracked.filter((a) => periodGap(a, lastDays(filters.windowDays, now, a.timeZone), now) === null);
   if (!accounts.length) return [];
   type Found = Omit<WinnerRow, "name" | "image" | "accountName" | "currency">;
   let found: Found[];
@@ -267,7 +278,7 @@ export async function winners(filters: { accountId: string | null; includeTired:
       accounts.map(async (account) => {
         const stored = await db.select().from(adWindow).where(eq(adWindow.adAccountId, account.id));
         const reach = Object.fromEntries(stored.map((r) => [r.adId, { reach: r.reach, impressions: r.impressions }]));
-        const { baseline, ads } = await computeScores(account, live, syncWindow(account.timeZone, now).until, reach);
+        const { baseline, ads } = await computeScores(account, live, syncWindow(account.timeZone, now).until, reach, now);
         return ads.filter((a) => a.badge === "winner").map((a) => ({ ...a, accountId: account.id, baselineCpl: baseline.cpl, baselineCpq: baseline.cpq }));
       }),
     );

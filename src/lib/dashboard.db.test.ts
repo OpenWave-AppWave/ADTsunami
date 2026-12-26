@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adAccount, adDay, lead } from "@/db/schema";
 import { db } from "@/lib/db";
 import { waitingForContact } from "@/lib/leads";
-import { sameTimeYesterday } from "@/lib/stats";
+import { figuresOf } from "@/test/scope";
 import { createMember } from "@/lib/team";
 
 // Feature 011: "today so far" is compared with yesterday up to the same time. 11:00 UTC on 10 December is noon in
@@ -24,7 +24,7 @@ beforeAll(async () => {
   const member = await createMember(`dashboard.${tag}@db-test.example`, "Dashboard Tester", "db-test-password-1234");
   if (!member.ok) throw new Error("member");
   memberId = member.userId;
-  const account = (id: string, currency: string, timeZone: string) => ({ id, name: `Account ${id}`, status: 1, currency, timeZone, tracked: true });
+  const account = (id: string, currency: string, timeZone: string) => ({ id, name: `Account ${id}`, status: 1, currency, timeZone, tracked: true, storedSince: "2026-11-11", lastSyncedAt: now });
   await db.insert(adAccount).values([account("901", "PLN", "Europe/Warsaw"), account("902", "PLN", "America/New_York"), account("903", "EUR", "Europe/Warsaw")]);
   const day = (adId: string, adAccountId: string, d: string, spend: string) => ({ adId, day: d, adAccountId, campaignId: `c${adAccountId}`, adsetId: `s${adAccountId}`, spend, impressions: BigInt(0), clicks: BigInt(0) });
   await db.insert(adDay).values([day("11", "901", "2026-12-09", "100"), day("11", "901", today, "30"), day("21", "902", "2026-12-09", "80"), day("31", "903", "2026-12-09", "999")]);
@@ -61,12 +61,12 @@ afterAll(async () => {
 describe("same time yesterday", () => {
   it("scales yesterday's spend by the part of the day gone in each account's time zone and counts leads up to 24 hours ago", async () => {
     // 100 × 1/2 (Warsaw, noon) + 80 × 1/4 (New York, 6:00).
-    expect(await sameTimeYesterday({ kind: "currency", currency: "PLN" }, today, now)).toMatchObject({ spend: 70, impressions: 0, clicks: 0, leads: 4, meetings: 1, qualified: 1, won: 1, wonValued: 1, revenue: 200 });
+    expect((await figuresOf({ kind: "currency", currency: "PLN" }, { since: today, until: today }, { now })).before).toMatchObject({ spend: 70, impressions: 0, clicks: 0, leads: 4, meetings: 1, qualified: 1, won: 1, wonValued: 1, revenue: 200 });
   });
 
   it("keeps currencies and accounts apart", async () => {
-    expect(await sameTimeYesterday({ kind: "currency", currency: "EUR" }, today, now)).toMatchObject({ spend: 499.5, leads: 1, revenue: 0 });
-    expect(await sameTimeYesterday({ kind: "account", id: "902" }, today, now)).toMatchObject({ spend: 20, leads: 1, qualified: 0 });
+    expect((await figuresOf({ kind: "currency", currency: "EUR" }, { since: today, until: today }, { now })).before).toMatchObject({ spend: 499.5, leads: 1, revenue: 0 });
+    expect((await figuresOf({ kind: "account", id: "902" }, { since: today, until: today }, { now })).before).toMatchObject({ spend: 20, leads: 1, qualified: 0 });
   });
 });
 

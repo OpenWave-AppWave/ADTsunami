@@ -953,8 +953,9 @@ describe("list and export", () => {
 
     expect((await listLeads({ q: "gdańsk_100%" })).rows.map((r) => r.fullName)).toEqual(["Lead 7"]);
     expect((await listLeads({ q: "100%" })).total).toBe(1);
-    const day = new Date(base).toISOString().slice(0, 10);
-    const onDay = Array.from({ length: 55 }, (_, i) => new Date(base + i * 3_600_000).toISOString().slice(0, 10)).filter((d) => d === day).length;
+    const warsawDay = (at: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(at);
+    const day = warsawDay(base);
+    const onDay = Array.from({ length: 55 }, (_, i) => warsawDay(base + i * 3_600_000)).filter((d) => d === day).length;
     expect((await listLeads(parseLeadFilters({ from: day, to: day }, memberId))).total).toBe(onDay);
 
     let exported = 0;

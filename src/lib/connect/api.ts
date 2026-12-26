@@ -13,8 +13,8 @@ import { addNote, type ExportLeadRow, leadDetail, type LeadFilters, leadsAfter, 
 import { fromMinor, minorDigits } from "@/lib/ocean/contract";
 import { createApi, decodeCursor, defineRoute, encodeCursor, piiField, type Principal } from "@/lib/ocean/rest";
 import { allow, secondsLeft } from "@/lib/rate-limit";
-import { DEFAULT_TEAM_TIME_ZONE, localTime } from "@/lib/report-period";
-import { breakdown, daysBetween, LEVELS, periodTotals, presetPeriod, type Scope, showRate, ratios, statsScopes, trend } from "@/lib/stats";
+import { localTime } from "@/lib/report-period";
+import { breakdown, daysBetween, LEVELS, presetPeriod, type Scope, scopeFigures, scopePeriod, scopeToday, statsScopes, trend } from "@/lib/stats";
 import { atomically, type Failure, once } from "./inbox";
 import { keyStillWorks, authenticateKey } from "./keys";
 
@@ -92,22 +92,31 @@ function refused(error: string): Failure {
   return fail(422, error, REFUSED[error] ?? "Refused");
 }
 
-/** The asked period, the last 30 days by default, or null when it is not one (statistics cover up to 366 days). */
-function periodOf(q: { since?: string; until?: string }) {
-  if (!q.since && !q.until) return presetPeriod("30d", localTime(new Date(), DEFAULT_TEAM_TIME_ZONE).date);
+/** The asked period, the last 30 days by default (`today`: where the scope is), or null when it is not one (statistics cover up to 366 days). */
+function periodOf(q: { since?: string; until?: string }, today: string) {
+  if (!q.since && !q.until) return presetPeriod("30d", today);
   if (!q.since || !q.until || q.since < "2000-01-01" || q.since > q.until || daysBetween(q.since, q.until) >= 366) return null;
   return { since: q.since, until: q.until };
 }
 const BAD_PERIOD = fail(400, "invalid_query", "Send since and until together, up to 366 days");
 
-/** One tracked ad account, or every tracked one in a currency: amounts in different currencies are never added up. */
-async function scopeOf(q: { adAccountId?: string; currency?: string }): Promise<{ scope: Scope; currency: string } | Failure> {
+/** One tracked ad account, or every tracked one in a currency (amounts in different currencies are never added up), with the period and the accounts its figures are of. */
+async function viewOf(q: { adAccountId?: string; currency?: string; since?: string; until?: string }) {
   if (Boolean(q.adAccountId) === Boolean(q.currency)) return fail(400, "invalid_query", "Send either adAccountId or currency");
-  const { accounts, currencies } = await statsScopes();
-  if (q.currency) return currencies.some((c) => c.currency === q.currency) ? { scope: { kind: "currency", currency: q.currency }, currency: q.currency } : NOT_FOUND;
-  const account = accounts.find((a) => a.id === q.adAccountId);
-  return account ? { scope: { kind: "account", id: account.id }, currency: account.currency } : NOT_FOUND;
+  const scopes = await statsScopes();
+  const account = scopes.accounts.find((a) => a.id === q.adAccountId);
+  const currency = account?.currency ?? scopes.currencies.find((c) => c.currency === q.currency)?.currency;
+  if (!currency) return NOT_FOUND;
+  const scope: Scope = account ? { kind: "account", id: account.id } : { kind: "currency", currency };
+  const period = periodOf(q, scopeToday(scopes, scope));
+  if (!period) return BAD_PERIOD;
+  const sp = await scopePeriod(scope, period);
+  const withDays = sp.missing.map(({ id, name, gap }) => ({ id, name, missing: gap }));
+  return { sp, currency, complete: sp.missing.length === 0, incompleteAdAccounts: withDays };
 }
+/** False: days of an ad account are missing, because they were never read (`start`) or its sync stopped (`end`). The figures are of the other accounts; without any other there is no cost, and spend is only what was read. */
+const complete = z.boolean();
+const incompleteAdAccounts = z.array(z.object({ id: z.string(), name: z.string(), missing: z.enum(["start", "end"]) }));
 
 const leadFields = {
   id: z.string(),
@@ -221,13 +230,17 @@ export const routes = [
     method: "GET",
     path: "/stats",
     scope: "read",
-    summary: "Totals of a period: spend, leads, sales. Leads count on the day they came in, whatever happened to them later",
+    summary:
+      "Totals of a period: spend, leads, sales. Leads count on the day they came in, whatever happened to them later. Costs and roas are those of leads from forms: they leave out otherGoalsSpendMinor, what went to something else, and organic leads. With complete false, incompleteAdAccounts have days missing: the figures leave them out, or, without any other account, costs and roas are null and spend is only what was read",
     query: z.object({ ...scopeQuery, includeOrganic: flag }),
     response: z.object({
       since: z.string(),
       until: z.string(),
       currency: z.string(),
+      complete,
+      incompleteAdAccounts,
       spendMinor: minor,
+      otherGoalsSpendMinor: minor,
       revenueMinor: minor,
       impressions: z.number(),
       clicks: z.number(),
@@ -252,29 +265,26 @@ export const routes = [
       medianToWonSeconds: z.number().nullable(),
     }),
     run: async ({ query }) => {
-      const period = periodOf(query);
-      if (!period) return BAD_PERIOD;
-      const found = await scopeOf(query);
+      const found = await viewOf(query);
       if ("ok" in found) return found;
-      const t = await periodTotals(found.scope, period, query.includeOrganic === "true");
-      const r = ratios(t);
+      const { figures: t } = await scopeFigures(found.sp, { before: false, organic: query.includeOrganic === "true", waits: true });
       const money = (value: number | null) => toMinorUnits(value, found.currency);
       return {
         ok: true,
         value: {
           ...t,
-          ...period,
+          ...found.sp.period,
           currency: found.currency,
+          complete: found.complete,
+          incompleteAdAccounts: found.incompleteAdAccounts,
           spendMinor: money(t.spend),
+          otherGoalsSpendMinor: money(t.otherSpend),
           revenueMinor: money(t.revenue),
-          costPerLeadMinor: money(r.cpl),
-          costPerMeetingMinor: money(r.costPerMeeting),
-          costPerQualifiedMinor: money(r.costPerQualified),
-          customerCostMinor: money(r.cac),
-          averageDealMinor: money(r.averageDeal),
-          roas: r.roas,
-          ctr: r.ctr,
-          showRate: showRate(t),
+          costPerLeadMinor: money(t.cpl),
+          costPerMeetingMinor: money(t.costPerMeeting),
+          costPerQualifiedMinor: money(t.costPerQualified),
+          customerCostMinor: money(t.cac),
+          averageDealMinor: money(t.averageDeal),
           medianFirstContactSeconds: t.medianFirstContactS,
           medianToWonSeconds: t.medianToWonS,
         },
@@ -285,37 +295,35 @@ export const routes = [
     method: "GET",
     path: "/stats/trend",
     scope: "read",
-    summary: "Spend and leads per day",
+    summary: "Spend and leads per day, without incompleteAdAccounts; spendMinor is null on a day that was not read",
     query: z.object(scopeQuery),
-    response: z.object({ currency: z.string(), items: z.array(z.object({ day: z.string(), spendMinor: minor, leads: z.number() })) }),
+    response: z.object({ currency: z.string(), complete, incompleteAdAccounts, items: z.array(z.object({ day: z.string(), spendMinor: minor, leads: z.number() })) }),
     run: async ({ query }) => {
-      const period = periodOf(query);
-      if (!period) return BAD_PERIOD;
-      const found = await scopeOf(query);
+      const found = await viewOf(query);
       if ("ok" in found) return found;
-      const days = await trend(found.scope, period);
-      return { ok: true, value: { currency: found.currency, items: days.map((d) => ({ day: d.day, spendMinor: toMinorUnits(d.spend, found.currency), leads: d.leads })) } };
+      const days = await trend(found.sp);
+      return { ok: true, value: { currency: found.currency, complete: found.complete, incompleteAdAccounts: found.incompleteAdAccounts, items: days.map((d) => ({ day: d.day, spendMinor: toMinorUnits(d.spend, found.currency), leads: d.leads })) } };
     },
   }),
   defineRoute({
     method: "GET",
     path: "/stats/breakdown",
     scope: "read",
-    summary: "Results by campaign, ad set, ad or creative: the 200 with the highest spend",
+    summary: "Results by campaign, ad set, ad or creative: the 200 with the highest spend. costPerLeadMinor is null for what is not for leads of forms, and while days are missing (complete false)",
     query: z.object({ ...scopeQuery, level: z.enum(LEVELS).default("campaign") }),
     response: z.object({
       currency: z.string(),
+      complete,
+      incompleteAdAccounts,
       items: z.array(
-        z.object({ id: z.string(), name: z.string(), campaignName: z.string().nullable(), ads: z.number(), spendMinor: minor, revenueMinor: minor, impressions: z.number(), clicks: z.number(), leads: z.number(), meetings: z.number(), qualified: z.number(), won: z.number() }),
+        z.object({ id: z.string(), name: z.string(), campaignName: z.string().nullable(), ads: z.number(), spendMinor: minor, costPerLeadMinor: minor, revenueMinor: minor, impressions: z.number(), clicks: z.number(), leads: z.number(), meetings: z.number(), qualified: z.number(), won: z.number() }),
       ),
     }),
     run: async ({ query }) => {
-      const period = periodOf(query);
-      if (!period) return BAD_PERIOD;
-      const found = await scopeOf(query);
+      const found = await viewOf(query);
       if ("ok" in found) return found;
-      const rows = await breakdown(query.level, found.scope, period);
-      return { ok: true, value: { currency: found.currency, items: rows.map((r) => ({ ...r, id: r.key, spendMinor: toMinorUnits(r.spend, found.currency), revenueMinor: toMinorUnits(r.revenue, found.currency) })) } };
+      const rows = await breakdown(query.level, await scopeFigures(found.sp, { before: false }));
+      return { ok: true, value: { currency: found.currency, complete: found.complete, incompleteAdAccounts: found.incompleteAdAccounts, items: rows.map((r) => ({ ...r, id: r.key, spendMinor: toMinorUnits(r.spend, found.currency), costPerLeadMinor: toMinorUnits(r.bought.leads ? r.bought.spend / r.bought.leads : null, found.currency), revenueMinor: toMinorUnits(r.revenue, found.currency) })) } };
     },
   }),
   defineRoute({
@@ -329,6 +337,7 @@ export const routes = [
       since: z.string(),
       until: z.string(),
       currency: z.string(),
+      complete,
       basis: z.object({ kind: z.enum(["campaign", "target", "average"]), costPerLeadMinor: minor }),
       total: z.number(),
       items: z.array(
@@ -369,13 +378,14 @@ export const routes = [
       const custom = since || until ? { period: "custom", since, until } : {};
       const filters = parseAnalysisFilters({ ...custom, level, lane }, localTime(new Date(), account.timeZone).date, null);
       if (filters.rangeInvalid) return fail(400, "invalid_query", "Send since and until together, not after today and within the stored 37 months");
-      const { basis, rows } = await adAnalysis(account, filters, await scoreRules());
+      const { basis, gap, rows } = await adAnalysis(account, filters, await scoreRules());
       const money = (value: number | null) => toMinorUnits(value, account.currency);
       return {
         ok: true,
         value: {
           ...filters.period,
           currency: account.currency,
+          complete: gap === null,
           basis: { kind: basis.kind, costPerLeadMinor: money(basis.cpl) },
           total: rows.length,
           items: rows.slice(0, ROW_LIMIT).map((r) => ({

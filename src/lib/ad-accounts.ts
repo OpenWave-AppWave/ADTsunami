@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
-import { accountEvent, adAccount, adAccountReach, campaign, campaignDay, managerAutopilot, metaConnection, removedAdAccount, user } from "@/db/schema";
+import { accountEvent, adAccount, adAccountReach, adDay, campaign, campaignDay, managerAutopilot, metaConnection, removedAdAccount, user } from "@/db/schema";
 import type { AdAccountInfo } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { rewindLeadCursors } from "@/lib/lead-cursors";
@@ -203,8 +203,9 @@ export async function accountDetail(id: string) {
   return account ?? null;
 }
 
-/** Per-campaign sums for an inclusive day range (account currency), most spend first. */
+/** Per-campaign sums for an inclusive day range (account currency), most spend first. `mixed`: its results are of more than one kind and do not add up. */
 export async function campaignResults(adAccountId: string, since: string, until: string) {
+  const mixed = sql<boolean>`coalesce(min(${adDay.resultType}) <> max(${adDay.resultType}), false)`;
   return db
     .select({
       id: campaign.id,
@@ -212,18 +213,18 @@ export async function campaignResults(adAccountId: string, since: string, until:
       status: campaign.status,
       dailyBudget: campaign.dailyBudget,
       lifetimeBudget: campaign.lifetimeBudget,
-      spend: sql<string>`sum(${campaignDay.spend})::text`,
-      impressions: sql<string>`sum(${campaignDay.impressions})::text`,
-      clicks: sql<string>`sum(${campaignDay.clicks})::text`,
-      results: sql<string | null>`sum(${campaignDay.results})::text`,
-      // The most frequent result type of the range (a campaign optimises for one goal at a time).
-      resultType: sql<string | null>`mode() within group (order by ${campaignDay.resultType})`,
+      spend: sql<string>`sum(${adDay.spend})::text`,
+      impressions: sql<string>`sum(${adDay.impressions})::text`,
+      clicks: sql<string>`sum(${adDay.clicks})::text`,
+      results: sql<string | null>`case when not ${mixed} then sum(${adDay.results})::text end`,
+      resultType: sql<string | null>`case when not ${mixed} then max(${adDay.resultType}) end`,
+      mixed,
     })
-    .from(campaignDay)
-    .innerJoin(campaign, eq(campaign.id, campaignDay.campaignId))
-    .where(and(eq(campaignDay.adAccountId, adAccountId), gte(campaignDay.day, since), lte(campaignDay.day, until)))
+    .from(adDay)
+    .innerJoin(campaign, eq(campaign.id, adDay.campaignId))
+    .where(and(eq(adDay.adAccountId, adAccountId), gte(adDay.day, since), lte(adDay.day, until)))
     .groupBy(campaign.id, campaign.name, campaign.status, campaign.dailyBudget, campaign.lifetimeBudget)
-    .orderBy(desc(sql`sum(${campaignDay.spend})`));
+    .orderBy(desc(sql`sum(${adDay.spend})`));
 }
 
 /**

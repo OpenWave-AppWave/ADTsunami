@@ -35,6 +35,10 @@ export type ScoreReason =
   | { kind: "learning"; spend: number; leads: number; minSpend: number | null; minLeads: number }
   | { kind: "otherGoal" }
   | { kind: "leadsUnread" }
+  /** Days of the period are missing (`periodGap`). */
+  | { kind: "daysMissing" }
+  /** It would be a winner, but a lead costs more than its campaign's own maximum. */
+  | { kind: "overMax"; value: number; base: number }
   | { kind: "frequency"; value: number }
   | { kind: "ctrDrop"; recent: number; before: number }
   | { kind: "cplRise"; recent: number; before: number };

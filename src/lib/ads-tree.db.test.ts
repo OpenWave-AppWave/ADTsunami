@@ -423,25 +423,25 @@ describe("figures that must not look like more than they are", () => {
   });
 
   it("a period older than what is stored has no purchases, outbound clicks or ROAS, until older data was fetched", async () => {
-    const NONE = { outboundClicks: null, purchases: null, purchaseValue: null, roasMeta: null, roasLeads: null };
+    const NONE = { outboundClicks: null, purchases: null, purchaseValue: null, roasMeta: null, roasLeads: null, cpl: null, costPerQualified: null, cac: null };
     const old = { period: "90d" };
     const partial = await view(old);
     // The leads of 80 days ago are there, the spend that brought them is not.
     expect(partial.rows.find((r) => r.id === "71")).toMatchObject({ ...NONE, spend: 100, revenue: 10_000 });
     expect(partial.listed).toMatchObject({ ...NONE, reach: null });
     expect(partial.totals).toMatchObject(NONE);
-    expect(partial.whole).toBe(false);
-    for (const sort of ["roasLeads", "purchases"]) for (const dir of ["asc", "desc"]) expect((await view({ ...old, sort, dir })).rows.map((r) => r.id), `${sort} ${dir}`).toEqual(["71", "72"]);
+    expect(partial.gap).toBe("start");
+    for (const sort of ["roasLeads", "purchases", "cpl"]) for (const dir of ["asc", "desc"]) expect((await view({ ...old, sort, dir })).rows.map((r) => r.id), `${sort} ${dir}`).toEqual(["71", "72"]);
     expect((await analysis(old)).find((r) => r.key === "871")).toMatchObject(NONE);
     // The sync's own 30 days are whole, though the first spend came later.
-    expect(await view()).toMatchObject({ whole: true, listed: { purchases: 2 } });
+    expect(await view()).toMatchObject({ gap: null, listed: { purchases: 2 } });
     try {
       const readBackTo = (back: number) => db.update(adAccount).set({ storedSince: addDays(TODAY, -back) }).where(eq(adAccount.id, "2204"));
       await readBackTo(60);
-      expect((await view(old)).whole).toBe(false);
+      expect((await view(old)).gap).toBe("start");
       await db.insert(adDay).values(day("871", "71", 200, "1", 1));
       // A row from long ago says nothing of the days after it.
-      expect((await view(old)).whole).toBe(false);
+      expect((await view(old)).gap).toBe("start");
       await readBackTo(95);
       expect((await view(old)).rows.find((r) => r.id === "71")).toMatchObject({ purchases: 2, roasMeta: 3, roasLeads: 100 });
       expect((await analysis(old)).find((r) => r.key === "871")).toMatchObject({ purchases: 2, roasLeads: 100 });
@@ -517,4 +517,9 @@ it("an ad changed within the period is not judged by the figures of both its ver
   const plan = await loadFacts({ ...shop, name: "Zmiany" }, { ...DEFAULT_MANAGER_RULES, quietDays: 1 }, now);
   expect(plan.ads.filter((a) => a.window !== undefined).map((a) => [a.id, a.spend]).sort()).toEqual([id, fresh, led, resumed].map((a) => [a, 0]).sort());
   expect(await analysisPanel({ ...shop, name: "Zmiany" }, parseAnalysisFilters({}, TODAY, null).period, DEFAULT_SCORE_RULES)).toMatchObject({ changedAds: 2, judgeableAds: 4, judgedAds: 4 });
+  // While days are missing that is why nothing is judged, a changed ad too: another period would not help it.
+  await db.update(adAccount).set({ lastSyncedAt: new Date(now.getTime() - 3 * 86_400_000) }).where(eq(adAccount.id, shop.id));
+  const stopped = await adsTree(shop, parseTreeFilters({ level: "ad" }, TODAY), DEFAULT_SCORE_RULES);
+  expect(new Set(stopped.rows.map((r) => r.verdict.reasons[0].kind))).toEqual(new Set(["daysMissing"]));
+  expect(await analysisPanel({ ...shop, name: "Zmiany" }, parseAnalysisFilters({}, TODAY, null).period, DEFAULT_SCORE_RULES)).toMatchObject({ changedAds: 0, judgeableAds: 0, judgedAds: 0 });
 });
