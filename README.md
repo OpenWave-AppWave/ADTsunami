@@ -68,6 +68,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   archive it.
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
+- Turn on an ad together with the ad set and campaign that hold it back, with one button. The dialog names every budget
+  and other ad that starts with it, and the campaign goes on last.
 
 **AI manager**
 - One daily plan for all your accounts, most money at stake first: which ads and whole ad sets to pause, which budgets

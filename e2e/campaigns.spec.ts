@@ -287,6 +287,61 @@ const menu = async (name: string, item: string) => {
   await row(name).getByRole("button", { name: t.actions.menu.replace("{name}", name) }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 };
+test("an ad goes on with its ad set and campaign after one confirmation; a run that stops says what is on and goes on after a new look", async () => {
+  const s = en.switchOn;
+  await page.goto("/campaigns");
+  await row("Zimowa wyprzedaż").getByRole("switch").click();
+  await dialog().getByRole("button", { name: /^Pause/ }).click();
+  await expect(row("Zimowa wyprzedaż").getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  // Its neighbour is on again by itself: it waits for the same ad set and campaign.
+  await page.goto("/campaigns?level=ad&campaign=9001");
+  await row("Zima - karuzela").getByRole("switch").click();
+  await dialog().getByRole("button", { name: /^Turn on/ }).click();
+  await expect(row("Zima - karuzela").getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  const before = adWrites(await fake("/__log")).length;
+
+  await menu("Zima - wideo", t.actions.switchOn);
+  await expect(dialog()).toContainText("1 other ad starts too");
+  await expect(dialog()).toContainText("Zima - karuzela");
+  await expect(dialog()).toContainText(s.startsNow);
+  await expect(dialog().getByRole("button", { name: s.confirm })).toBeEnabled();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${SHOTS}/032-switch-on-${width}.png` });
+  }
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => `${v.id} ${v.nodes[0].html}`)).toEqual([]);
+  // Left with the keyboard, nothing was sent and the focus is back on the menu's button.
+  await page.keyboard.press("Escape");
+  await expect(row("Zima - wideo").getByRole("button", { name: t.actions.menu.replace("{name}", "Zima - wideo") })).toBeFocused();
+  expect(adWrites(await fake("/__log"))).toHaveLength(before);
+
+  await fake("/__scenario", { scenario: "ok", refuse: "9001" });
+  await menu("Zima - wideo", t.actions.switchOn);
+  await dialog().getByRole("button", { name: s.confirm }).click();
+  await expect(dialog().getByRole("status").filter({ hasText: s.runs.no })).toContainText(s.campaignLeft, { timeout: 15_000 });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({ path: `${SHOTS}/032-switch-on-partial-${width}.png` });
+  }
+  await fake("/__scenario", { scenario: "ok" });
+  await dialog().getByRole("button", { name: s.goOn }).click();
+  await expect(dialog().getByText(s.already)).toHaveCount(2);
+  await dialog().getByRole("button", { name: s.confirm }).click();
+  await expect(toasts(page).getByText(/^Turned on: Campaign/)).toBeVisible({ timeout: 15_000 });
+  await expect(dialog()).toBeHidden();
+  await expect(row("Zima - wideo").getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  const writes = adWrites(await fake("/__log")).slice(before);
+  expect(writes.map((w) => `${w.path} ${(w.body as { status: string }).status}`)).toEqual(["/meta/7102 ACTIVE", "/meta/8101 ACTIVE", "/meta/9001 ACTIVE", "/meta/9001 ACTIVE"]);
+
+  // Everything is on: there is nothing left for the one button to do.
+  await row("Zima - wideo").getByRole("button", { name: t.actions.menu.replace("{name}", "Zima - wideo") }).click();
+  await expect(page.getByRole("menuitem", { name: t.actions.edit, exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: t.actions.switchOn, exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+});
+
 // Without Meta's own checks before a review, which change nothing.
 const bodies = async () =>
   adWrites(await fake("/__log"))

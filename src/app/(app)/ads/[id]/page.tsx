@@ -27,6 +27,7 @@ import { requireMember } from "@/lib/session";
 import { TrendChart } from "../../stats/trend-chart";
 import { ChangeControls, ChangeNotice } from "../../campaigns/change-controls";
 import { ObjectMenu } from "../../campaigns/object-menu";
+import { SwitchOnButton } from "../../campaigns/switch-on-dialog";
 import { RecentChanges } from "../../changes/change-parts";
 import { NotCountedBadge } from "../../leads/counting";
 import { LeadName, StageBadge } from "../../leads/lead-parts";
@@ -52,13 +53,14 @@ export default async function AdPage({ params }: Props) {
   await requireMember();
   const found = await load(params);
   if (!found) notFound();
-  const [media, results, scores, access, history, t, format] = await Promise.all([
+  const [media, results, scores, access, history, t, tc, format] = await Promise.all([
     mediaPositions(found.id),
     withoutQueryValues(adResults(found)),
     scoresFor([found.id]),
     accessFor(found.adAccountId),
-    withoutQueryValues(changeHistory({ objectId: found.id }, 10)),
+    withoutQueryValues(changeHistory({ objectIds: [found.id, found.adsetId, found.campaignId].filter((v) => v !== null) }, 10)),
     getTranslations("ads"),
+    getTranslations("campaigns.actions"),
     getFormatter(),
   ]);
   const score = scores.get(found.id);
@@ -120,6 +122,7 @@ export default async function AdPage({ params }: Props) {
               {access === "ok" && (found.status === "active" || found.status === "paused") && (
                 <ChangeControls type="ad" id={found.id} name={name} currency={found.currency} status={found.status} budget={null} size="default" />
               )}
+              {access === "ok" && found.status !== "other" && found.aboveOff && <SwitchOnButton label={tc("switchOn")} id={found.id} name={name} accountId={found.adAccountId} currency={found.currency} />}
               {access === "ok" && found.status !== "other" && <ObjectMenu ownPage editable type="ad" id={found.id} name={name} accountId={found.adAccountId} currency={found.currency} />}
             </>
           }

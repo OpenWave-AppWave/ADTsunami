@@ -3573,6 +3573,7 @@
       "title": "{count, plural, =0 {No changes} one {# change} other {# changes}}",
       "caption": "The newest 100 changes that match the filters.",
       "readBack": "Read from Meta right after: {value}",
+      "startsWithCampaign": "The ad waits only for its campaign: whoever turns it on starts this ad too.",
       "createdIdLabel": "Meta ID:",
       "changed": "{label}: {before} → {after}",
       "copied": "Copy named “{name}”",
@@ -3869,6 +3870,7 @@
       "details": "Details",
       "edit": "Edit",
       "copy": "Duplicate",
+      "switchOn": "Turn on with its ad set and campaign…",
       "remove": "Delete…",
       "addCampaign": "Add campaign",
       "addAdset": "Add ad set",
@@ -4187,6 +4189,82 @@
       "rules": "{count, plural, one {<b>{on}</b> of <b>#</b> rule on} other {<b>{on}</b> of <b>#</b> rules on}}"
     }
   },
+  "switchOn": {
+    "button": "Turn on the ad",
+    "title": "Turn on the ad “{name}”?",
+    "intro": "One confirmation turns on the ad and what holds it back: first the ad, then the ad set, and the campaign last.",
+    "reading": "Reading the ad, its ad set and campaign from Meta…",
+    "readingExpect": "Usually a few seconds.",
+    "switching": "Turning on and checking at Meta that it is on…",
+    "switchingExpect": "Usually under half a minute.",
+    "toSwitchOn": "Will be turned on",
+    "already": "already on",
+    "levels": {
+      "ad": "Ad",
+      "adset": "Ad set",
+      "campaign": "Campaign"
+    },
+    "money": "Budget",
+    "adsets": "{count, plural, one {The budget of the ad set starts to be spent: {budget}.} other {The budgets of # ad sets start to be spent, together {budget}.}}",
+    "noBudget": "Nothing starts to spend a budget now.",
+    "when": "When it starts",
+    "starts": "The ad starts {date}.",
+    "startsNow": "It starts at once, a new ad after Meta has reviewed it.",
+    "ends": "It ends {date}.",
+    "held": {
+      "ended": "The time of this ad is over, so it will not run. Change the end date of the ad set or the campaign.",
+      "rejected": "Meta rejected this ad, so it will not run even when everything is on.",
+      "in_review": "Meta is still reviewing this ad. It starts by itself once Meta accepts it.",
+      "account": "Meta shows no ads from this ad account now, so this one will not run either."
+    },
+    "others": "{count, plural, one {# other ad starts too} other {# other ads start too}}",
+    "noOthers": "No other ad starts because of this.",
+    "othersList": "Other ads that may start because of this",
+    "rejectedOther": "rejected, starts if Meta accepts it",
+    "blocked": "This cannot be turned on, because we do not know what else would start or how much it would spend. {reason}",
+    "nothing": "The ad, its ad set and its campaign are already on.",
+    "confirm": "Turn on the ad",
+    "again": "Read again",
+    "done": "Turned on: {names}.",
+    "resultTitle": "The ad “{name}”: what is on",
+    "resultIntro": "Turning on stopped partway. We switch nothing back by ourselves.",
+    "steps": "Result for each one",
+    "runs": {
+      "yes": "Everything is on now, so the ad may already be spending.",
+      "no": "This ad does not spend anything yet.",
+      "unknown": "We do not know whether the ad already runs and spends. Check it at Meta."
+    },
+    "campaignLeft": "The ad and the ad set are on. Whoever turns the campaign on later starts this ad too.",
+    "syncing": "We are already fetching fresh data from Meta.",
+    "states": {
+      "on": "On",
+      "unsure": "Not known",
+      "failed": "Not turned on",
+      "left": "Waiting, nothing sent"
+    },
+    "goOn": "Check and turn on the rest",
+    "reasons": {
+      "errors": {
+        "currency_unknown": "Zernio did not confirm this account's currency.",
+        "budget_missing": "Meta shows no budget, neither on the campaign nor on the ad set.",
+        "too_many_adsets": "The campaign has too many ad sets to read them all here. Turn it on in Ads Manager.",
+        "too_many_ads": "There are too many ads here to read them all. Turn this ad on in Ads Manager.",
+        "change_read_failed": "Not everything could be read from Meta."
+      }
+    },
+    "errors": {
+      "changed_meanwhile": "Something changed at Meta since the preview: a switch, a budget or other ads. Check the current state and confirm again.",
+      "resume_budget_changed": "The budget changed since the preview. Check the new amount and confirm again.",
+      "resume_budget_unknown": "The budget could not be read.",
+      "change_read_failed": "The current state could not be read from Meta. Try again in a moment.",
+      "change_limit": "At most 20 changes in 10 minutes, and there is no room left for this. Try again in a few minutes.",
+      "preview_expired": "The preview expired. Read the current state and confirm again.",
+      "change_in_progress": "This is being turned on right now. Wait a moment and try again to see the result. If it takes several minutes, check the change history.",
+      "interrupted": "Interrupted before the result was known. Check the current state at Meta.",
+      "not_changeable": "The ad, its ad set or its campaign is archived or deleted at Meta, so it cannot be turned on.",
+      "not_shown_yet": "Meta accepted the change but does not show it yet."
+    }
+  },
   "publish": {
     "title": "Ad in Meta",
     "result": {
@@ -4235,6 +4313,7 @@
       "missing": "We can no longer find these objects at Meta.",
       "activateTitle": "Switch the ad on",
       "stillPaused": "The ad does not run yet. Still paused: {levels}. Turn on what is missing here.",
+      "unsure": "We do not know whether everything was turned on, so the ad may already run and spend. Check it at Meta.",
       "rejected": "Meta rejected this ad, so it does not run even when everything is on. The reason is in Ads Manager.",
       "in_review": "Meta is still reviewing this ad. It runs only after that.",
       "allOn": "The campaign, the ad set and the ad are all turned on.",

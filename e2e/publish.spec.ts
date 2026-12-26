@@ -291,11 +291,23 @@ test("through Zernio: one image, one form and one paused ad job, each with its s
   await expect(row.getByRole("button", { name: /^Pause\W/ })).toBeVisible();
   const last = adWrites(await fake("/__log")).at(-1);
   expect(last).toMatchObject({ method: "PATCH", path: `/zernio/ads/${progress.ad.id}`, body: { status: "active" } });
+
+  // What still holds it back, with the one button (feature 032): the ad set, then the campaign.
+  await section(t.result.activateTitle).getByRole("button", { name: en.switchOn.button, exact: true }).click();
+  await expect(dialog()).toContainText("€40.00 a day");
+  await expect(dialog()).toContainText(en.switchOn.noOthers);
+  await dialog().getByRole("button", { name: en.switchOn.confirm }).click();
+  await expect(section(t.result.activateTitle)).toContainText(t.result.allOn, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: en.switchOn.button, exact: true })).toHaveCount(0);
+  expect(adWrites(await fake("/__log")).slice(-2)).toMatchObject([
+    { method: "PATCH", path: `/zernio/ad-sets/${progress.adset.id}`, body: { status: "active" } },
+    { method: "PATCH", path: `/zernio/campaigns/${progress.campaign.id}`, body: { status: "active" } },
+  ]);
 });
 
 test("every write that reached Meta or Zernio is a change a member confirmed (SR-008), listed in the history", async () => {
   const writes = adWrites(await fake("/__log"));
-  expect(writes).toHaveLength(13);
+  expect(writes).toHaveLength(15);
   expect(Number(value(`select count(*) from ad_change where requested_by = '${memberId}' and state = 'applied';`))).toBe(writes.length);
   // Nothing but paused creates and switches confirmed one by one.
   expect(writes.filter((w) => w.method === "POST" && /\/(campaigns|adsets|ads)$/.test(w.path)).every((w) => w.body?.status === "PAUSED")).toBe(true);
