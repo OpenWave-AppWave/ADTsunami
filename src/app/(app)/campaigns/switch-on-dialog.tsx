@@ -160,7 +160,7 @@ function Plan({ preview, missing }: { preview: SwitchOnPreview; missing: SwitchO
               {starting > 0 && <Heading>{t("others", { count: starting })}</Heading>}
               {/* Focusable, so that a long list scrolls with the keyboard too. */}
               <ul tabIndex={0} aria-label={t("othersList")} className="grid max-h-40 gap-1 overflow-y-auto text-warning">
-                {others.map((o) => (
+                {others.toSorted((a, b) => Number(a.rejected) - Number(b.rejected)).map((o) => (
                   <li key={o.id} className="[overflow-wrap:anywhere]">
                     {o.name}
                     {o.rejected && <span className="text-text-secondary"> ({t("rejectedOther")})</span>}

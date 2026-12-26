@@ -98,7 +98,7 @@ export function RecentChanges({ rows, id }: { rows: HistoryRow[]; id: string }) 
       ) : (
         <ul className="grid gap-5 text-sm">
           {rows.map((row) => (
-            <li key={row.id} className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-x-6">
+            <li key={row.id} className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_fit-content(45%)] sm:items-start sm:gap-x-6">
               <span className="grid min-w-0 gap-0.5">
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="shrink-0 text-xs text-text-secondary">{t(`objects.${row.objectType}`)}</span>
