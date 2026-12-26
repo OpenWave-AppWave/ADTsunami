@@ -59,10 +59,16 @@ async function periodOf(provider: Provider | null, connection: Connection, level
   return result.value.objects;
 }
 
-/** Whether what is stored of a range is near what one read of it may bring: then it is read in parts from the start. */
+/**
+ * Whether a range is read in parts from the start: what is stored of it is near what one read may bring, or the last read
+ * of the account (its sync, or "Fetch older data") ran out of time, as the first one of a very large account does.
+ */
 async function manyDays(accountId: string, since: string, until: string): Promise<boolean> {
-  const rows = await db.select({ day: adDay.day }).from(adDay).where(and(eq(adDay.adAccountId, accountId), sql`${adDay.day} between ${since} and ${until}`)).offset(graph.MANY_DAYS).limit(1);
-  return rows.length > 0;
+  const { rows } = await db.execute<{ many: boolean }>(sql`
+    select exists (select 1 from ad_account where id = ${accountId} and last_sync_error = 'deadline')
+      or exists (select 1 from ad_backfill where ad_account_id = ${accountId} and error = 'deadline')
+      or exists (select 1 from ad_day where ad_account_id = ${accountId} and day between ${since} and ${until} offset ${graph.MANY_DAYS}) many`);
+  return rows[0].many;
 }
 
 /** The calls for one connection, with its credentials; null when a Zernio connection has no team key any more. */

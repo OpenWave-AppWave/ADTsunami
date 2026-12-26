@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adDay, adset, campaign, metaConnection } from "@/db/schema";
-import { claimDue, type Provider, relistNow, runAdsSync, storeObjects, syncAccount, syncWindow } from "@/lib/ads-sync";
+import { ad, adAccount, adBackfill, adDay, adset, campaign, metaConnection } from "@/db/schema";
+import { claimDue, type Provider, providerFor, relistNow, runAdsSync, storeObjects, syncAccount, syncWindow } from "@/lib/ads-sync";
 import { accountDetail, type SyncOf, syncState } from "@/lib/ad-accounts";
 import type { AdList, AdsetInfo, CampaignDayRow, ListedAd, Outcome } from "@/lib/ads-types";
 import { saveNativeConnection } from "@/lib/connections";
@@ -96,6 +96,29 @@ describe("ad sets and ads of the account (feature 022)", () => {
   beforeEach(async () => {
     await db.execute(sql`delete from ad_day; delete from campaign_day; delete from ad; delete from adset; delete from campaign; delete from ad_account`);
     await db.insert(adAccount).values({ id: ACCOUNT, name: "Konto 2211", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId: id });
+  });
+
+  it("reads the days in parts once they are known to be many, or the last read ran out of time", async () => {
+    works = true;
+    const [connection] = await db.select().from(metaConnection).where(eq(metaConnection.id, id));
+    const { since, until } = syncWindow("Europe/Warsaw");
+    const reads = async () => {
+      const before = listings;
+      expect(await ((await providerFor(connection)) as Provider).days(ACCOUNT, since, until, Date.now() + 60_000)).toMatchObject({ ok: true });
+      return listings - before;
+    };
+    expect(await reads()).toBe(1);
+    await db.update(adAccount).set({ lastSyncError: "deadline" }).where(eq(adAccount.id, ACCOUNT));
+    expect(await reads()).toBe(3);
+    await db.update(adAccount).set({ lastSyncError: null }).where(eq(adAccount.id, ACCOUNT));
+    await db.insert(adBackfill).values({ adAccountId: ACCOUNT, status: "running", error: "deadline", requestedAt: new Date() });
+    expect(await reads()).toBe(3);
+    await db.delete(adBackfill);
+    const store = (from: number, to: number) => db.execute(sql`insert into ad_day (ad_id, day, ad_account_id, campaign_id, spend, impressions, clicks) select 'm' || n, ${until}, ${ACCOUNT}, '61', 1, 1, 1 from generate_series(${from}::int, ${to}::int) n`);
+    await store(1, 45_000);
+    expect(await reads()).toBe(1);
+    await store(45_001, 45_001);
+    expect(await reads()).toBe(3);
   });
 
   it("a page that waits for a sync sees every end of it, also the same failure again", async () => {

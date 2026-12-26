@@ -33,6 +33,8 @@ describe("smallPicture", () => {
 
   it("refuses what is no picture, and one that claims a size nobody needs", async () => {
     expect(await smallPicture(Buffer.from("no picture"))).toBeNull();
+    // A GIF of 1 × 1 that ends before its first frame.
+    expect(await smallPicture(Buffer.concat([Buffer.from("GIF89a"), Buffer.from([1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x3b])]))).toBeNull();
     expect(await smallPicture(png(16_000, 16_000, 1))).toBeNull();
   });
 });

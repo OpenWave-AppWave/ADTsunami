@@ -18,12 +18,13 @@ const loaded = new Map<Locale, Promise<{ default: Texts }>>();
 
 /**
  * Without its texts a page cannot go on. A file that does not come is most often one a release took away, so the page is
- * loaded anew: what the server sends then names the new one. Until then it stays as it came, readable. Once a minute at
- * most: a second time in a row (or without a storage to remember the first) the error is shown.
+ * loaded anew: what the server sends then names the new one. Until then it stays as it came, readable. Once for each
+ * file, which the error names: when the same one does not come again (or there is no storage to know it), it is shown.
  */
 function anew(error: unknown) {
-  if (Date.now() - Number(sessionStorage.getItem("texts-reloaded")) < 60_000) throw error;
-  sessionStorage.setItem("texts-reloaded", String(Date.now()));
+  const lost = sessionStorage.getItem("texts-lost") ?? "";
+  if (lost.includes(String(error))) throw error;
+  sessionStorage.setItem("texts-lost", `${lost}${error}\n`);
   setTimeout(() => location.reload(), 1000);
   return new Promise<never>(() => {});
 }
