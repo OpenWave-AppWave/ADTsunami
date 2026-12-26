@@ -925,12 +925,18 @@ export const INSTEAD_OF = sql<string[] | null>`(select r.snapshot->'covered'->'w
 
 /**
  * A switch of which nobody knows whether it landed: no answer, still on its way, or taken by Meta but not shown yet.
- * Until a sync that began after it has ended: our copy may still say what was before.
+ * Until a later change of the same switch is read back, or a sync that began after it has ended (no request from then is
+ * open any more, or it ended later than one from before could: `SYNC_OVER`); our copy may still say what was before.
+ * shortcut: a sync also counts when it could not read the states and kept the old ones; when that turns up, let it keep
+ * its request then, with a wait of its own, or the worker would sync the account at every tick.
  */
+const SYNC_OVER = "15 minutes";
 const unsettled = (row: "ad_change" | "u") => {
   const c = (column: string) => sql.raw(`${row}.${column}`);
   return sql<boolean>`(${c("field")} = 'status' and (${c("state")} = 'pending' or ${c("error_code")} in (${sql.join(UNKNOWN_OUTCOMES.map((code) => sql`${code}`), sql`, `)}) or (${c("state")} = 'applied' and ${c("read_back")} is distinct from ${c("after")}))
-    and not exists (select 1 from ad_account y where y.id = ${c("ad_account_id")} and y.last_synced_at > ${c("requested_at")} and (y.sync_requested_at is null or y.sync_requested_at < ${c("requested_at")}))) is true`;
+    and not exists (select 1 from ad_account y where y.id = ${c("ad_account_id")} and y.last_synced_at > ${c("requested_at")}
+      and (y.sync_requested_at is null or y.sync_requested_at < ${c("requested_at")} or y.last_synced_at > ${c("requested_at")} + ${SYNC_OVER}::interval))
+    and not exists (select 1 from ad_change m where m.object_id = ${c("object_id")} and m.field = 'status' and m.state = 'applied' and m.read_back = m.after and m.requested_at > ${c("requested_at")})) is true`;
 };
 
 /** An ad's last switching on, while only its campaign keeps it from running: whoever switches that on starts the ad too. */
@@ -938,8 +944,7 @@ const STARTS_WITH_CAMPAIGN = sql<boolean>`(${adChange.objectType} = 'ad' and ${a
   and exists (select 1 from ad a join adset s on s.id = a.adset_id join campaign c on c.id = a.campaign_id
     where a.id = ${adChange.objectId} and a.own_status = 'active' and s.own_status = 'active' and c.status = 'paused')
   and not exists (select 1 from ad_change l where l.object_id = ${adChange.objectId} and l.field = 'status' and l.state = 'applied' and l.requested_at > ${adChange.requestedAt})
-  and not exists (select 1 from ad_change u where u.object_id = ${adChange.campaignId} and u.after = 'active' and ${unsettled("u")}
-    and u.requested_at = (select max(m.requested_at) from ad_change m where m.object_id = u.object_id and m.field = 'status')))`;
+  and not exists (select 1 from ad_change u where u.object_id = ${adChange.campaignId} and u.after = 'active' and ${unsettled("u")}))`;
 
 /** Changes, newest first (100 at most): every one, or one account's, member's, kind of object's, campaign's or object's. */
 export async function changeHistory(filters: HistoryFilters, limit = 100) {

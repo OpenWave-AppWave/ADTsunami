@@ -44,10 +44,7 @@ export default async function PublishResultPage({ params }: Props) {
   const paused = switches.filter((o) => o.status === "paused");
   const history = detail.state === "created" ? await withoutQueryValues(changeHistory({ objectIds: switches.map((o) => o.id) }, 10)) : [];
   // Nobody knows whether what looks paused still is: then the ad may run.
-  const unsure = paused.length > 0 && paused.every((o) => {
-    const last = history.find((c) => c.objectId === o.id && c.field === "status");
-    return last?.after === "active" && last.unsettled;
-  });
+  const unsure = paused.length > 0 && paused.every((o) => history.some((c) => c.objectId === o.id && c.after === "active" && c.unsettled));
   // Closed because Meta does not know the objects any more: nobody saw that they were deleted.
   const missing = detail.state === "deleted" && detail.errorCode === "objects_missing";
   // A run holds a lease while it works; a running publish whose lease ran out is not moving, so it gets no water.

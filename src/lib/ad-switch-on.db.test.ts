@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adChange, adset, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
-import { CHANGES_PER_WINDOW, changeHistory } from "@/lib/ad-changes";
+import { applyChange, CHANGES_PER_WINDOW, changeHistory, previewChange } from "@/lib/ad-changes";
 import { applySwitchOn, previewSwitchOn } from "@/lib/ad-switch-on";
 import { db } from "@/lib/db";
 import { encryptSecret } from "@/lib/secrets";
@@ -456,6 +456,47 @@ describe("what the dialog says", () => {
     expect(await told()).toEqual({ waits: [], unsettled: [CAMPAIGN] });
     await db.update(adAccount).set({ syncRequestedAt: null }).where(eq(adAccount.id, NATIVE));
     expect(await told()).toEqual({ waits: [AD], unsettled: [] });
+  });
+
+  it("keeps a change settled that a later sync has read, whatever is asked for after it", async () => {
+    onWrite = (id) => (id === CAMPAIGN ? json({ success: true }) : null);
+    await confirm((await previewed()).key);
+    const [last] = (await rows()).filter((r) => r.objectId === CAMPAIGN);
+    const open = async () => (await changeHistory({ objectIds: [CAMPAIGN], memberId })).filter((r) => r.unsettled).length;
+    const at = (minutes: number) => new Date(last.requestedAt.getTime() + minutes * 60_000);
+    // This one may have begun before the change; the next one cannot have.
+    await db.update(adAccount).set({ lastSyncedAt: at(1), syncRequestedAt: at(2) }).where(eq(adAccount.id, NATIVE));
+    expect(await open()).toBe(1);
+    await db.update(adAccount).set({ lastSyncedAt: at(60), syncRequestedAt: at(61) }).where(eq(adAccount.id, NATIVE));
+    expect(await open()).toBe(0);
+  });
+
+  it("still says that nobody knows after another try that sent nothing, until a change is read back", async () => {
+    await db.update(adAccount).set({ lastSyncedAt: null, syncRequestedAt: null }).where(eq(adAccount.id, NATIVE));
+    onWrite = (id) => (id === CAMPAIGN ? json({ success: true }) : null);
+    await confirm((await previewed()).key);
+    const told = async () => {
+      const history = await changeHistory({ objectIds: LEVELS, memberId });
+      return { waits: history.some((r) => r.startsWithCampaign), unsettled: history.some((r) => r.objectId === CAMPAIGN && r.unsettled) };
+    };
+    const again = async (after: "active" | "paused") => {
+      const preview = await previewChange(memberId, { type: "campaign", id: CAMPAIGN });
+      if (!preview.ok) throw new Error(preview.error);
+      return () => applyChange(memberId, { key: preview.preview.key, type: "campaign", id: CAMPAIGN, field: "status", before: after === "active" ? "paused" : "active", after });
+    };
+    const sent = writes.length;
+    const retry = await again("active");
+    const answering = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => json({ error: { message: "odd", type: "OAuthException", code: 100 } }, 400));
+    expect(await retry()).toMatchObject({ ok: false });
+    vi.stubGlobal("fetch", answering);
+    expect(writes).toHaveLength(sent);
+    expect(await told()).toEqual({ waits: false, unsettled: true });
+
+    onWrite = () => null;
+    expect(await (await again("active"))()).toMatchObject({ ok: true, readBack: "active" });
+    expect(await (await again("paused"))()).toMatchObject({ ok: true, readBack: "paused" });
+    expect(await told()).toEqual({ waits: true, unsettled: false });
   });
 
   it("says in the history that whoever switches the campaign on starts the ad too, while that is so", async () => {
