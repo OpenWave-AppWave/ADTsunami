@@ -22,6 +22,11 @@ const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "
 let page: Page;
 
 test.beforeAll(async ({ browser }) => {
+  test.setTimeout(90_000);
+  // The web process remembers for 5 minutes that an ad account was refreshed, whoever asked for it: another spec, or the
+  // run before this one.
+  compose("restart", "-t", "2", "web");
+  compose("up", "-d", "--wait", "web");
   sql(
     "delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from ad_day; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook', 'change_notifications');",
   );
