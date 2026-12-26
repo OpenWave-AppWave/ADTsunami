@@ -168,7 +168,7 @@ export async function previewAdEdit(memberId: string, id: string, values: AdValu
     throw error;
   }
   const name = live.name ?? found.name;
-  await recordPreview([{ key, field: "edit", memberId, objectType: "ad", objectId: id, value: JSON.stringify([draft.before, draft.after]), name }]);
+  await recordPreview([{ key, field: "edit", memberId, objectType: "ad", objectId: id, value: JSON.stringify([draft.before, draft.after, source.kind]), name }]);
   // Through Zernio only the changed parts are sent, so nothing else of the ad is made again here.
   const enhancements = source.kind === "native" && before.creative !== undefined && hasRetiredEnhancements(before.creative);
   return { ok: true, key, name, changes: changesBetween(before, after), content: before.creative !== undefined, enhancements };
@@ -217,10 +217,12 @@ export async function applyAdEdit(memberId: string, { key, id }: z.infer<typeof 
   if (known) return known;
   const shown = await shownPreview(key, "edit", memberId, "ad", id);
   if (!shown?.value) return { ok: false, error: "preview_expired" };
-  const [before, after] = JSON.parse(shown.value) as [string, string];
+  const [before, after, way] = JSON.parse(shown.value) as [string, string, Source["kind"]];
   const reached = await reachable({ type: "ad", id });
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  // It was planned and checked for one of the two services: another way in needs another look.
+  if (source.kind !== way) return { ok: false, error: "preview_expired" };
   const request = { type: "ad" as const, id, field: "edit" as const, after };
   const name = shown.name ?? id;
   const [was, asked] = [JSON.parse(before) as Recorded, JSON.parse(after) as Recorded];

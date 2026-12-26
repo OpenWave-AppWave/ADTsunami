@@ -204,6 +204,15 @@ describe("editing", () => {
     expect(writes()).toHaveLength(1);
   });
 
+  it("is confirmed only through the service it was shown for", async () => {
+    const edit = await editOf({ type: "adset", id: "101" }, () => ({ name: "Inna" }));
+    await db.update(adAccount).set({ connectionId: zernioId }).where(eq(adAccount.id, NATIVE));
+    expect(await applyEdit(memberId, edit.request)).toEqual({ ok: false, error: "preview_expired" });
+    expect([writes(), await rowOf(edit.key)]).toEqual([[], undefined]);
+    await db.update(adAccount).set({ connectionId: nativeId }).where(eq(adAccount.id, NATIVE));
+    expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
+  });
+
   it("goes through Zernio in its own names, with Zernio's check first", async () => {
     const edit = await editOf({ type: "adset", id: "201" }, (v) => ({ bid: { strategy: "LOWEST_COST_WITH_BID_CAP", amount: "3", roas: null }, audience: { ...audienceOf(v), places: audienceOf(v).places.slice(1) } }));
     expect(sent.map((c) => c.path)).toEqual(["/ad-sets/201/validations"]);

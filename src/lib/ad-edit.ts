@@ -408,7 +408,7 @@ export async function previewEdit(memberId: string, target: EditTarget, values: 
   }
 
   const name = live.name ?? found.name;
-  await recordPreview([{ key, field: "edit", memberId, objectType: target.type, objectId: target.id, value: JSON.stringify([draft.before, draft.after]), name }]);
+  await recordPreview([{ key, field: "edit", memberId, objectType: target.type, objectId: target.id, value: JSON.stringify([draft.before, draft.after, source.kind]), name }]);
   const changes = changesBetween(before, after);
   // Meta counts a new audience, placement or bid as a significant edit; a name or a date is not one.
   return { ok: true, key, name, changes, learning: changes.some((c) => c.field !== "name" && c.field !== "start" && c.field !== "end") };
@@ -420,10 +420,12 @@ export async function applyEdit(memberId: string, { key, type, id }: z.infer<typ
   if (known) return known;
   const shown = await shownPreview(key, "edit", memberId, type, id);
   if (!shown?.value) return { ok: false, error: "preview_expired" };
-  const [before, after] = JSON.parse(shown.value) as [string, string];
+  const [before, after, way] = JSON.parse(shown.value) as [string, string, Source["kind"]];
   const reached = await reachable({ type, id });
   if ("error" in reached) return { ok: false, error: reached.error };
   const { found, source } = reached;
+  // It was planned and checked for one of the two services: another way in needs another look.
+  if (source.kind !== way) return { ok: false, error: "preview_expired" };
   const request = { type, id, field: "edit" as const, after };
   const name = shown.name ?? id;
   const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: found.currency });

@@ -179,6 +179,18 @@ async function photo() {
 }
 
 describe("editing an ad natively", () => {
+  it("is confirmed only through the service it was shown for", async () => {
+    const edit = await editOf("111", { text: "Nowy tekst" });
+    sent = [];
+    const [before] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, NATIVE));
+    const [other] = await db.select({ connectionId: adAccount.connectionId }).from(adAccount).where(eq(adAccount.id, ZERNIO));
+    await db.update(adAccount).set(other).where(eq(adAccount.id, NATIVE));
+    expect(await applyAdEdit(memberId, edit.request)).toEqual({ ok: false, error: "preview_expired" });
+    expect([sent, await rowOf(edit.key)]).toEqual([[], undefined]);
+    await db.update(adAccount).set(before).where(eq(adAccount.id, NATIVE));
+    expect(await applyAdEdit(memberId, edit.request)).toMatchObject({ ok: true });
+  });
+
   it("uploads the picture, makes a new creative like the ad's own and sets it, all of one row, and shows the ad anew", async () => {
     const picture = await photo();
     const edit = await editOf("111", { name: "Reklama 2", text: "Nowy tekst", picture });
