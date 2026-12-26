@@ -514,7 +514,7 @@ export async function ideaFor(adId: string): Promise<{ id: string; pageName: str
   const { takeOver, hook, promise, call } = ad.idea;
   // The AI was told to use its own words; what still quotes the ad does not go on.
   const others = textsOf(ad.content);
-  return { id: adId, pageName: ad.pageName, notes: cut([takeOver, hook, promise, call].filter((text) => text && !copiedPassage(text, others, [])).join("\n"), 500).toWellFormed() };
+  return { id: adId, pageName: ad.pageName, notes: cut([takeOver, hook, promise, call].filter((text) => text && !copiedPassage(text, others, [])).join("\n"), 500) };
 }
 
 // ---- Pictures

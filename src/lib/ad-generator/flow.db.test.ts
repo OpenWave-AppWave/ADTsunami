@@ -749,6 +749,26 @@ describe("creating the ad", () => {
     expect((await listAds()).find((a) => a.id === id)).toMatchObject({ publish: null, step: "place" });
   });
 
+  it("waits for a tick beside every passage of another's ad, in the text, on the picture and in the form", async () => {
+    const id = await ready([NOTE]);
+    const { pick } = (await opened(id)).flow;
+    const [{ content }] = await db.select({ content: adCopyVersion.content }).from(adCopyVersion).where(eq(adCopyVersion.id, pick!.versionId));
+    const passages = { primaryText: "zielony trawnik bez pracy", onImageText: "cudze słowa na obrazie", form: content.form!.questions[0].text };
+    const flags = Object.entries(passages).map(([field, text]) => ({ ad: field === "form" ? null : pick!.adIndex, field, message: "copied_words" as const, text }));
+    await db.update(adCopyVersion).set({ flags }).where(eq(adCopyVersion.briefId, id));
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    // The notes of the AI come first: a tick is the place of a note among all of them.
+    for (const ticked of [[], [0], [0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]) expect(await createAd(id, memberId, shown.key, ticked), JSON.stringify(ticked)).toEqual({ ok: false, error: "compliance_unconfirmed" });
+    expect(writes).toEqual([]);
+    expect(shown.copied).toEqual([
+      { where: "passage", passage: passages.primaryText },
+      { where: "picture", passage: passages.onImageText },
+      { where: "form", passage: passages.form },
+    ]);
+    expect(await createAd(id, memberId, shown.key, [0, 1, 2, 3])).toEqual({ ok: true, id: shown.key });
+  });
+
   it("is created once from two open summaries, also when the first one is done", async () => {
     const id = await ready();
     const [mine, theirs] = [await summaryOf(id, memberId), await summaryOf(id, memberId)];

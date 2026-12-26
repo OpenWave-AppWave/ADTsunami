@@ -145,6 +145,9 @@ describe("the ticks of a summary", () => {
     expect(tickedNotes([guarantee, health], ticked)).toEqual([0]);
     expect(tickedNotes([health], ticked)).toEqual([]);
     expect(tickedNotes([health, guarantee], ticked)).toEqual([1]);
+    // The same words of another's ad in two places are two things to correct.
+    const [text, form] = (["passage", "form"] as const).map((where) => ({ where, passage: "zielony trawnik" }));
+    expect(tickedNotes([health, text, form], [noteKey(form)])).toEqual([2]);
   });
 });
 

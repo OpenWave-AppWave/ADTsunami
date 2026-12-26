@@ -26,7 +26,7 @@ import { Frame } from "../frame";
 import { ImageStep } from "../image-step";
 import { More } from "../more";
 import { OfferStep } from "../offer-step";
-import { CopiedNote, Fold, StepBar } from "../parts";
+import { CopiedFix, CopiedNote, Fold, StepBar } from "../parts";
 import { PlaceStep } from "../place-step";
 import { TextStep } from "../text-step";
 
@@ -63,7 +63,7 @@ export default async function AdPage({ params, searchParams }: Props) {
     <Frame id={ad.id} name={ad.name} step={step} reached={reached} question={own ? "own" : step} made={publishes.length > 0 && <Made publishes={publishes} open={step === "check"} />} target={
         <>
           {join && <Target ad={ad} join={join} href={`/generator/${ad.id}?step=${STEPS.indexOf(reached) >= STEPS.indexOf("place") ? "place" : "offer"}`} />}
-          {step !== "offer" && step !== "text" && <Copied ad={ad} step={step} />}
+          {(step === "image" || step === "place") && <Copied ad={ad} step={step} />}
         </>
       }>
       {live ? (
@@ -91,24 +91,16 @@ async function Target({ ad, join, href }: { ad: BriefDetail; join: NonNullable<R
   );
 }
 
-const COPIED_AT = { passage: { step: "text", label: "toText" }, picture: { step: "image", label: "toPicture" }, form: { step: "place&open=form", label: "toForm" } } as const;
-
-/** After the texts: what still stands word for word in the ad the idea comes from, wherever people would read it. */
-async function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
-  const t = await getTranslations("newAd");
-  // The form is made at the fourth step, which says it beside the form itself.
-  const notes = copiedPlaces(ad).filter(({ where }) => where !== "form" || step === "check");
+/** After the texts: what still stands word for word in the ad the idea comes from. The fourth step says it of the form beside the form, and the last one asks for a tick. */
+function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
+  const notes = copiedPlaces(ad).filter(({ where }) => where !== "form");
   if (!notes.length) return null;
   return (
     <div className="grid max-w-prose gap-5">
       {notes.map(({ where, passage }) => (
         <div key={`${where} ${passage}`} className="grid justify-items-start gap-2">
           <CopiedNote where={where} passage={passage} />
-          {COPIED_AT[where].step !== step && (
-            <Link href={`/generator/${ad.id}?step=${COPIED_AT[where].step}`} className="text-sm underline underline-offset-4">
-              {t(`copied.${COPIED_AT[where].label}`)}
-            </Link>
-          )}
+          {!(where === "picture" && step === "image") && <CopiedFix id={ad.id} where={where} />}
         </div>
       ))}
     </div>

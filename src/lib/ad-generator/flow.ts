@@ -8,10 +8,10 @@ import { chatAppOf, type JoinedAdset, joinedPart } from "@/lib/ad-join";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import { mediaFor } from "@/lib/ad-previews";
 import { joinableAdset, type JoinableCampaign, type PageTarget, previewPublish, publishAccounts, type PublishAccount, publishPreview, publishTargets, type RunOptions, startPublish } from "@/lib/ad-publish";
-import { CHAT_APPS, type ChatApp, completeFor, nextDay, type Place, placeInput, proposalOf, type PublishInput, publishInput, type PublishPlan, SALE_EVENTS } from "@/lib/ad-publish-plan";
+import { CHAT_APPS, type ChatApp, completeFor, missingAcknowledgements, nextDay, type Place, placeInput, proposalOf, type PublishInput, publishInput, type PublishPlan, SALE_EVENTS } from "@/lib/ad-publish-plan";
 import type { AdPixel } from "@/lib/ads-types";
 import { aiTextStatus } from "@/lib/ai-text";
-import { copiedPlaces } from "@/lib/copied-words";
+import { type CopiedPlace, copiedPlaces } from "@/lib/copied-words";
 import { db } from "@/lib/db";
 import { imageSize } from "@/lib/image-metadata";
 import { FORM_LIMITS } from "@/lib/lead-form";
@@ -657,7 +657,7 @@ export async function savePlace(id: string, memberId: string, choice: z.input<ty
 // ---- Step 5: the summary, and creating it
 
 /** What an ad publishes, from what is kept of it; null while a step is missing. */
-async function publishable(id: string, key: string, acknowledged: number[]): Promise<{ input: PublishInput; compliance: CopyPackage["ads"][number]["compliance"]; flow: Flow } | null> {
+async function publishable(id: string, key: string, acknowledged: number[]): Promise<{ input: PublishInput; compliance: CopyPackage["ads"][number]["compliance"]; copied: CopiedPlace[]; flow: Flow } | null> {
   const found = await getBrief(id);
   const { goal = "leads", accountId, pick, imageId, videoId, place } = found?.flow ?? {};
   const pkg = found?.versions.find((v) => v.id === pick?.versionId)?.pkg;
@@ -684,10 +684,11 @@ async function publishable(id: string, key: string, acknowledged: number[]): Pro
     videoId,
     acknowledged,
   });
-  return parsed.success ? { input: parsed.data, compliance: text.compliance, flow: found.flow } : null;
+  return parsed.success ? { input: parsed.data, compliance: text.compliance, copied: copiedPlaces(found), flow: found.flow } : null;
 }
 
-export type Summary = { key: string; plan: PublishPlan; startDate: string; compliance: CopyPackage["ads"][number]["compliance"]; pageName: string; /** The Instagram account the ad runs as; null when none. */ instagram: string | null; /** Meta may refuse the ad set (`previewPublish`). */ dsaMissing: boolean };
+/** The notes to tick are those of `compliance`, then those of `copied`: a tick is a place among all of them. */
+export type Summary = { key: string; plan: PublishPlan; startDate: string; compliance: CopyPackage["ads"][number]["compliance"]; copied: CopiedPlace[]; pageName: string; /** The Instagram account the ad runs as; null when none. */ instagram: string | null; /** Meta may refuse the ad set (`previewPublish`). */ dsaMissing: boolean };
 
 /** The last step's summary, checked against the account now and recorded as shown: only that can be created with its key. */
 export async function summaryOf(id: string, memberId: string): Promise<Result<Summary>> {
@@ -695,7 +696,7 @@ export async function summaryOf(id: string, memberId: string): Promise<Result<Su
   const ready = await publishable(id, key, []);
   if (!ready) return invalid;
   const shown = await previewPublish(memberId, ready.input);
-  return shown.ok ? { ...shown, key, startDate: ready.input.startDate, compliance: ready.compliance } : shown;
+  return shown.ok ? { ...shown, key, startDate: ready.input.startDate, compliance: ready.compliance, copied: ready.copied } : shown;
 }
 
 /** Meta's own preview of the ad before it exists (a read). */
@@ -707,5 +708,7 @@ export async function metaPreview(id: string, format: PreviewFormat): Promise<Re
 /** Creates the ad a member confirmed, paused (015), if it is still what the summary under `key` showed. */
 export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions, allowed?: Allowed): Promise<Result<{ id: string }>> {
   const ready = await publishable(id, key, acknowledged);
-  return ready ? startPublish(memberId, ready.input, options, allowed) : invalid;
+  if (!ready) return invalid;
+  if (missingAcknowledgements([...ready.compliance, ...ready.copied], acknowledged).length) return { ok: false, error: "compliance_unconfirmed" };
+  return startPublish(memberId, ready.input, options, allowed);
 }

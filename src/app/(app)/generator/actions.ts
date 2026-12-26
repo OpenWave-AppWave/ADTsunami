@@ -12,6 +12,7 @@ import { cancelTexts, startWriting } from "@/lib/ad-generator/writing";
 import { type Goal, GOALS } from "@/lib/ad-goals";
 import { PREVIEW_FORMATS } from "@/lib/ad-preview";
 import { continuePublish, deleteCreated, type RunOptions } from "@/lib/ad-publish";
+import { acknowledgedNotes } from "@/lib/ad-publish-plan";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -161,7 +162,7 @@ export async function publishPreviewAction(briefId: string, format: string): Ret
 /** Creates the ad the member confirmed under `key` in Meta, paused (10 per member per hour); answers the publish to show. */
 export async function createAdAction(briefId: string, key: string, acknowledged: number[]): ReturnType<typeof createAd> {
   const { user, session } = await requireMember();
-  const parsed = z.object({ briefId: id, key: id, acknowledged: z.array(z.number().int().min(0).max(20)).max(20) }).safeParse({ briefId, key, acknowledged });
+  const parsed = z.object({ briefId: id, key: id, acknowledged: acknowledgedNotes }).safeParse({ briefId, key, acknowledged });
   if (!parsed.success) return invalid;
   if (!allow(`publish:${user.id}`, 10, 3_600_000)) return { ok: false, error: "rate_limited" };
   const result = await withoutQueryValues(createAd(parsed.data.briefId, user.id, parsed.data.key, parsed.data.acknowledged, { later }, (tx) => stillSignedIn(tx, user.id, session.id)));

@@ -403,7 +403,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Another's ad never becomes ours: `ad_brief.inspiration_id` gives the writing AI only the idea (`library_ad.idea`), never the ad's
   text, and no code may put `library_ad.picture` into `ad_image`, `ad_media` or a reference. A text that repeats 7 words in a row
   is written once more, and `insertVersion` marks what still does (`copied_words`) in every version, also in a
-  member's own words; `copiedPlaces` says which of it people would read (text, picture, new form).
+  member's own words; `copiedPlaces` says which of it people would read (text, picture, new form), and
+  the summary asks for a tick beside each like beside the AI's own notes (`createAd` refuses with `compliance_unconfirmed`).
 - AI campaign manager (feature 019, `src/lib/manager/`): `engine.ts` computes every recommendation in code (pure,
   thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
   OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and

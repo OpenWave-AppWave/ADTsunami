@@ -418,5 +418,22 @@ test("a picture just ordered is the chosen one, and the form's mark follows the 
   await expect(page.getByLabel(n.place.form.which, { exact: true })).toBeFocused({ timeout: 20_000 });
   await intro.fill("Two short questions.");
   await expect(mark).toHaveCount(0, { timeout: 15_000 });
+  await intro.fill(`${theirs}!`);
+  await expect(mark).toBeVisible({ timeout: 15_000 });
+
+  // Whoever keeps their words says so before the ad is made: a tick like beside every other note, each said once.
+  await nextStep(page, "check");
+  await expect(mark).toHaveCount(1);
+  await audit();
+  const boxes = page.getByRole("group", { name: n.check.notes }).getByRole("checkbox");
+  const theirWords = page.getByRole("checkbox", { name: new RegExp(theirs) });
+  for (const box of await boxes.all()) await box.check();
+  await theirWords.uncheck();
+  await page.getByRole("button", { name: n.check.create, exact: true }).click();
+  await expect(page.getByText(n.check.ticks, { exact: true })).toBeVisible();
+  await expect(theirWords).toBeFocused();
+  await theirWords.check();
+  await page.getByRole("button", { name: n.check.create, exact: true }).click();
+  await expect(page).toHaveURL(/\/generator\/publish\//, { timeout: 60_000 });
   await library({ ads: [] });
 });

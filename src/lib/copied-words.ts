@@ -3,6 +3,7 @@ import { UPLOAD } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import type { Flow, Picked } from "@/lib/ad-generator/steps";
 import { fold } from "@/lib/fold";
+import { toStorable } from "@/lib/storable";
 
 // Feature 031, pure: whether a text of ours says what another advertiser's ad says, word for word.
 
@@ -56,7 +57,7 @@ export function copiedFlags({ ads, form }: Pick<CopyPackage, "ads" | "form">, ot
   const foreign = foreignRuns(others, own);
   const mark = (ad: number | null, field: string, text: string): Flag[] => {
     const passage = passageIn(text, foreign);
-    return passage ? [{ ad, field, message: "copied_words", text: passage.slice(0, 300).replace(/[\uD800-\uDBFF]$/, "") }] : [];
+    return passage ? [{ ad, field, message: "copied_words", text: toStorable(passage, 300) }] : [];
   };
   return [
     ...ads.flatMap((ad, i) => [...(["primaryText", "headline", "description", "hook"] as const).flatMap((field) => mark(i, field, ad[field])), ...mark(i, "onImageText", ad.image.onImageText)]),
