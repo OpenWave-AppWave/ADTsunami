@@ -464,8 +464,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   Specs that reset the fake or the ads tables are listed in `PARTS` (`e2e/playwright.config.ts`): a part's files run one
   after another, and on one stack the parts too. A new spec file goes into one part (the shortest) or into `PARALLEL`, and
   makes every record and setting it needs itself: it must pass alone on an empty database (`e2e-parts.test.ts` checks the lists).
-  Limits live in the web process's memory; the one a spec can use up for another, a refresh per ad account in 5 minutes,
-  is freed by restarting `web` (`campaigns.spec.ts`), never by changing the limit.
+  Limits live in the web process's memory; one that does not count per member (a refresh per ad account in
+  5 minutes) is used up for the other specs too: press it on an account none of them refreshes.
 - Pages of `e2e/fixtures.ts` count as opened once React answers on them. Never ask `isVisible()` or `count()` of a page that may
   still be loading, and hold the worker (`compose("pause", "worker")`) to see something that lasts only until it is done.
 - Every address of a stack comes from `e2e/stack.ts`, never written in a spec: stacks stand side by side under their own

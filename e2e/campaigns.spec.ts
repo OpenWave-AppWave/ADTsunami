@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
+import { accountSynced, adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
 import { FAKE } from "./stack";
 
@@ -22,11 +22,6 @@ const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "
 let page: Page;
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(90_000);
-  // The web process remembers for 5 minutes that an ad account was refreshed, whoever asked for it: another spec, or the
-  // run before this one.
-  compose("restart", "-t", "2", "web");
-  compose("up", "-d", "--wait", "web");
   sql(
     "delete from ad_score; delete from ad_window; delete from lead; delete from ad; delete from adset; delete from ad_day; delete from campaign_day; delete from campaign; delete from ad_account_reach; delete from ad_account; delete from meta_connection; delete from zernio_connect; delete from app_setting where name in ('zernio', 'zernio_webhook', 'change_notifications');",
   );
@@ -84,6 +79,7 @@ test("the menu opens the account's campaigns; a campaign opens its ad sets, an a
 });
 
 test("the table as it is filtered is saved as CSV, and a refresh can be asked for", async () => {
+  test.setTimeout(60_000);
   await page.goto("/campaigns?level=ad&q=zima");
   const file = page.waitForEvent("download");
   await page.getByRole("link", { name: t.export, exact: true }).click();
@@ -98,6 +94,14 @@ test("the table as it is filtered is saved as CSV, and a refresh can be asked fo
   expect(["reach", "outbound_clicks", "unique_outbound_clicks", "purchases", "purchase_value"].map((name) => carousel[cells[0].indexOf(name)])).toEqual(["2429", "115", "92", "4", "400"]);
   expect(lines.join()).toContain("Zima - remarketing");
   expect(lines.join()).not.toContain("Marka - film");
+
+  // On an account of its own: a refresh is allowed once per account in 5 minutes, and `meta-connection.spec.ts` asks for
+  // one of Sklep Online. This spec twice within that time on one stack is refused, as a member would be.
+  await page.goto("/accounts");
+  await page.getByRole("checkbox", { name: "Track Brand JPY" }).check();
+  await expect(page.getByRole("checkbox", { name: "Track Brand JPY" })).toBeChecked();
+  await accountSynced(value, "1002");
+  await page.goto("/campaigns?account=1002");
   await expect(page.getByText(/^Data from /)).toBeVisible();
   // The worker stands still until the page has said that it refreshes: it may be done sooner than the page is drawn.
   compose("pause", "worker");
@@ -110,6 +114,9 @@ test("the table as it is filtered is saved as CSV, and a refresh can be asked fo
   }
   // It starts at once instead of with the worker's next round, and the page brings the figures by itself.
   await expect(page.getByText(en.adAccount.refreshing)).toBeHidden({ timeout: 15_000 });
+  await page.goto("/accounts");
+  await page.getByRole("checkbox", { name: "Track Brand JPY" }).uncheck();
+  await expect(toasts(page).getByText(en.accounts.untracked.replace("{name}", "Brand JPY"))).toBeVisible();
 });
 
 const card = (name: string) => page.getByRole("list", { name: t.levels.ad, exact: true }).getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
