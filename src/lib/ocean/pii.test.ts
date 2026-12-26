@@ -27,22 +27,25 @@ const kindsOnly = (value: unknown) => String(value).replace(/\[([A-Z]+)_[0-9A-Z]
 const subject: Subject = fixture.subject;
 
 /**
- * How many times longer `run` takes for the whole input than for a quarter of it, by the fastest of 5 tries each, or
- * up to 15 while it looks like a square, so that a busy machine does not matter: about 4 when the time grows with the length, 16 when it grows with its square.
+ * How many times longer `run` takes for the whole input than for an eighth of it 8 times over: about 1 when the time grows
+ * with the length, 8 when it grows with its square. Both sides work about as long, so what else the machine does hits them
+ * alike; each counts by the fastest of 5 tries, or of up to 15 while it looks like a square.
  * No new try after 3 seconds: runs that long are not at the mercy of an interruption.
  */
 async function growth(run: (share: number) => Promise<unknown>) {
-  const fastest = { 0.25: Infinity, 1: Infinity };
+  const fastest = { parts: Infinity, whole: Infinity };
   const begun = performance.now();
-  for (let i = 0; i < 2 || (performance.now() - begun < 3_000 && (i < 5 || (i < 15 && fastest[1] / fastest[0.25] >= SQUARE))); i++)
-    for (const share of [0.25, 1] as const) {
-      const started = performance.now();
-      await run(share);
-      fastest[share] = Math.min(fastest[share], performance.now() - started);
-    }
-  return fastest[1] / fastest[0.25];
+  for (let i = 0; i < 2 || (performance.now() - begun < 3_000 && (i < 5 || (i < 15 && fastest.whole / fastest.parts >= SQUARE))); i++) {
+    const started = performance.now();
+    for (let part = 0; part < 8; part++) await run(1 / 8);
+    const between = performance.now();
+    await run(1);
+    fastest.parts = Math.min(fastest.parts, between - started);
+    fastest.whole = Math.min(fastest.whole, performance.now() - between);
+  }
+  return fastest.whole / fastest.parts;
 }
-const SQUARE = 10;
+const SQUARE = 4;
 
 describe("masking text", () => {
   it.each(fixture.masked)("%s", async (_name, input, expected) => {
@@ -158,13 +161,13 @@ describe("masking text", () => {
     const { store, calls } = memoryStore();
     const ten = Array.from({ length: 10 }, (_, i) => text(addresses(i * 1000, 4_000), people));
     await expect(mask(ten, { store, hmacKey })).rejects.toThrow(TooManyValues);
-    // About a few of them: finding hundreds takes as long in any text, which would hide how the rest grows.
-    const refused = (share: number) => expect(mask(text(addresses(0, 100_000 * share), people.slice(0, 5), 100_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
-    expect(await growth(refused)).toBeLessThan(SQUARE);
-    // A square may hide here behind what every text takes: some 50 ms, so the limit holds on a busy machine too.
-    const started = performance.now();
-    await refused(1);
-    expect(performance.now() - started).toBeLessThan(1_500);
+    // The search ends at the same number of values in any text, so growth would say little here. Some 80 ms about 5 people; a square takes 4 s.
+    const refusedIn = async () => {
+      const started = performance.now();
+      await expect(mask(text(addresses(0, 120_000), people.slice(0, 5), 120_000), { store, hmacKey })).rejects.toThrow(TooManyValues);
+      return performance.now() - started;
+    };
+    expect(Math.min(await refusedIn(), await refusedIn())).toBeLessThan(2_000);
     // Nothing is stored for an answer that is refused.
     expect(calls).toEqual([]);
     const masked = await mask(text("Drugi kontakt: ktos@inny.example", people), { store, hmacKey });
@@ -186,7 +189,7 @@ describe("masking text", () => {
       const about = (written: string): Subject => ({ id: "1", name: written, email: written, phone: written, address: written, company: written, ids: [written] });
       expect([part, await grows((share) => text(`${"a".repeat(2_000 * share)} ${value(share)} 5`, about(value(share))))]).toEqual([part, expect.toSatisfy((times: number) => times < SQUARE)]);
     }
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("the gaps found in review", () => {
