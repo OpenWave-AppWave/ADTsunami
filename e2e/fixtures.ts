@@ -83,17 +83,20 @@ function openedWhenAnswering(page: Page) {
   }
 }
 
+/** A browser whose pages count as opened once React answers on them; for a spec that starts one of its own. */
+export function answering(browser: Browser): Browser {
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (options) => {
+    const context = await newContext(options);
+    if (options?.javaScriptEnabled !== false) context.on("page", openedWhenAnswering);
+    return context;
+  };
+  return browser;
+}
+
 export const test = base.extend<object, object>({
   browser: [
-    async ({ browser }, provide) => {
-      const newContext = browser.newContext.bind(browser);
-      browser.newContext = async (options) => {
-        const context = await newContext(options);
-        if (options?.javaScriptEnabled !== false) context.on("page", openedWhenAnswering);
-        return context;
-      };
-      await provide(browser);
-    },
+    async ({ browser }, provide) => provide(answering(browser)),
     { scope: "worker" },
   ],
   context: async ({ context }, provide) => {
