@@ -80,8 +80,9 @@ export default defineConfig({
   outputDir: part === undefined ? "./results" : `./results/part-${part}`,
   globalSetup: "./global-setup.ts",
   // The whole stack (web, worker, Postgres, GreenMail, fake APIs) runs on the same machine as the browsers: more
-  // parallel browsers only slow the server past the 5 s expectations (sign-in hashing, SMTP round trips).
-  workers: part ? 1 : 4,
+  // parallel browsers only slow the server past the 5 s expectations (sign-in hashing, SMTP round trips). A fourth would save
+  // nothing: a11y.spec.ts alone takes as long as two workers need for the other parallel specs.
+  workers: part ? 1 : 3,
   use: { baseURL: APP },
   projects: [
     ...(part ? [] : [{ name: "app", testMatch: PARALLEL }]),
