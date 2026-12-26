@@ -56,6 +56,7 @@ ALTER TABLE "app_setting" DROP CONSTRAINT "app_setting_name_check";--> statement
 ALTER TABLE "generation_cost" DROP CONSTRAINT "generation_cost_kind_check";--> statement-breakpoint
 ALTER TABLE "notification" DROP CONSTRAINT "notification_kind_check";--> statement-breakpoint
 ALTER TABLE "ad_brief" ADD COLUMN "inspiration_id" text;--> statement-breakpoint
+ALTER TABLE "ad_brief" ADD COLUMN "foreign_runs" text[];--> statement-breakpoint
 ALTER TABLE "member_preference" ADD COLUMN "library_news" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "library_page" ADD CONSTRAINT "library_page_followed_by_id_user_id_fk" FOREIGN KEY ("followed_by_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "library_saved" ADD CONSTRAINT "library_saved_ad_id_library_ad_id_fk" FOREIGN KEY ("ad_id") REFERENCES "public"."library_ad"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint

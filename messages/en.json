@@ -5915,7 +5915,7 @@
       },
       "missing": "This ad has none.",
       "own": "Make your own version",
-      "ownHelp": "We only take the idea. The facts will come from your offer, and nobody else's text or picture will end up in your ad.",
+      "ownHelp": "We only take the idea. The facts will come from your offer. Nobody else's picture will end up in your ad, and we mark sentences that are too similar.",
       "retry": "Try again",
       "toSettings": "Go to Integrations"
     },

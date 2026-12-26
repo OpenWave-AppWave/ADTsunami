@@ -3,7 +3,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEvent, adBrief, adImage, adMedia, appSetting, generationCost, libraryAd, libraryCall, libraryPage, librarySaved, notification, notificationPause, user } from "@/db/schema";
 import { adPictures, choosePicture, chooseText, takeAdPicture } from "@/lib/ad-generator/flow";
-import { getBrief, IMAGE_MODELS, referenceFor, saveBrief, saveRunwareKey, startImages } from "@/lib/ad-generator/service";
+import { duplicateBrief, getBrief, IMAGE_MODELS, referenceFor, saveBrief, saveRunwareKey, startImages } from "@/lib/ad-generator/service";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import {
   competitor,
@@ -89,7 +89,8 @@ beforeEach(async () => {
   [member, other] = [await person("Ola"), await person("Jan")];
 });
 afterAll(async () => {
-  await db.delete(appSetting).where(eq(appSetting.name, "zernio"));
+  // Another file counts the keys there are.
+  await db.delete(appSetting).where(inArray(appSetting.name, ["zernio", "library_news", "slack", "runware"]));
   await db.$client.end();
 });
 
@@ -670,6 +671,19 @@ describe("pictures", () => {
     expect(fetched).toHaveLength(1);
   });
 
+  it("from a host that is not Meta's are named in the log once, by the host alone", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    running = ["https://cdn-a.example/secret/1.jpg?token=abc", "https://user:pw@cdn-a.example/2.jpg", "https://scontent.cdninstagram.com/3.jpg?oh=xyz", PICTURE].map((url, i) => ({ id: String(i + 1), page: "7", media: [{ type: "image", url }] }));
+    await find();
+    await find(at(1));
+    const said = log.mock.calls.map((call) => call.join(" "));
+    log.mockRestore();
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain("cdn-a.example");
+    expect(said[1]).toContain("scontent.cdninstagram.com");
+    expect(said.join()).not.toMatch(/secret|token|abc|user|pw|xyz|\.jpg|fbcdn/);
+  });
+
   it("with an ended link wait for the next search, and with a passing fault for the next try", async () => {
     running = [{ id: "1", page: "7" }];
     await find();
@@ -831,6 +845,35 @@ describe("an ad of our own from another's idea", () => {
     // A publish and an edit take pictures only from these two tables.
     expect(await db.select().from(adImage).where(eq(adImage.model, "upload"))).toEqual([]);
     expect(await db.select().from(adMedia).where(eq(adMedia.adId, "1"))).toEqual([]);
+  });
+
+  it("is still compared with the other ad once that is gone or its idea let go of, and so is a copy of it, without keeping its words", async () => {
+    const id = await inspired();
+    await writeNow(id, member, { text: writer([pkg(OURS)]) });
+    const type = async (ad: string, primaryText: string) => {
+      const versionId = (await getBrief(ad))!.versions[0].id;
+      await chooseText(ad, member, { versionId, adIndex: 0, text: { primaryText, headline: "Nagłówek 0", description: "", cta: "get_quote" } } as Parameters<typeof chooseText>[2]);
+    };
+    await saveBrief(id, { name: "", brief: { offer: "Montujemy podlewanie ogrodów" }, accountId: null, referenceAdId: null, referenceCopy: "", dropUpload: false, inspirationId: null }, member);
+    await type(id, `Najpierw: ${THEIRS}`);
+    expect(await flagsOf(id)).toMatchObject([{ ad: 0, field: "primaryText" }]);
+
+    const gone = await inspired();
+    await db.delete(libraryAd);
+    const copy = await duplicateBrief(gone, (name) => `${name} 2`, member);
+    if (!copy.ok) throw new Error(copy.error);
+    for (const ad of [gone, copy.id]) {
+      const users: string[] = [];
+      await writeNow(ad, member, { text: writer([COPIED, COPIED], users) });
+      expect(users).toHaveLength(2);
+      expect(await flagsOf(ad)).toHaveLength(1);
+      await type(ad, "Własne słowa o ogrodzie.");
+      expect(await flagsOf(ad)).toEqual([]);
+      await type(ad, `Znowu: ${THEIRS}`);
+      expect(await flagsOf(ad)).toHaveLength(1);
+      const [row] = await db.select().from(adBrief).where(eq(adBrief.id, ad));
+      expect(JSON.stringify(row)).not.toContain("robota");
+    }
   });
 
   it("goes on when the other ad is gone", async () => {

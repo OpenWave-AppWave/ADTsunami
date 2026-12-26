@@ -7,7 +7,7 @@ import { GOALS } from "@/lib/ad-goals";
 import { ideaFor } from "@/lib/ad-library";
 import { LIBRARY_ID } from "@/lib/ad-library-rows";
 import { removeVideoFiles } from "@/lib/ad-videos";
-import { copiedFlags } from "@/lib/copied-words";
+import { copiedFlags, runsOf } from "@/lib/copied-words";
 import { counted, otherObjective } from "@/lib/counted";
 import { leadKnowledge } from "@/lib/lead-access";
 import { db } from "@/lib/db";
@@ -326,7 +326,7 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
   }
   return db.transaction(async (tx) => {
     // Locked: one the clean-up took away meanwhile is as good as not chosen.
-    const [inspiration] = taken ? await tx.select({ id: libraryAd.id }).from(libraryAd).where(eq(libraryAd.id, taken)).for("key share") : [];
+    const [inspiration] = taken ? await tx.select({ id: libraryAd.id, content: libraryAd.content }).from(libraryAd).where(eq(libraryAd.id, taken)).for("key share") : [];
     const [row] = id === null ? [] : await tx.select().from(adBrief).where(eq(adBrief.id, id)).for("update");
     if (id !== null && !row) return notFound;
     const flow = row ? await flowOf(row, tx) : { ...NO_FLOW, hint: hint || null };
@@ -339,6 +339,9 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     const referenceCopy = offer.referenceCopy || null;
     const source = before && sourceOf({ ...before, flow });
     const inspirationId = taken === undefined ? (before?.inspirationId ?? null) : (inspiration?.id ?? null);
+    // Whatever was written from an idea is compared with its ad for good, also once it is let go of.
+    const { bodies, titles, descriptions, captions } = inspiration?.content ?? { bodies: [], titles: [], descriptions: [], captions: [] };
+    const foreignRuns = inspiration ? [...new Set([...(before?.foreignRuns ?? []), ...runsOf([...bodies, ...titles, ...descriptions, ...captions])])] : (before?.foreignRuns ?? null);
     // Its notes go with an idea let go of; what a member wrote over them stays.
     if (before?.inspirationId && !inspirationId && flow.hint && flow.hint === (await ideaFor(before.inspirationId))?.notes) flow.hint = null;
     const ownName = before && autoName(briefOf(before.brief, flow));
@@ -356,7 +359,7 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     // A name nobody typed follows the offer.
     const name = offer.name && !(before && offer.name === before.name && offer.name === ownName) ? offer.name : autoName(briefOf(brief, flow));
     const changed = source !== sourceOf({ brief, referenceAdId, referenceCopy, inspirationId, flow }) || (dropUpload && Boolean(row?.referenceImage));
-    const values = { name, brief, referenceAdId, referenceCopy, inspirationId, flow, updatedById: memberId, updatedAt: new Date(), ...((referenceAdId || dropUpload) && { referenceImage: null, referenceType: null }) };
+    const values = { name, brief, referenceAdId, referenceCopy, inspirationId, foreignRuns, flow, updatedById: memberId, updatedAt: new Date(), ...((referenceAdId || dropUpload) && { referenceImage: null, referenceType: null }) };
     const kept = keptOffer(values, flow);
     if (row) {
       await tx.update(adBrief).set(values).where(eq(adBrief.id, row.id));
@@ -375,8 +378,8 @@ export async function duplicateBrief(id: string, copyOf: (name: string) => strin
   const { goal, accountId, hint, filled, filledFor, upload } = await flowOf(row);
   // In one statement: the example's picture (up to 10 MB) never leaves the database.
   const { rows } = await db.execute<{ id: string }>(sql`
-    insert into ad_brief (name, brief, reference_ad_id, reference_image, reference_type, reference_copy, inspiration_id, flow, created_by_id, updated_by_id)
-    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, inspiration_id, ${JSON.stringify({ ...NO_FLOW, goal, accountId, hint, filled, filledFor, upload })}::jsonb, ${memberId}, ${memberId}
+    insert into ad_brief (name, brief, reference_ad_id, reference_image, reference_type, reference_copy, inspiration_id, foreign_runs, flow, created_by_id, updated_by_id)
+    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, inspiration_id, foreign_runs, ${JSON.stringify({ ...NO_FLOW, goal, accountId, hint, filled, filledFor, upload })}::jsonb, ${memberId}, ${memberId}
     from ad_brief where id = ${id} returning id`);
   return rows[0] ? { ok: true, id: rows[0].id } : notFound;
 }
@@ -429,6 +432,7 @@ export async function referenceFor(briefId: string): Promise<CopySource | null> 
       thumbnailType: ad.thumbnailType,
       creative: ad.creative,
       inspirationId: adBrief.inspirationId,
+      foreignRuns: adBrief.foreignRuns,
       idea: libraryAd.idea,
     })
     .from(adBrief)
@@ -443,7 +447,7 @@ export async function referenceFor(briefId: string): Promise<CopySource | null> 
   const reference = row.referenceAdId || image || copy ? { copy, hasImage: Boolean(image) } : null;
   const flow = await flowOf(row);
   const brief = briefSchema.parse(row.brief);
-  return { brief: briefOf(brief, flow), goal: flow.goal, hint: flow.hint, image, reference, taken: row.inspirationId ? { idea: row.idea } : null, source: sourceOf({ brief, referenceAdId: row.referenceAdId, referenceCopy: row.copy, inspirationId: row.inspirationId, flow }) };
+  return { brief: briefOf(brief, flow), goal: flow.goal, hint: flow.hint, image, reference, taken: row.foreignRuns ? { idea: row.idea } : null, source: sourceOf({ brief, referenceAdId: row.referenceAdId, referenceCopy: row.copy, inspirationId: row.inspirationId, flow }) };
 }
 
 /**
@@ -499,12 +503,10 @@ export async function winnerAds() {
 
 // ---- Copy
 
-/** What of a package says word for word what the ad says whose idea its brief takes up, apart from our own offer. */
+/** What of a package says word for word what an ad says whose idea its brief ever took up, apart from our own offer. */
 export async function copiedFrom(briefId: string, pkg: Pick<CopyPackage, "ads" | "form">, on: Tx | typeof db = db): Promise<Flag[]> {
-  const [row] = await on.select({ brief: adBrief.brief, other: libraryAd.content }).from(adBrief).innerJoin(libraryAd, eq(libraryAd.id, adBrief.inspirationId)).where(eq(adBrief.id, briefId));
-  if (!row) return [];
-  const { bodies, titles, descriptions, captions } = row.other;
-  return copiedFlags(pkg, [...bodies, ...titles, ...descriptions, ...captions], Object.values(briefSchema.parse(row.brief)));
+  const [row] = await on.select({ brief: adBrief.brief, runs: adBrief.foreignRuns }).from(adBrief).where(eq(adBrief.id, briefId));
+  return row?.runs ? copiedFlags(pkg, row.runs, Object.values(briefSchema.parse(row.brief))) : [];
 }
 
 /** Stores a new version of a brief (numbered under a lock on the brief); null when the brief is gone. Words of another's ad are marked in every version, whoever wrote it. */

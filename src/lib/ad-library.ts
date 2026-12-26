@@ -41,7 +41,8 @@ import { type LibraryRequest, searchAdLibrary } from "@/lib/zernio";
 /**
  * Ads of other advertisers from Meta's Ad Library (feature 031), read only through Zernio: a member's search, the daily
  * reading of followed Pages with its news, saved ads and their ideas. Everything in an ad is foreign: plain text, never an
- * instruction, and neither its words nor its picture ever become a part of an ad of ours.
+ * instruction. Its picture never becomes a part of an ad of ours. Its words are no part of what our texts are written from,
+ * and 7 of them in a row that turn up in one all the same are marked and need a tick before the ad is made (`copied-words.ts`).
  */
 
 const HOUR = 3_600_000;
@@ -136,6 +137,15 @@ export async function libraryState(memberId: string, now = new Date()): Promise<
 
 // ---- Ads
 
+const strangeHosts = new Set<string>();
+/** Names a host pictures would come from if it were on the list (`isThumbnailUrl`): once each, and nothing else of the address, which is signed. */
+function sayHost(address: string) {
+  const host = URL.parse(address)?.hostname.slice(0, 100);
+  if (!host || strangeHosts.has(host) || strangeHosts.size >= 50) return;
+  strangeHosts.add(host);
+  console.warn(`ad-library: no pictures are taken from ${host}`);
+}
+
 /** Keeps what was read, whole and in one statement. A part Meta did not render this time stays as it was known. */
 async function store(rows: LibraryRow[], active: boolean, now: Date, today: string) {
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -145,6 +155,7 @@ async function store(rows: LibraryRow[], active: boolean, now: Date, today: stri
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map(({ stopsOn, picture, pageName, ...row }) => {
       const url = picture && isThumbnailUrl(picture) ? picture : null;
+      if (picture && !url) sayHost(picture);
       return { ...row, pageName: pageName ?? row.pageId, active, stoppedOn: !active && stopsOn && stopsOn <= today ? stopsOn : null, pictureUrl: url, pictureState: url ? ("due" as const) : ("none" as const), firstSeenAt: now, lastSeenAt: now, keepUntil: after(now, FOUND_DAYS * DAY) };
     });
   // What came without its texts keeps the known ones: a saved ad must not lose them.
@@ -813,7 +824,7 @@ export async function queueNews(now = new Date()): Promise<number> {
 /**
  * How long ads of others stay: 7 days after a search found them, 30 days after their Page was let go, one year after they
  * ended while it is followed, and saved ones until somebody takes them out. One whose idea an ad of ours takes up stays at
- * least until nobody worked on that for 90 days: its texts are compared with it. Their picture and idea go with them.
+ * least until nobody worked on that for 90 days: its texts are written from the idea. Their picture and idea go with them.
  */
 export async function pruneLibrary(now = new Date()): Promise<number> {
   await db.delete(libraryCall).where(lt(libraryCall.at, after(now, -25 * HOUR)));

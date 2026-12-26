@@ -114,8 +114,8 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   działają ponad 30 dni. Nowości przychodzą w jednym e-mailu dziennie, a jeśli zespół chce, także na Slacka.
 - Zapisuj reklamy z notatką dla całego zespołu. Zapisana reklama zostaje, gdy zniknie z biblioteki Meta.
 - „Rozłóż pomysł”: AI nazywa zaczep, obietnicę, dowód i to, co warto przejąć. Własną reklamę zaczniesz od tego jednym
-  kliknięciem. Cudzy obraz i cudze słowa nie trafiają do Twojej: tekst, który powtarza 7 słów z rzędu, powstaje jeszcze raz,
-  a jeśli nadal powtarza, jest oznaczony.
+  kliknięciem. Cudzy obraz nie trafia do Twojej. Tekst, który powtarza 7 słów z rzędu, powstaje jeszcze raz; jeśli nadal
+  powtarza, fragment jest oznaczony i potwierdzasz go przed utworzeniem reklamy.
 
 **Zespół**
 - Logowanie e-mailem i hasłem, zaproszenia, reset hasła e-mailem, hasła tymczasowe, dezaktywacja i dziennik zdarzeń.

@@ -108,8 +108,8 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   running for over 30 days. News comes in one email a day and, if the team wants it, on Slack.
 - Save ads with a note for the whole team. A saved ad stays after it leaves Meta's library.
 - "Break down the idea": the AI names the hook, the promise, the proof and what is worth taking over. Start your own ad from
-  it with one click. Its picture and words never go into yours: a text that repeats 7 words in a row is written again, and
-  marked if it still does.
+  it with one click. Its picture never goes into yours. A text that repeats 7 words in a row is written again; if it still does,
+  the passage is marked, and you tick it before the ad is made.
 
 **Team**
 - Sign-in with email and password, invites, password reset by email, temporary passwords, deactivation and an audit

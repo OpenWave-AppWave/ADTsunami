@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Flag } from "@/lib/ad-generator/enforce";
 import { UPLOAD } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
@@ -5,7 +6,7 @@ import type { Flow, Picked } from "@/lib/ad-generator/steps";
 import { fold } from "@/lib/fold";
 import { toStorable } from "@/lib/storable";
 
-// Feature 031, pure: whether a text of ours says what another advertiser's ad says, word for word.
+// Feature 031, pure (server only: it hashes): whether a text of ours says what another advertiser's ad says, word for word.
 
 /** This many words in a row, counted without numbers. */
 export const COPIED_WORDS = 7;
@@ -27,34 +28,36 @@ function wordsIn(text: string): Word[] {
     .filter(([word]) => !/\p{N}/u.test(word))
     .map((m) => ({ word: fold(m[0]), start: from[m.index][0], end: from[m.index + m[0].length - 1][1] }));
 }
-const runAt = (words: Word[], at: number) => words.slice(at, at + COPIED_WORDS).map((w) => w.word).join(" ");
-const runsOf = (texts: string[]) =>
+const runAt = (words: Word[], at: number) => createHash("sha256").update(words.slice(at, at + COPIED_WORDS).map((w) => w.word).join(" ")).digest("base64url").slice(0, 12);
+/** Every 7 words in a row of some texts, as hashes: enough to find them again, and not to read them. */
+export const runsOf = (texts: string[]) =>
   new Set(texts.flatMap((text) => {
     const words = wordsIn(text);
     return Array.from({ length: Math.max(0, words.length - COPIED_WORDS + 1) }, (_, at) => runAt(words, at));
   }));
 
 /** The first passage of `text` that is in one of `others` and not in our own offer, or null. */
-export const copiedPassage = (text: string, others: string[], own: string[]) => passageIn(text, foreignRuns(others, own));
+export const copiedPassage = (text: string, others: string[], own: string[]) => passageIn(text, foreignTo(own, runsOf(others)));
 
-function foreignRuns(others: string[], own: string[]) {
+function foreignTo(own: string[], runs: Iterable<string>) {
   const ours = runsOf(own);
-  return new Set([...runsOf(others)].filter((run) => !ours.has(run)));
+  return new Set([...runs].filter((run) => !ours.has(run)));
 }
 
 function passageIn(text: string, foreign: Set<string>): string | null {
   if (!foreign.size) return null;
   const words = wordsIn(text);
-  const from = words.findIndex((_, at) => foreign.has(runAt(words, at)));
+  const whole = (at: number) => at + COPIED_WORDS <= words.length && foreign.has(runAt(words, at));
+  const from = words.findIndex((_, at) => whole(at));
   if (from < 0) return null;
   let last = from;
-  while (foreign.has(runAt(words, last + 1))) last++;
+  while (whole(last + 1)) last++;
   return text.slice(words[from].start, words[last + COPIED_WORDS - 1].end);
 }
 
-/** Every text of a package that repeats the other ad, as marks a member sees beside it. */
-export function copiedFlags({ ads, form }: Pick<CopyPackage, "ads" | "form">, others: string[], own: string[]): Flag[] {
-  const foreign = foreignRuns(others, own);
+/** Every text of a package that repeats the other ad (`runs`: its `runsOf`), as marks a member sees beside it. */
+export function copiedFlags({ ads, form }: Pick<CopyPackage, "ads" | "form">, runs: Iterable<string>, own: string[]): Flag[] {
+  const foreign = foreignTo(own, runs);
   const mark = (ad: number | null, field: string, text: string): Flag[] => {
     const passage = passageIn(text, foreign);
     return passage ? [{ ad, field, message: "copied_words", text: toStorable(passage, 300) }] : [];

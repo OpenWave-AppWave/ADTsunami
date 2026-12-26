@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copiedFlags, copiedPassage, copiedPlaces } from "./copied-words";
+import { copiedFlags, copiedPassage, copiedPlaces, runsOf } from "./copied-words";
 
 const THEIRS = "Nie masz czasu? Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień. Zadzwoń!";
 
@@ -20,10 +20,16 @@ it("leaves us our own words, and does not join two texts of the other ad into on
   expect(copiedPassage("jeden dwa trzy cztery pięć sześć siedem", ["jeden dwa trzy cztery", "pięć sześć siedem"], [])).toBeNull();
 });
 
+it("keeps the other ad as something nobody can read", () => {
+  const kept = [...runsOf([THEIRS])];
+  expect(kept).toHaveLength(7);
+  for (const run of kept) expect(run).toMatch(/^[\w-]{12}$/);
+});
+
 it("marks every place of a package that repeats the ad", () => {
   const ad = { angle: "", hook: "Nasze", primaryText: `Dzień dobry. ${THEIRS}`, headline: "Nasz nagłówek", description: "", cta: "learn_more" as const, image: { concept: "", onImageText: "", style: "" }, compliance: [] };
   const form = { type: "more_volume" as const, reason: "", intro: { headline: "", text: THEIRS }, prefill: ["email" as const], questions: [], privacyNote: "", thankYou: { headline: "", text: "", cta: "" } };
-  const flags = copiedFlags({ ads: [{ ...ad, primaryText: "Nasz tekst" }, ad], form }, [THEIRS], []);
+  const flags = copiedFlags({ ads: [{ ...ad, primaryText: "Nasz tekst" }, ad], form }, runsOf([THEIRS]), []);
   expect(flags.map((f) => [f.ad, f.field, f.message])).toEqual([[1, "primaryText", "copied_words"], [null, "form", "copied_words"]]);
   expect(flags[0].text).toMatch(/^Nie masz czasu.*dzień. Zadzwoń$/);
 });
@@ -49,7 +55,7 @@ it("does not take emoji for words, whatever invisible characters they carry", ()
 it("marks each text of the form, with a passage the database takes", () => {
   const long = Array.from({ length: 60 }, () => "ogród🌱").join(" ");
   const form = { type: "more_volume" as const, reason: "", intro: { headline: "", text: THEIRS }, prefill: ["email" as const], questions: [{ text: "Jaki?", kind: "multiple_choice" as const, options: ["Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień"], qualifying: true, condition: "" }], privacyNote: "", thankYou: { headline: "", text: long, cta: "" } };
-  const flags = copiedFlags({ ads: [], form }, [THEIRS, long], []);
+  const flags = copiedFlags({ ads: [], form }, runsOf([THEIRS, long]), []);
   expect(flags.map((f) => f.field)).toEqual(["form", "form", "form"]);
   for (const { text } of flags) expect(text).toBe(text?.toWellFormed());
 });

@@ -1240,8 +1240,11 @@ export const adBrief = pgTable("ad_brief", {
   referenceCopy: text("reference_copy"),
   // Feature 024: what was chosen at each step of "New ad"; null for an ad made before it (its step is worked out).
   flow: jsonb("flow").$type<Partial<Flow>>(),
-  // Feature 031: another advertiser's ad whose idea this one takes up; its words and picture never come along.
+  // Feature 031: another advertiser's ad whose idea this one takes up; its picture never comes along.
   inspirationId: text("inspiration_id").references(() => libraryAd.id, { onDelete: "set null" }),
+  // Every 7 words in a row of that ad, each as a hash (`runsOf`): what is written here is compared with them also once the
+  // ad is gone or its idea let go of, and nobody can read its words from them.
+  foreignRuns: text("foreign_runs").array(),
   createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
   updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),

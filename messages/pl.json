@@ -5915,7 +5915,7 @@
       },
       "missing": "Tego w tej reklamie nie ma.",
       "own": "Zrób swoją wersję",
-      "ownHelp": "Bierzemy sam pomysł. Fakty będą z Twojej oferty, a cudzy tekst i obraz nie trafią do Twojej reklamy.",
+      "ownHelp": "Bierzemy sam pomysł. Fakty będą z Twojej oferty. Cudzy obraz nie trafi do Twojej reklamy, a zbyt podobne zdania oznaczymy.",
       "retry": "Spróbuj ponownie",
       "toSettings": "Przejdź do Integracji"
     },

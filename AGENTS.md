@@ -400,10 +400,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   takes up its idea). What an ad says and shows is a stranger's:
   `ad_snapshot_url` and whole target addresses are not kept, pictures come only from Meta's hosts (`fetchPicture`, up to 4 MB)
   and stay as 240 px copies at `/api/library/<id>/picture`, and none of it goes to the API or MCP.
-- Another's ad never becomes ours: `ad_brief.inspiration_id` gives the writing AI only the idea (`library_ad.idea`), never the ad's
+- Another's ad and ours: `ad_brief.inspiration_id` gives the writing AI only the idea (`library_ad.idea`), never the ad's
   text, and no code may put `library_ad.picture` into `ad_image`, `ad_media` or a reference. A text that repeats 7 words in a row
   is written once more, and `insertVersion` marks what still does (`copied_words`) in every version, also in a
-  member's own words; `copiedPlaces` says which of it people would read (text, picture, new form), and
+  member's own words. They are compared with `ad_brief.foreign_runs`, hashes of every 7 words of the ad, which stay when the ad
+  is gone or its idea let go of (its words do not); `copiedPlaces` says which of it people would read (text, picture, new form), and
   the summary asks for a tick beside each like beside the AI's own notes (`createAd` refuses with `compliance_unconfirmed`).
 - AI campaign manager (feature 019, `src/lib/manager/`): `engine.ts` computes every recommendation in code (pure,
   thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
