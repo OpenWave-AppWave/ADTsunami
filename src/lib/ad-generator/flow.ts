@@ -19,7 +19,7 @@ import { suggestedBudget, type Suggestion } from "@/lib/manager/builder";
 import { latestAudit, type SavedOffer } from "@/lib/manager/offer";
 import { briefFromOffer } from "@/lib/manager/offer-rules";
 import { toStorable } from "@/lib/storable";
-import type { Result, Tx } from "@/lib/team";
+import type { Allowed, Result, Tx } from "@/lib/team";
 import { FORMATS, type Format, IMAGE_MODELS, LAST_TEXT, MAX_PHOTO, MIN_PHOTO_SIDE } from "./constants";
 import { cut, enforceLimits } from "./enforce";
 import { type Brief, briefSchema, type CopyPackage, type FormProposal, ownAt } from "./schema";
@@ -703,7 +703,7 @@ export async function metaPreview(id: string, format: PreviewFormat): Promise<Re
 }
 
 /** Creates the ad a member confirmed, paused (015), if it is still what the summary under `key` showed. */
-export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions): Promise<Result<{ id: string }>> {
+export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions, allowed?: Allowed): Promise<Result<{ id: string }>> {
   const ready = await publishable(id, key, acknowledged);
-  return ready ? startPublish(memberId, ready.input, options) : invalid;
+  return ready ? startPublish(memberId, ready.input, options, allowed) : invalid;
 }

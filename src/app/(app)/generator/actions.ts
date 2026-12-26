@@ -15,6 +15,7 @@ import { continuePublish, deleteCreated, type RunOptions } from "@/lib/ad-publis
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
+import { stillSignedIn } from "@/lib/team";
 
 // A new ad (feature 024): one action per step, each keeping its choice; what waits for a provider goes through `runLong`.
 
@@ -159,33 +160,33 @@ export async function publishPreviewAction(briefId: string, format: string): Ret
 
 /** Creates the ad the member confirmed under `key` in Meta, paused (10 per member per hour); answers the publish to show. */
 export async function createAdAction(briefId: string, key: string, acknowledged: number[]): ReturnType<typeof createAd> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = z.object({ briefId: id, key: id, acknowledged: z.array(z.number().int().min(0).max(20)).max(20) }).safeParse({ briefId, key, acknowledged });
   if (!parsed.success) return invalid;
   if (!allow(`publish:${user.id}`, 10, 3_600_000)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(createAd(parsed.data.briefId, user.id, parsed.data.key, parsed.data.acknowledged, { later }));
+  const result = await withoutQueryValues(createAd(parsed.data.briefId, user.id, parsed.data.key, parsed.data.acknowledged, { later }, (tx) => stillSignedIn(tx, user.id, session.id)));
   revalidatePath("/", "layout");
   return result;
 }
 
 /** "Spróbuj dalej": continues a publish after its last finished step. */
 export async function continuePublishAction(publishId: string) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = id.safeParse(publishId);
   if (!parsed.success) return invalid;
   if (!allow(`publish-again:${user.id}`, 20, 3_600_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(continuePublish(user.id, parsed.data, { later }));
+  const result = await withoutQueryValues(continuePublish(user.id, parsed.data, { later }, (tx) => stillSignedIn(tx, user.id, session.id)));
   revalidatePath("/", "layout");
   return result;
 }
 
 /** "Usuń utworzone": deletes what a publish created while it is all still paused. */
 export async function deletePublishedAction(publishId: string) {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = id.safeParse(publishId);
   if (!parsed.success) return invalid;
   if (!allow(`publish-again:${user.id}`, 20, 3_600_000)) return { ok: false, error: "rate_limited" } as const;
-  const result = await withoutQueryValues(deleteCreated(user.id, parsed.data));
+  const result = await withoutQueryValues(deleteCreated(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   revalidatePath("/", "layout");
   return result;
 }

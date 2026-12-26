@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adChange, adVideo } from "@/db/schema";
+import { ACCESS_ENDED } from "@/lib/ad-change-text";
 import { closeChange, readError, type Refused, refusalDetail, type Source, writeAuth, writeError } from "@/lib/ad-changes";
 import { remember } from "@/lib/ad-copy";
 import { videoFile } from "@/lib/ad-videos";
@@ -10,7 +11,7 @@ import { adsWrite, ForbiddenCall, type HttpResult, type VideoStep, WORKER_TIMEOU
 import type { Outcome, VideoState } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import * as graph from "@/lib/meta-graph";
-import { isUniqueViolation } from "@/lib/team";
+import { type Allowed, isUniqueViolation } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 022 (constitution IV): a member's own video in the library of an ad account, where an ad can take it. It is one
@@ -24,8 +25,8 @@ const UPLOAD_MS = 8 * 60_000;
 const POLL_MS = 5000;
 
 export type VideoHome = { source: Source; connectionId: string; adAccountId: string; campaignId: string | null; memberId: string };
-/** `waitMs`: how long to wait for Meta; `onChange`: told which change sends the video, before the first write. */
-type Options = { waitMs: number; onChange?: (changeId: string) => Promise<unknown> };
+/** `waitMs`: how long to wait for Meta; `stands`: asked before each write whether it may still go (`confirmed`); `onChange`: told which change sends the video, before the first write. */
+type Options = { waitMs: number; stands: Allowed; onChange?: (changeId: string) => Promise<unknown> };
 
 const numeric = z.union([z.string().regex(/^\d{1,32}$/), z.number().int().nonnegative()]).transform(String);
 const offsets = { start_offset: numeric.transform(Number), end_offset: numeric.transform(Number) };
@@ -36,11 +37,12 @@ const zernioStart = z.object({ id: zernioId, uploadUrl: z.string().max(8000), ur
 type Sent = { video: string } | { job: string };
 
 /** Sends the file of a pending change; Meta's id of the video, or Zernio's job that has it. */
-async function upload(changeId: string, videoId: string, source: Source): Promise<Sent | Refused> {
+async function upload(changeId: string, videoId: string, source: Source, stands: Allowed): Promise<Sent | Refused> {
   const until = Date.now() + UPLOAD_MS;
   const write = async (step: VideoStep, retry = false): Promise<{ body: unknown } | Refused> => {
     const left = until - Date.now();
     if (left <= 0) return { ok: false, error: "video_slow" };
+    if (!(await db.transaction(stands))) return { ok: false, error: ACCESS_ENDED };
     const file = step.video === "part" || step.video === "file";
     let result: HttpResult;
     try {
@@ -121,7 +123,7 @@ async function follow(changeId: string, home: VideoHome, videoId: string, made: 
 }
 
 /** Meta's id of a stored video in an ad account's library, ready for an ad: sent there now, unless it is there or on its way. */
-export async function videoInLibrary(home: VideoHome, videoId: string, { waitMs, onChange }: Options): Promise<{ id: string } | Refused> {
+export async function videoInLibrary(home: VideoHome, videoId: string, { waitMs, stands, onChange }: Options): Promise<{ id: string } | Refused> {
   const { source, connectionId, adAccountId, campaignId, memberId } = home;
   const [stored] = await db.select({ libraries: adVideo.libraries }).from(adVideo).where(eq(adVideo.id, videoId));
   if (!stored) return { ok: false, error: "video_gone" };
@@ -161,7 +163,7 @@ export async function videoInLibrary(home: VideoHome, videoId: string, { waitMs,
     return { ok: false, error: "change_in_progress" };
   }
   await onChange?.(changeId);
-  const sent = await upload(changeId, videoId, source);
+  const sent = await upload(changeId, videoId, source, stands);
   if ("error" in sent) {
     await closeChange(changeId, { errorCode: sent.error.endsWith("_unavailable") ? "change_unknown" : sent.error });
     return sent;

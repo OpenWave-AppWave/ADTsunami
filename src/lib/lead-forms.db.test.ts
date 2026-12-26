@@ -306,6 +306,16 @@ describe("creating", () => {
     await db.update(adChange).set({ state: "failed", errorCode: "form_unknown" }).where(eq(adChange.idempotencyKey, running));
   });
 
+  it("is neither created nor archived for a member who is not signed in any more", async () => {
+    const signedOut = async () => false;
+    expect(await applyForm(memberId, await previewed(NATIVE_PAGE), signedOut)).toEqual({ ok: false, error: "unauthorized" });
+    const id = add({ page: NATIVE_PAGE, name: "Zima" });
+    const { key } = await archiving(NATIVE_PAGE, id);
+    expect(await applyArchive(memberId, { key, id, confirmName: "Zima" }, signedOut)).toEqual({ ok: false, error: "unauthorized" });
+    expect(sent).toEqual([]);
+    expect(await db.select().from(adChange).where(eq(adChange.requestedBy, memberId))).toEqual([]);
+  });
+
   it("keeps the texts its leads carry only as keys", async () => {
     const consents = { title: "Zgody", text: "Zaznacz.", boxes: [{ text: "Zgadzam się na telefon.", required: true }] };
     const made = await applyForm(memberId, await previewed(ZERNIO_PAGE, newForm({ consents })));

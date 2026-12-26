@@ -12,7 +12,7 @@ import { adsWrite, copyEnding, type CopyPlan, type CopyStep, ForbiddenCall } fro
 import { ownStatus } from "@/lib/ads-types";
 import { db } from "@/lib/db";
 import { copiedId } from "@/lib/meta-graph";
-import type { Tx } from "@/lib/team";
+import { actorIsActive, type Allowed, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 022: a paused copy of a campaign, an ad set or an ad with everything in it. One `ad_change` row holds the
@@ -208,7 +208,7 @@ async function storeCopy(tx: Tx, type: AdObject, from: string, id: string, name:
  * could read is said to be so. What is there now must still be what they saw. A failure part-way
  * keeps what was made and says how much; it is never tried again by itself (a second try is a new preview).
  */
-export async function applyCopy(memberId: string, { key, type, id, name }: z.infer<typeof copyRequest>): Promise<CopyOutcome> {
+export async function applyCopy(memberId: string, { key, type, id, name }: z.infer<typeof copyRequest>, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<CopyOutcome> {
   const request = { type, id, field: "copy" as const, after: name };
   let known = await changeByKey(key, request, memberId);
   if (known && known !== "foreign" && known.state === "pending") {
@@ -237,7 +237,7 @@ export async function applyCopy(memberId: string, { key, type, id, name }: z.inf
   const { found, source } = reached;
   const wrong = await noCurrency(source, found);
   if (wrong) return { ok: false, error: wrong };
-  const recorded = await recordChange(memberId, { found, source, key, request, before, name: plan.name, currency: null }, async (tx) => ((await copiedLately(tx, memberId)) + size(plan) > COPIED_PER_WINDOW ? "copy_limit" : null));
+  const recorded = await recordChange(memberId, { found, source, key, request, before, name: plan.name, currency: null }, allowed, async (tx) => ((await copiedLately(tx, memberId)) + size(plan) > COPIED_PER_WINDOW ? "copy_limit" : null));
   if ("ok" in recorded) return recorded.ok ? { ok: false, error: "change_in_progress" } : recorded;
 
   const tree = await readTree(source, { type, id });

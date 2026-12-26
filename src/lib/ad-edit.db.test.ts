@@ -512,6 +512,27 @@ async function copyOf(target: { type: "campaign" | "adset" | "ad"; id: string },
   return { preview, request: { key: preview.key, ...target, name } };
 }
 
+/** A session that ended after the preview: asked in the transaction that records the change. */
+const signedOut = async () => false;
+it("records and sends no edit, copy, removal or switch of a member who is not signed in any more", async () => {
+  const ended = { ok: false, error: "unauthorized" };
+  const edit = await editOf({ type: "adset", id: "101" }, () => ({ name: "Inna" }));
+  expect(await applyEdit(memberId, edit.request, signedOut)).toEqual(ended);
+  const copy = await copyOf({ type: "ad", id: "111" }, "Kopia");
+  expect(await applyCopy(memberId, copy.request, signedOut)).toEqual(ended);
+  set("112", { status: "PAUSED" });
+  const removal = await previewRemove(memberId, { type: "ad", id: "112" });
+  if (!removal.ok) throw new Error(removal.error);
+  expect(await applyRemove(memberId, { key: removal.key, type: "ad", id: "112", how: "deleted", confirmName: String(world.get("112")?.name) }, signedOut)).toEqual(ended);
+  const shown = await previewChange(memberId, { type: "ad", id: "111" });
+  if (!shown.ok) throw new Error(shown.error);
+  expect(await applyChange(memberId, { key: shown.preview.key, type: "ad", id: "111", field: "status", before: "active", after: "paused" }, signedOut)).toEqual(ended);
+  expect(writes()).toEqual([]);
+  expect(await db.select().from(adChange).where(eq(adChange.requestedBy, memberId))).toEqual([]);
+  // Signed in again, the same confirmation still counts.
+  expect(await applyEdit(memberId, edit.request)).toMatchObject({ ok: true });
+});
+
 describe("copying", () => {
   it("copies natively level by level, paused, into its own copies, and shows the new campaign at once", async () => {
     world.set("103", { ...(world.get("101") as Node), status: "ARCHIVED" });

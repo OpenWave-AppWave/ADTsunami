@@ -7,6 +7,7 @@ import { proposalRequest, proposeForm } from "@/lib/lead-form-proposal";
 import { applyArchive, applyForm, archiveRequest, formRef, loadForm, newForm, pageDefaults, previewArchive, previewForm } from "@/lib/lead-forms";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
+import { stillSignedIn } from "@/lib/team";
 
 // Lead forms (feature 022), called through `runLong`: live reads, then one confirmation under the preview's key, with the
 // same limits per minute as the changes of campaigns.
@@ -49,11 +50,11 @@ export async function previewFormAction(input: z.input<typeof newForm>): ReturnT
 }
 
 export async function applyFormAction(key: string): ReturnType<typeof applyForm> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = z.uuid().safeParse(key);
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(applyForm(user.id, parsed.data));
+  const result = await withoutQueryValues(applyForm(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }
@@ -67,11 +68,11 @@ export async function previewArchiveFormAction(pageId: string, id: string): Retu
 }
 
 export async function applyArchiveFormAction(input: z.input<typeof archiveRequest>): ReturnType<typeof applyArchive> {
-  const { user } = await requireMember();
+  const { user, session } = await requireMember();
   const parsed = archiveRequest.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!changesLeft(user.id)) return { ok: false, error: "rate_limited" };
-  const result = await withoutQueryValues(applyArchive(user.id, parsed.data));
+  const result = await withoutQueryValues(applyArchive(user.id, parsed.data, (tx) => stillSignedIn(tx, user.id, session.id)));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }

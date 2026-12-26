@@ -1498,6 +1498,7 @@
     "budget_refused": "Meta did not accept this budget. One reason can be an amount below its minimum.",
     "change_refused": "Meta did not accept the change. Check the object in Ads Manager.",
     "not_changeable": "At Meta this is archived or deleted, so it cannot be paused or turned on.",
+    "access_ended": "Stopped and not done: the person who confirmed it lost access meanwhile, or their password was changed.",
     "interrupted": "Interrupted before the result was known. Check the current state on the object’s page or in Meta.",
     "change_unknown": "Meta did not answer, so we do not know whether this was done. Check the current state.",
     "change_settling": "Meta did not answer the last change of this budget, so it may still arrive. Nothing was sent now. Check the amount again in a few minutes.",
@@ -2086,13 +2087,13 @@
     "unknownProblem": "Meta or Zernio refused the connection.",
     "footer": "Sent to every active member of this ADTsunami team.",
     "adChange": {
-      "subject": "{outcome, select, unknown {Not known if changed in Meta Ads} other {Changed in Meta Ads}}: {name}",
+      "subject": "{outcome, select, unknown {Not known if changed in Meta Ads} stopped {Change stopped in Meta Ads} other {Changed in Meta Ads}}: {name}",
       "preheader": "{change}",
-      "heading": "{outcome, select, unknown {A campaign may have been changed} other {A campaign was changed}}",
+      "heading": "{outcome, select, unknown {A campaign may have been changed} stopped {A change to a campaign was stopped} other {A campaign was changed}}",
       "intro": "{object} “{name}” ({account}). {change}. Confirmed by {member}.",
       "button": "Open change history",
       "body": "{object} “{name}” ({account}). {change}. Confirmed by {member}.\n\nChange history: {url}",
-      "slack": "*{outcome, select, unknown {Not known if changed in Meta Ads} other {Changed in Meta Ads}}*\n{object} “{name}” ({account}). {change}. Confirmed by {member}. <{url}|Change history>"
+      "slack": "*{outcome, select, unknown {Not known if changed in Meta Ads} stopped {Change stopped in Meta Ads} other {Changed in Meta Ads}}*\n{object} “{name}” ({account}). {change}. Confirmed by {member}. <{url}|Change history>"
     },
     "connectionBroken": {
       "subject": "A Meta connection needs reconnecting: {label}",

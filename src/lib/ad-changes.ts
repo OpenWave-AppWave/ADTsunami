@@ -21,7 +21,7 @@ import {
 import { endDate, type LiveObject, type ObjectSetup, type ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { ENDS_BULK, type HeldBudget, type Hold, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
+import { ACCESS_ENDED, ENDS_BULK, type HeldBudget, type Hold, isTold, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -33,7 +33,7 @@ import * as graph from "@/lib/meta-graph";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { allow } from "@/lib/rate-limit";
 import { toStorable } from "@/lib/storable";
-import { actorIsActive, type Allowed, isUniqueViolation, type Result, type Tx } from "@/lib/team";
+import { actorIsActive, type Allowed, confirmed, isUniqueViolation, type Result, type Tx } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 014 (constitution IV): pausing and resuming campaigns, ad sets and ads, and changing budgets, only after a
@@ -370,8 +370,8 @@ const explained = z.object({ error: platformError.extend({ details: z.object({ p
 export function refusalDetail(body: unknown): string | undefined {
   const error = explained.safeParse(body).data?.error;
   const said = [error?.details?.platformError, error].map((e) => [e?.error_user_title, e?.error_user_msg].filter(Boolean).join(": ") || e?.message).find(Boolean);
-  // Nothing that could be a token or a key: Meta's start with EAA, others are long and have digits. Cut first: the
-  // expressions take a time that grows with the square of the length.
+  // Nothing that could be a token or a key: Meta's start with EAA, others are long and have digits. Cut first: only
+  // its start is shown.
   const plain = said?.slice(0, 2000).replace(/<[^>]*>/g, " ").replace(/\bEAA[A-Za-z0-9]{6,}|(?=[A-Za-z_+=-]*\d)[A-Za-z0-9_+=-]{32,}/g, "…");
   return plain && toStorable(plain.replace(/\s+/g, " ").trim(), 300);
 }
@@ -409,6 +409,8 @@ export type Applied = {
   again?: boolean;
   /** Asked after the `again` read, from the database alone: that read may have taken as long as the first. */
   last?: () => Promise<string | null>;
+  /** Asked last of all before the write: whether what the member confirmed may still go. Autopilot has its own rules. */
+  stands?: Allowed;
   /** The code of a refused write that another write of the same change came before, when the object is surely as it was. */
   failed?: string;
   /** Further rows of ours that follow the outcome. */
@@ -442,17 +444,21 @@ export const closeInterrupted = () => db.transaction((tx) => closePending(tx, ne
 /**
  * Records a member's confirmed change as pending while holding their limit (20 per 10 minutes, counted under a lock);
  * its key makes a retry find it instead of writing again; one pending change per object. `within`: a further condition
- * checked under the same lock (an error code refuses).
+ * checked under the same lock (an error code refuses). `allowed` is asked first, in the transaction that records the
+ * row: whoever confirms must still be signed in then. `stands`: what to ask right before the write (`confirmed`).
  */
 export async function recordChange(
   memberId: string,
   { found, source, key, request, before, name, currency }: { found: Home; source: Source; key: string; request: Asked; before: string; name: string; currency: string | null },
+  allowed: Allowed,
   within?: (tx: Tx) => Promise<string | null>,
-): Promise<{ id: string } | ChangeOutcome> {
+): Promise<{ id: string; stands: Allowed } | ChangeOutcome> {
   try {
     return await db.transaction(async (tx) => {
       // One member's changes are counted and recorded one at a time, so parallel requests cannot pass the limit together.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ad_change:${memberId}`}))`);
+      const stands = await confirmed(tx, memberId, allowed);
+      if (!stands) return { ok: false, error: "unauthorized" };
       const [{ recent }] = await tx
         .select({ recent: sql<number>`count(*)::int` })
         .from(adChange)
@@ -478,7 +484,7 @@ export async function recordChange(
           idempotencyKey: key,
         })
         .returning({ id: adChange.id });
-      return row;
+      return { ...row, stands };
     });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
@@ -510,7 +516,7 @@ const settled = async (tx: Tx, { id, field, before }: ChangeRequest) => {
  * may spend must have been shown, and be the same right before the write. `within`: a further condition of the caller,
  * checked in the transaction that records the row (`recordChange`).
  */
-export async function applyChange(memberId: string, request: ChangeRequest, within?: (tx: Tx) => Promise<string | null>): Promise<ChangeOutcome> {
+export async function applyChange(memberId: string, request: ChangeRequest, allowed: Allowed = (tx) => actorIsActive(tx, memberId), within?: (tx: Tx) => Promise<string | null>): Promise<ChangeOutcome> {
   const known = await byKey(request.key, request, memberId);
   if (known) return known;
   const shown = await shownPreview(request.key, request.field, memberId, request.type, request.id);
@@ -532,7 +538,7 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
   const resuming = request.after === "active";
   const spends = resuming ? await shownPreview(request.key, SPENDS, memberId, request.type, request.id) : null;
   if (resuming && !spends?.value) return { ok: false, error: spends ? "resume_budget_unknown" : "preview_expired" };
-  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, async (tx) => (await settled(tx, request)) ?? (await within?.(tx)) ?? null);
+  const recorded = await recordChange(memberId, { found, source, key: request.key, request, before, name, currency }, allowed, async (tx) => (await settled(tx, request)) ?? (await within?.(tx)) ?? null);
   if ("ok" in recorded) return recorded;
   let live: LiveObject | null = null;
   const look = async () => {
@@ -551,7 +557,7 @@ export async function applyChange(memberId: string, request: ChangeRequest, with
     heldBy = now.heldBy;
     return spendingMoved(JSON.parse(spends.value) as Spending, now) ? "resume_budget_changed" : null;
   };
-  const result = await send(recorded.id, source, { found, request, before, name, memberId, look }, sameBudget);
+  const result = await send(recorded.id, source, { found, request, before, name, memberId, look, stands: recorded.stands }, sameBudget);
   return result.ok && heldBy.length ? { ...result, heldBy } : result;
 }
 
@@ -613,7 +619,7 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
   const results: { id: string; outcome: ChangeOutcome }[] = [];
   let end: ChangeOutcome | null = null;
   for (const { key, id } of items) {
-    const outcome: ChangeOutcome = end ?? (await applyChange(memberId, { key, type, id, field: "status", before, after }, async (tx) => ((await allowed(tx)) ? null : "unauthorized")));
+    const outcome: ChangeOutcome = end ?? (await applyChange(memberId, { key, type, id, field: "status", before, after }, allowed));
     if (!outcome.ok && ENDS_BULK.includes(outcome.error)) end = outcome;
     results.push({ id, outcome });
   }
@@ -626,7 +632,7 @@ export async function applyBulkStatus(memberId: string, { type, after, items }: 
  * through `adsWrite`, reads the value back and records the outcome.
  */
 export async function send(changeId: string, source: Source, applied: Applied, guard?: () => Promise<string | null>): Promise<ChangeOutcome> {
-  const { found, request, before, look, again, last, reached, failed, movedTo } = applied;
+  const { found, request, before, look, again, last, stands, reached, failed, movedTo } = applied;
   const moved = (seen: Outcome<Look>) =>
     !seen.ok
       ? readError(seen.error, source.kind)
@@ -640,6 +646,8 @@ export async function send(changeId: string, source: Source, applied: Applied, g
     live = await look();
     refused = moved(live) ?? (await last?.()) ?? null;
   }
+  // The reads above took seconds: a member whose access ended meanwhile changes nothing more.
+  if (!refused && stands && !(await db.transaction(stands))) refused = ACCESS_ENDED;
   if (refused) {
     // Nothing was sent, so the row must not read as a write that got no answer (`MAY_HAVE_LANDED`).
     if (refused.endsWith("_unavailable")) refused = "change_read_failed";
@@ -695,8 +703,8 @@ async function tell(tx: Tx, changeId: string) {
 }
 
 /**
- * Closes the row of a step that made something (a publish's, a video's). One whose outcome nobody knows is told to the
- * team, and the next sync shows what became of it, as `finish` does for every other change.
+ * Closes the row of a step that made something (a publish's, a video's). What `TOLD` names is told to the team,
+ * and of an outcome nobody knows the next sync shows what became of it, as `finish` does for every other change.
  */
 export async function closeChange(changeId: string, outcome: { readBack: string } | { errorCode: string }, tx?: Tx): Promise<void> {
   if (!tx) return db.transaction((own) => closeChange(changeId, outcome, own));
@@ -705,15 +713,14 @@ export async function closeChange(changeId: string, outcome: { readBack: string 
     .set("readBack" in outcome ? { state: "applied", appliedAt: new Date(), readBack: outcome.readBack } : { state: "failed", errorCode: outcome.errorCode })
     .where(and(eq(adChange.id, changeId), eq(adChange.state, "pending")))
     .returning({ adAccountId: adChange.adAccountId });
-  if (!row || "readBack" in outcome || !isUnknown(outcome.errorCode)) return;
-  await syncSoon(row.adAccountId, tx);
+  if (!row || "readBack" in outcome || !isTold(outcome.errorCode)) return;
+  if (isUnknown(outcome.errorCode)) await syncSoon(row.adAccountId, tx);
   if (await changeNotificationsOn(tx)) await tell(tx, changeId);
 }
 
 /** Records the outcome once, with the team history, our cached copy (from the read-back) and the team's notification. */
 export async function finish(changeId: string, problem: string | null, readBack: string | null, live: LiveObject | null, { found, request, before, name, memberId, also }: Omit<Applied, "look">) {
-  // Something may be different now, so the team hears of these too.
-  const notify = (problem === null || problem === "edit_not_kept" || isUnknown(problem)) && (memberId === null || (await changeNotificationsOn()));
+  const notify = (problem === null || isTold(problem)) && (memberId === null || (await changeNotificationsOn()));
   await db.transaction(async (tx) => {
     const now = new Date();
     const [row] = await tx

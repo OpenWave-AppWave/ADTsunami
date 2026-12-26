@@ -14,7 +14,7 @@ import { checkForm, type FormStatus, leadForm, type LeadForm, type LiveForm, typ
 import * as graph from "@/lib/meta-graph";
 import type { ListedForm } from "@/lib/meta-graph";
 import { allow } from "@/lib/rate-limit";
-import type { Result } from "@/lib/team";
+import { actorIsActive, type Allowed, type Result } from "@/lib/team";
 import * as zernio from "@/lib/zernio";
 
 // Feature 022: lead forms (Meta's Instant Forms) of the Pages that tracked ad accounts may advertise. A form belongs to a
@@ -258,7 +258,7 @@ export async function previewForm(memberId: string, { pageId, form }: z.infer<ty
 }
 
 /** Creates the form a member confirmed, once. */
-export async function applyForm(memberId: string, key: string): Promise<ChangeOutcome> {
+export async function applyForm(memberId: string, key: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<ChangeOutcome> {
   const id = formObject(key);
   const known = await byKey(key, { id, field: "create" }, memberId);
   if (known && (known.ok || known.error !== "change_in_progress")) return known;
@@ -280,7 +280,7 @@ export async function applyForm(memberId: string, key: string): Promise<ChangeOu
   if (named(listed.value, name)) return { ok: false, error: "form_name_taken" };
   const { found, source } = route;
   const request = { type: "form" as const, id, field: "create" as const, after: JSON.stringify(shown.body) };
-  const recorded = await recordChange(memberId, { found, source, key, request, before: "", name, currency: null });
+  const recorded = await recordChange(memberId, { found, source, key, request, before: "", name, currency: null }, allowed);
   if ("ok" in recorded) return recorded;
 
   const result = await adsWrite(recorded.id, writeAuth(source));
@@ -323,7 +323,7 @@ export async function previewArchive(memberId: string, ref: FormRef): Promise<{ 
 }
 
 /** Archives the form a member was shown, once its name was typed in. */
-export async function applyArchive(memberId: string, { key, id, confirmName }: z.infer<typeof archiveRequest>): Promise<ChangeOutcome> {
+export async function applyArchive(memberId: string, { key, id, confirmName }: z.infer<typeof archiveRequest>, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<ChangeOutcome> {
   const request = { type: "form" as const, id, field: "delete" as const, after: "archived" };
   const known = await byKey(key, request, memberId);
   if (known) return known;
@@ -337,7 +337,7 @@ export async function applyArchive(memberId: string, { key, id, confirmName }: z
   if ("error" in opened) return { ok: false, error: opened.error };
   const { route } = opened;
   const { found, source } = route;
-  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: null }, removalsLeft(memberId, key));
+  const recorded = await recordChange(memberId, { found, source, key, request, before, name, currency: null }, allowed, removalsLeft(memberId, key));
   if ("ok" in recorded) return recorded;
   const applied: Applied = {
     found,
@@ -350,6 +350,7 @@ export async function applyArchive(memberId: string, { key, id, confirmName }: z
       return live.ok ? { ok: true, value: { object: null, value: stateOf(pageId, live.value) } } : live;
     },
     reached: (value) => (JSON.parse(value) as FormState).status === "archived",
+    stands: recorded.stands,
   };
   return send(recorded.id, source, applied);
 }

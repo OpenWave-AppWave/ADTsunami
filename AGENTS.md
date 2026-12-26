@@ -132,6 +132,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   password. Setting one and reactivating a member take the actor's own password (`withOwnPassword` in the team actions).
 - An action that waits on the network before it saves a secret passes `SignedIn` (member and session) and asks
   `stillSignedIn` again inside the transaction that saves.
+- Every change of an ad account asks it too, in the transaction that records its row: `recordChange` takes `allowed`, and the actions pass
+  `stillSignedIn`. What goes on after that (publish steps, an ad's edit that waits for its video) asks `confirmed` (`team.ts`)
+  before each write: signing out stops nothing, an event of `ACCESS_ENDS` (deactivation, reset, new or temporary password) does. What is stopped
+  closes as `access_ended`, and the team is told (`TOLD`). Something new that ends a member's access goes into `ACCESS_ENDS`.
 - Sign-in goes through better-auth's HTTP endpoint (`authClient.signIn.email`): server-side `auth.api` calls skip the
   rate limiter. The `signInGuard` plugin (`src/lib/sign-in-guard.ts`) counts failed sign-ins per address (10 per visitor
   /64, 30 per IPv6 /48, 300 in total, 15 min); a browser that signed in before has a cookie (`src/lib/known-device.ts`)
@@ -352,7 +356,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   right before the write (`resume_budget_unknown`, `resume_budget_changed`). `spends.heldBy` says what still keeps it from
   running (campaign or ad set off, ended), in every text about resuming. A key that was answered is spent: the dialog reads
   anew and keeps the typed amount. What ends a bulk change is in `ENDS_BULK`: a limit, or a member
-  whose session ended (`applyBulkStatus` asks for each object).
+  whose session ended.
 - A write without an answer whose value does not show afterwards closes `failed` with `change_unknown`: the history calls
   it "Not known" (`shownState`), the team is told, a sync is asked for, and `MAY_HAVE_LANDED` counts it as a change. For 5
   minutes no other change of that budget goes out while Meta still shows the old amount (`change_settling`). A new code

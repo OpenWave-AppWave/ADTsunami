@@ -336,6 +336,15 @@ describe("applyRecommendation", () => {
     expect(change).toMatchObject({ actor: "member", requestedBy: memberId });
   });
 
+  it("leaves the recommendation open for a member who is not signed in any more", async () => {
+    await runPlan(ACCOUNT, { ai: false, memberId: null });
+    const row = await byKind("pause_ad");
+    const preview = await previewChange(memberId, { type: "ad", id: LOSER });
+    if (!preview.ok) throw new Error(preview.error);
+    expect(await applyRecommendation(memberId, row?.id as string, { key: preview.preview.key, type: "ad", id: LOSER, field: "status", before: "active", after: "paused" }, async () => false)).toEqual({ ok: false, error: "unauthorized" });
+    expect([writes, (await byKind("pause_ad"))?.id]).toEqual([[], row?.id]);
+  });
+
   it("pressed again after a lost answer it says what became of the first press, and who came late reads that it is decided", async () => {
     await runPlan(ACCOUNT, { ai: false, memberId: null });
     const id = (await byKind("pause_ad"))?.id as string;
