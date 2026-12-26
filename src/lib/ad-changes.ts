@@ -21,7 +21,7 @@ import {
 import { endDate, type LiveObject, type ObjectSetup, type ObjectTree } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { campaignStatus } from "@/lib/ad-status";
-import { ACCESS_ENDED, ENDS_BULK, type HeldBudget, type Hold, isTold, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, usedUp } from "@/lib/ad-change-text";
+import { ACCESS_ENDED, ENDS_BULK, type HeldBudget, type Hold, isTold, isUnknown, needsNameConfirmation, sameName, type Spending, spendingMoved, UNKNOWN_OUTCOMES, usedUp } from "@/lib/ad-change-text";
 import { recordedChanges } from "@/lib/ad-edit-text";
 import { adsWrite, type HttpResult, WORKER_TIMEOUT_MS, type WriteAuth } from "@/lib/ads-http";
 import { syncWindow } from "@/lib/ads-sync";
@@ -57,7 +57,7 @@ const BUDGET_FIELDS = ["daily_budget", "lifetime_budget"] as const;
 const SPENDS = "spends";
 const USED_UP = "used_up";
 const CURRENCY = "currency";
-/** Beside those of the step that starts the spending when an ad is switched on with what holds it back (`ad-switch-on.ts`): the ads that run after it. */
+/** Beside those of the step that starts the spending when an ad is switched on with what holds it back (`ad-switch-on.ts`): what starts with it (`Starts`). */
 export const STARTS = "starts";
 /** Switched on, but stopped (or about to be) by a lifetime budget that is spent: a higher one starts it again. */
 const outOfBudget = ({ status, lifetimeBudget, budgetRemaining }: LiveObject) => status === "active" && lifetimeBudget !== null && budgetRemaining !== null && usedUp(lifetimeBudget, budgetRemaining);
@@ -274,8 +274,33 @@ export async function startingAds(source: Source, target: ChangeTarget, live: Li
   const sets = target.type === "adset" ? [target.id] : live.adsets.filter((s) => s.status === "active" || on.includes(s.id)).map((s) => s.id);
   return tree.value.ads.filter((a) => (a.on || on.includes(a.id)) && sets.includes(a.adsetId) && !a.ended);
 }
-/** Those ads as they are recorded with a preview and compared right before the write. */
-export const startsValue = (ads: ObjectTree["ads"]) => ads.map((a) => a.id).sort().join();
+
+/** When what an ad set holds may run: from the later start to the earlier end of its campaign and itself. */
+export async function runDates(source: Source, campaignId: string, adsetId: string): Promise<{ start: string | null; end: string | null } | { error: string }> {
+  const both = await Promise.all([readSetup(source, "campaign", campaignId), readSetup(source, "adset", adsetId)]);
+  const times = { start: [] as number[], end: [] as number[] };
+  for (const setup of both) {
+    if (!setup.ok) return { error: readError(setup.error, source.kind) };
+    for (const side of ["start", "end"] as const) times[side].push(...[endDate(setup.value[side])?.getTime()].filter((t) => t !== undefined));
+  }
+  const iso = (time: number) => (Number.isFinite(time) ? new Date(time).toISOString() : null);
+  return { start: iso(Math.max(...times.start)), end: iso(Math.min(...times.end)) };
+}
+
+/** What a dialog said would start: the ads (`rejected`: those of them Meta had rejected) and when, by the dates of the campaign and `adsetId`. */
+export type Starts = { adsetId: string; start: string | null; end: string | null; ads: string[]; rejected: string[] };
+export const isRejected = (ad: { delivery: string | null }) => adStatus(ad.delivery) === "rejected";
+
+/** Why that is no longer what would start, read live right before the write; null when it is. */
+async function startsMoved(source: Source, target: ChangeTarget, campaignId: string, live: LiveObject, shown: Starts): Promise<string | null> {
+  const [ads, dates] = await Promise.all([startingAds(source, target, live), runDates(source, campaignId, shown.adsetId)]);
+  if ("error" in ads || "error" in dates) return "change_read_failed";
+  // A start that has passed is the same as none: it runs at once.
+  const ahead = (start: string | null) => (start && Date.parse(start) > Date.now() ? start : null);
+  const same = ads.length === shown.ads.length && ads.every((a) => shown.ads.includes(a.id)) && ahead(dates.start) === ahead(shown.start) && dates.end === shown.end;
+  // Only an acceptance counts: that an ad is rejected may show only now that its ad set is on.
+  return same && ads.every((a) => isRejected(a) || !shown.rejected.includes(a.id)) ? null : "changed_meanwhile";
+}
 
 export type ChangePreview = {
   /** The idempotency key of this dialog: confirming twice with it changes the object once. */
@@ -580,9 +605,7 @@ export async function applyChange(memberId: string, request: ChangeRequest, allo
     if ("error" in now) return "resume_budget_unknown";
     heldBy = now.heldBy;
     if (spendingMoved(JSON.parse(spends.value) as Spending, now)) return "resume_budget_changed";
-    const ads = starts && live ? await startingAds(source, request, live) : null;
-    if (ads && "error" in ads) return "change_read_failed";
-    return ads && startsValue(ads) !== starts?.value ? "changed_meanwhile" : null;
+    return starts?.value && live ? startsMoved(source, request, found.campaignId, live, JSON.parse(starts.value) as Starts) : null;
   };
   const result = await send(recorded.id, source, { found, request, before, name, memberId, look, stands: recorded.stands }, sameBudget);
   return result.ok && heldBy.length ? { ...result, heldBy } : result;
@@ -900,11 +923,23 @@ export type HistoryFilters = { accountId?: string; memberId?: string; objectType
 export const INSTEAD_OF = sql<string[] | null>`(select r.snapshot->'covered'->'waiting' from manager_recommendation r
   where r.id = case when ${adChange.idempotencyKey} like 'autopilot:%' then substr(${adChange.idempotencyKey}, 11)::uuid end and r.snapshot->'covered' ? 'waiting')`;
 
+/**
+ * A switch of which nobody knows whether it landed: no answer, still on its way, or taken by Meta but not shown yet.
+ * Until a sync that began after it has ended: our copy may still say what was before.
+ */
+const unsettled = (row: "ad_change" | "u") => {
+  const c = (column: string) => sql.raw(`${row}.${column}`);
+  return sql<boolean>`(${c("field")} = 'status' and (${c("state")} = 'pending' or ${c("error_code")} in (${sql.join(UNKNOWN_OUTCOMES.map((code) => sql`${code}`), sql`, `)}) or (${c("state")} = 'applied' and ${c("read_back")} is distinct from ${c("after")}))
+    and not exists (select 1 from ad_account y where y.id = ${c("ad_account_id")} and y.last_synced_at > ${c("requested_at")} and (y.sync_requested_at is null or y.sync_requested_at < ${c("requested_at")}))) is true`;
+};
+
 /** An ad's last switching on, while only its campaign keeps it from running: whoever switches that on starts the ad too. */
 const STARTS_WITH_CAMPAIGN = sql<boolean>`(${adChange.objectType} = 'ad' and ${adChange.field} = 'status' and ${adChange.after} = 'active' and ${adChange.state} = 'applied'
   and exists (select 1 from ad a join adset s on s.id = a.adset_id join campaign c on c.id = a.campaign_id
     where a.id = ${adChange.objectId} and a.own_status = 'active' and s.own_status = 'active' and c.status = 'paused')
-  and not exists (select 1 from ad_change l where l.object_id = ${adChange.objectId} and l.field = 'status' and l.state = 'applied' and l.requested_at > ${adChange.requestedAt}))`;
+  and not exists (select 1 from ad_change l where l.object_id = ${adChange.objectId} and l.field = 'status' and l.state = 'applied' and l.requested_at > ${adChange.requestedAt})
+  and not exists (select 1 from ad_change u where u.object_id = ${adChange.campaignId} and u.after = 'active' and ${unsettled("u")}
+    and u.requested_at = (select max(m.requested_at) from ad_change m where m.object_id = u.object_id and m.field = 'status')))`;
 
 /** Changes, newest first (100 at most): every one, or one account's, member's, kind of object's, campaign's or object's. */
 export async function changeHistory(filters: HistoryFilters, limit = 100) {
@@ -928,6 +963,7 @@ export async function changeHistory(filters: HistoryFilters, limit = 100) {
       actor: adChange.actor,
       insteadOf: INSTEAD_OF,
       startsWithCampaign: STARTS_WITH_CAMPAIGN,
+      unsettled: unsettled("ad_change"),
       memberName: user.name,
     })
     .from(adChange)

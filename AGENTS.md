@@ -361,9 +361,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   anew and keeps the typed amount. What ends a bulk change is in `ENDS_BULK`: a limit, or a member
   whose session ended.
 - An ad switched on with what holds it back (feature 032, `ad-switch-on.ts`): one preview and one confirmation, then one 014 change per
-  paused level through `applyChange`, the campaign last. The other ads that would start are recorded with the last step (`STARTS`) and
-  read again right before it. Only the first request with a key runs (its result is kept in `change_preview`); it stops at the first level
-  not read back as on and switches nothing back. "Nothing is spent" is said only from a live read after it. Members only: never for
+  paused level through `applyChange`, the campaign last. The other ads that would start and the dates are recorded with the last step
+  (`STARTS`) and read again right before it. Only the first request with a key runs (its result is kept in `change_preview`); it stops at the first level
+  not read back as on and switches nothing back. "Nothing is spent" is said only from a live read after it and while no other run of the ad goes on.
+  A switch whose outcome nobody knows is `unsettled` in the history until a later sync: no text may lean on our copy of it. Members only: never for
   autopilot or an assistant.
 - A write without an answer whose value does not show afterwards closes `failed` with `change_unknown`: the history calls
   it "Not known" (`shownState`), the team is told, a sync is asked for, and `MAY_HAVE_LANDED` counts it as a change. For 5

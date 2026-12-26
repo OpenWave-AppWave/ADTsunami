@@ -12,7 +12,6 @@ import { Panel } from "@/components/panel";
 import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { isUnknown } from "@/lib/ad-change-text";
 import { changeHistory } from "@/lib/ad-changes";
 import { publishForPage } from "@/lib/ad-publish";
 import { adsManagerUrl } from "@/lib/ads-manager-url";
@@ -44,10 +43,10 @@ export default async function PublishResultPage({ params }: Props) {
   const switches = [...detail.above, ...objects];
   const paused = switches.filter((o) => o.status === "paused");
   const history = detail.state === "created" ? await withoutQueryValues(changeHistory({ objectIds: switches.map((o) => o.id) }, 10)) : [];
-  // Nobody knows whether what looks paused still is, until a sync after it reads it: then the ad may run.
+  // Nobody knows whether what looks paused still is: then the ad may run.
   const unsure = paused.length > 0 && paused.every((o) => {
     const last = history.find((c) => c.objectId === o.id && c.field === "status");
-    return last?.after === "active" && isUnknown(last.errorCode) && !(detail.syncedAt && detail.syncedAt > last.requestedAt);
+    return last?.after === "active" && last.unsettled;
   });
   // Closed because Meta does not know the objects any more: nobody saw that they were deleted.
   const missing = detail.state === "deleted" && detail.errorCode === "objects_missing";

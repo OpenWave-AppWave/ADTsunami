@@ -902,7 +902,7 @@ export async function deleteCreated(memberId: string, id: string, allowed: Allow
 export async function publishForPage(id: string, memberId: string) {
   if (!z.uuid().safeParse(id).success) return null;
   const [row] = await db
-    .select({ publish: adPublish, old: tooOld, accountName: adAccount.name, syncedAt: adAccount.lastSyncedAt, memberName: user.name, kind: metaConnection.kind, status: metaConnection.status, canWrite: metaConnection.canWrite })
+    .select({ publish: adPublish, old: tooOld, accountName: adAccount.name, memberName: user.name, kind: metaConnection.kind, status: metaConnection.status, canWrite: metaConnection.canWrite })
     .from(adPublish)
     .innerJoin(user, eq(user.id, adPublish.createdById))
     .leftJoin(adAccount, eq(adAccount.id, adPublish.adAccountId))
@@ -933,7 +933,6 @@ export async function publishForPage(id: string, memberId: string) {
   return {
     ...publish,
     accountName: row.accountName ?? publish.adAccountId,
-    syncedAt: row.syncedAt,
     memberName: row.memberName,
     continueRefused: jobRunning(publish.progress, changes) ? null : continueProblem({ createdById: publish.createdById, old: row.old }, memberId),
     access: changeAccess({ kind: row.kind, status: row.status, canWrite: row.canWrite }),

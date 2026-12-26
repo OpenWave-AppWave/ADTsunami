@@ -115,6 +115,7 @@ function Plan({ preview, missing }: { preview: SwitchOnPreview; missing: SwitchO
   const reasonText = useErrorText("switchOn.reasons");
   const { spends, currency, others, heldBy, start, end } = preview;
   if (!missing.length) return <p className="text-sm">{t("nothing")}</p>;
+  const starting = others.filter((o) => !o.rejected).length;
   const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short" });
   const inWords = spends && (!spends.budgets.length ? t("noBudget") : spends.from === "adsets" ? t("adsets", { count: spends.budgets.length, budget: budgetsInWords(changes, format, spends.budgets, currency) }) : spendingText(changes, format, "ad", spends, currency));
   return (
@@ -153,20 +154,20 @@ function Plan({ preview, missing }: { preview: SwitchOnPreview; missing: SwitchO
             {preview.accountOff && <p className="text-warning">{t("held.account")}</p>}
             {end && !heldBy.includes("ended") && <p>{t("ends", { date: date(end) })}</p>}
           </div>
-          {others.length ? (
+          {starting === 0 && <p className="text-text-secondary">{t("noOthers")}</p>}
+          {others.length > 0 && (
             <div className="grid gap-1">
-              <Heading>{t("others", { count: others.length })}</Heading>
+              {starting > 0 && <Heading>{t("others", { count: starting })}</Heading>}
               {/* Focusable, so that a long list scrolls with the keyboard too. */}
-              <ul tabIndex={0} aria-label={t("others", { count: others.length })} className="grid max-h-40 gap-1 overflow-y-auto text-warning">
+              <ul tabIndex={0} aria-label={t("othersList")} className="grid max-h-40 gap-1 overflow-y-auto text-warning">
                 {others.map((o) => (
                   <li key={o.id} className="[overflow-wrap:anywhere]">
                     {o.name}
+                    {o.rejected && <span className="text-text-secondary"> ({t("rejectedOther")})</span>}
                   </li>
                 ))}
               </ul>
             </div>
-          ) : (
-            <p className="text-text-secondary">{t("noOthers")}</p>
           )}
         </>
       )}

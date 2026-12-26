@@ -4209,7 +4209,7 @@
     "noBudget": "Teraz nic nie zacznie wydawać budżetu.",
     "when": "Kiedy ruszy",
     "starts": "Reklama ruszy {date}.",
-    "startsNow": "Reklama ruszy od razu.",
+    "startsNow": "Ruszy od razu, a nowa reklama po sprawdzeniu przez Meta.",
     "ends": "Zakończy się {date}.",
     "held": {
       "ended": "Czas tej reklamy już minął, więc nie ruszy. Zmień datę końca zestawu reklam albo kampanii.",
@@ -4219,6 +4219,8 @@
     },
     "others": "{count, plural, one {Ruszy też # inna reklama} few {Ruszą też # inne reklamy} many {Ruszy też # innych reklam} other {Ruszy też # innej reklamy}}",
     "noOthers": "Żadna inna reklama przez to nie ruszy.",
+    "othersList": "Inne reklamy, które mogą przez to ruszyć",
+    "rejectedOther": "odrzucona, ruszy, jeśli Meta ją przyjmie",
     "blocked": "Nie można tego włączyć, bo nie wiemy, co jeszcze by ruszyło albo ile by wydawało. {reason}",
     "nothing": "Reklama, zestaw reklam i kampania są już włączone.",
     "confirm": "Włącz reklamę",
@@ -4257,7 +4259,8 @@
       "change_read_failed": "Nie udało się odczytać aktualnego stanu z Meta. Spróbuj ponownie za chwilę.",
       "change_limit": "W ciągu 10 minut można wprowadzić najwyżej 20 zmian, a na to włączenie już nie starcza miejsca. Spróbuj za kilka minut.",
       "preview_expired": "Podgląd wygasł. Odczytaj aktualny stan i potwierdź jeszcze raz.",
-      "change_in_progress": "To jest właśnie włączane. Poczekaj chwilę i spróbuj ponownie, a zobaczysz wynik.",
+      "change_in_progress": "To jest właśnie włączane. Poczekaj chwilę i spróbuj ponownie, a zobaczysz wynik. Jeśli trwa to kilka minut, sprawdź historię zmian.",
+      "interrupted": "Przerwane przed poznaniem wyniku. Sprawdź aktualny stan w Meta.",
       "not_changeable": "Reklama, jej zestaw albo kampania są w Meta zarchiwizowane lub usunięte, więc nie da się ich włączyć.",
       "not_shown_yet": "Meta przyjęła zmianę, ale jeszcze jej nie pokazuje."
     }

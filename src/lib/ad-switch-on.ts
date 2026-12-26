@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adAccount, type AdObject, changePreview } from "@/db/schema";
-import { applyChange, type ChangeOutcome, type ChangePreview, changesLeft, PREVIEW_FOR, previewChange, reachable, read, readError, readSetup, recordPreview, shownPreview, type Source, startingAds, STARTS, startsValue } from "@/lib/ad-changes";
+import { applyChange, type ChangeOutcome, type ChangePreview, changesLeft, isRejected, PREVIEW_FOR, previewChange, reachable, read, readError, recordPreview, runDates, shownPreview, type Source, startingAds, type Starts, STARTS } from "@/lib/ad-changes";
 import { type Hold, isUnknown, type Spending } from "@/lib/ad-change-text";
-import { endDate } from "@/lib/ad-object";
 import { adStatus } from "@/lib/ad-preview";
 import { db } from "@/lib/db";
 import { actorIsActive, type Allowed, confirmed, type Result } from "@/lib/team";
@@ -25,8 +24,8 @@ export type SwitchOnPreview = {
   levels: { type: AdObject; id: string; name: string; on: boolean }[];
   /** Every budget that starts to be spent; null when nobody can tell. */
   spends: Spending | null;
-  /** The other ads that start too. */
-  others: { id: string; name: string }[];
+  /** The other ads that start too; `rejected`: only if Meta accepts it after all. */
+  others: { id: string; name: string; rejected: boolean }[];
   /** What keeps the ad from running even when all three are on. */
   heldBy: Hold[];
   /** When it starts to run; null: at once. */
@@ -69,19 +68,19 @@ export async function previewSwitchOn(memberId: string, adId: string): Promise<R
 
   const last = steps.at(-1);
   const spends = levels.find((l) => l.id === last?.id)?.seen;
-  const [starting, dates, [account]] = await Promise.all([last && last.type !== "ad" ? startsWith(source, last, [adId, adsetId]) : null, datesOf(source, found.campaignId, adsetId), db.select({ status: adAccount.status }).from(adAccount).where(eq(adAccount.id, found.adAccountId))]);
+  const [starting, dates, [account]] = await Promise.all([last ? startsWith(source, last, [adId, adsetId]) : null, runDates(source, found.campaignId, adsetId), db.select({ status: adAccount.status }).from(adAccount).where(eq(adAccount.id, found.adAccountId))]);
   const ads = starting && !("error" in starting) ? starting : null;
   const own = ads?.find((a) => a.id === adId);
   const { start, end } = "error" in dates ? { start: null, end: null } : dates;
   const ended = Boolean(end && Date.parse(end) <= Date.now());
-  const unread = starting && "error" in starting ? starting.error : "error" in dates ? dates.error : ads && !own && !ended ? "change_read_failed" : null;
+  const unread = starting && "error" in starting ? starting.error : "error" in dates ? dates.error : ads && last?.type !== "ad" && !own && !ended ? "change_read_failed" : null;
   const blocked = !last ? null : spends?.spends ? unread : (spends?.spendsError ?? "change_read_failed");
   const review = adStatus(own?.delivery);
-  const heldBy: Hold[] = [...(ended ? (["ended"] as const) : []), ...(ads ? (review === "rejected" || review === "in_review" ? [review] : []) : (spends?.spends?.heldBy ?? []).filter((h) => h !== "ended"))];
+  const heldBy: Hold[] = [...(ended ? (["ended"] as const) : []), ...(last?.type !== "ad" ? (review === "rejected" || review === "in_review" ? [review] : []) : (spends?.spends?.heldBy ?? []).filter((h) => h !== "ended"))];
   const key = randomUUID();
   await recordPreview([
     { key, memberId, objectType: "ad", objectId: adId, field: PLAN, value: blocked || !last ? null : JSON.stringify(steps) },
-    ...(ads && last ? [{ key: last.key, memberId, objectType: last.type, objectId: last.id, name: last.name, field: STARTS, value: startsValue(ads) }] : []),
+    ...(ads && last ? [{ key: last.key, memberId, objectType: last.type, objectId: last.id, name: last.name, field: STARTS, value: JSON.stringify({ adsetId, start, end, ads: ads.map((a) => a.id), rejected: ads.filter((a) => a.id !== adId && isRejected(a)).map((a) => a.id) } satisfies Starts) }] : []),
   ]);
   return {
     ok: true,
@@ -90,7 +89,7 @@ export async function previewSwitchOn(memberId: string, adId: string): Promise<R
     levels: levels.map(({ type, id, seen }) => ({ type, id, name: seen.name, on: seen.status === "active" })),
     // Of the campaign's ad sets only those in which an ad starts spend anything.
     spends: blocked || !spends?.spends ? null : { ...spends.spends, heldBy: [], budgets: spends.spends.budgets.filter((b) => spends.spends?.from !== "adsets" || ads?.some((a) => a.adsetId === b.id)) },
-    others: (ads ?? []).filter((a) => a.id !== adId && adStatus(a.delivery) !== "rejected").map((a) => ({ id: a.id, name: a.name ?? a.id })),
+    others: (ads ?? []).filter((a) => a.id !== adId).map((a) => ({ id: a.id, name: a.name ?? a.id, rejected: isRejected(a) })),
     heldBy,
     start: start && Date.parse(start) > Date.now() ? start : null,
     end,
@@ -102,18 +101,6 @@ export async function previewSwitchOn(memberId: string, adId: string): Promise<R
 async function startsWith(source: Source, target: { type: AdObject; id: string }, on: string[]) {
   const live = await read(source, target);
   return live.ok ? startingAds(source, target, live.value, on) : { error: readError(live.error, source.kind) };
-}
-
-/** When the ad may run: from the later start to the earlier end of its campaign and its ad set. */
-async function datesOf(source: Source, campaignId: string, adsetId: string): Promise<{ start: string | null; end: string | null } | { error: string }> {
-  const both = await Promise.all([readSetup(source, "campaign", campaignId), readSetup(source, "adset", adsetId)]);
-  const times = { start: [] as number[], end: [] as number[] };
-  for (const setup of both) {
-    if (!setup.ok) return { error: readError(setup.error, source.kind) };
-    for (const side of ["start", "end"] as const) times[side].push(...[endDate(setup.value[side])?.getTime()].filter((t) => t !== undefined));
-  }
-  const iso = (time: number) => (Number.isFinite(time) ? new Date(time).toISOString() : null);
-  return { start: iso(Math.max(...times.start)), end: iso(Math.min(...times.end)) };
 }
 
 export const switchOnRequest = z.object({ key: z.uuid(), id: z.string().regex(/^\d{1,32}$/) });
@@ -148,18 +135,32 @@ export async function applySwitchOn(memberId: string, { key, id }: z.infer<typeo
       .values({ ...result, value: null, expiresAt: sql`now() + ${PREVIEW_FOR}::interval` })
       .onConflictDoNothing()
       .returning({ key: changePreview.key });
-    return rows.length ? stands : "change_in_progress";
+    if (!rows.length) return "change_in_progress";
+    // Confirmed in the last moment of the preview, the run still goes to its end.
+    await tx.update(changePreview).set({ expiresAt: sql`now() + ${PREVIEW_FOR}::interval` }).where(inArray(changePreview.key, steps.map((s) => s.key)));
+    return stands;
   });
   if (typeof claimed === "string") return { ok: false, error: claimed };
 
   const made: SwitchOnStep[] = [];
   for (const { key: stepKey, ...step } of steps) {
     const before = made.at(-1);
-    made.push(before && before.state !== "on" ? { ...step, state: "left" } : { ...step, ...stateOf(await applyChange(memberId, { key: stepKey, type: step.type, id: step.id, field: "status", before: "paused", after: "active" }, claimed)) });
+    if (before && before.state !== "on") {
+      made.push({ ...step, state: "left" });
+      continue;
+    }
+    const change = applyChange(memberId, { key: stepKey, type: step.type, id: step.id, field: "status", before: "paused", after: "active" }, claimed);
+    made.push({ ...step, ...(await change.then(stateOf, brokenOff)) });
   }
-  const outcome: SwitchOnResult = { ok: true, adAccountId: at.found.adAccountId, steps: made, ...(await afterwards(at, made)) };
+  const outcome: SwitchOnResult = { ok: true, adAccountId: at.found.adAccountId, steps: made, ...(await afterwards(at, made, key).catch(() => ({ runs: "unknown" as const, heldBy: [] }))) };
   await recordPreview([{ ...result, value: JSON.stringify(outcome) }]);
   return outcome;
+}
+
+/** A step that broke off here (the database, say): what it sent may have landed, and the run still needs its result. */
+function brokenOff(error: unknown): Pick<SwitchOnStep, "state" | "error"> {
+  console.error("switch-on: a step broke off", error instanceof Error ? error.name : "");
+  return { state: "unsure", error: "interrupted" };
 }
 
 function stateOf(outcome: ChangeOutcome): Pick<SwitchOnStep, "state" | "error" | "detail"> {
@@ -169,7 +170,13 @@ function stateOf(outcome: ChangeOutcome): Pick<SwitchOnStep, "state" | "error" |
 }
 
 /** Whether the ad may be spending now: read live, because what stopped the run may have been somebody else's change. */
-async function afterwards({ source, targets, adsetId }: Exclude<Awaited<ReturnType<typeof levelsOf>>, { error: string }>, steps: SwitchOnStep[]): Promise<Pick<SwitchOnResult, "runs" | "heldBy">> {
+async function afterwards({ source, targets, adsetId }: Exclude<Awaited<ReturnType<typeof levelsOf>>, { error: string }>, steps: SwitchOnStep[], key: string): Promise<Pick<SwitchOnResult, "runs" | "heldBy">> {
+  // Another tab's or member's run of this ad, asked before the reads: once it is over, they show what it did.
+  const [other] = await db
+    .select({ key: changePreview.key })
+    .from(changePreview)
+    .where(and(eq(changePreview.field, RESULT), eq(changePreview.objectId, targets[0].id), ne(changePreview.key, key), isNull(changePreview.value), gt(changePreview.expiresAt, sql`now()`)))
+    .limit(1);
   const [ad, campaign] = await Promise.all([read(source, targets[0]), read(source, targets[2])]);
   const review = ad.ok ? adStatus(ad.value.delivery) : null;
   const heldBy: Hold[] = review === "rejected" || review === "in_review" ? [review] : [];
@@ -180,6 +187,6 @@ async function afterwards({ source, targets, adsetId }: Exclude<Awaited<ReturnTy
     { type: "campaign", status: campaign.ok ? campaign.value.status : null },
   ];
   // A switch whose change may still land is no proof that the ad stands.
-  if (now.some((l) => l.status && l.status !== "active" && steps.find((s) => s.type === l.type)?.state !== "unsure")) return { runs: "no", heldBy };
+  if (now.some((l) => l.status && l.status !== "active" && steps.find((s) => s.type === l.type)?.state !== "unsure")) return { runs: other ? "unknown" : "no", heldBy };
   return { runs: now.every((l) => l.status === "active") || steps.every((s) => s.state === "on") ? "yes" : "unknown", heldBy };
 }

@@ -4209,7 +4209,7 @@
     "noBudget": "Nothing starts to spend a budget now.",
     "when": "When it starts",
     "starts": "The ad starts {date}.",
-    "startsNow": "The ad starts at once.",
+    "startsNow": "It starts at once, a new ad after Meta has reviewed it.",
     "ends": "It ends {date}.",
     "held": {
       "ended": "The time of this ad is over, so it will not run. Change the end date of the ad set or the campaign.",
@@ -4219,6 +4219,8 @@
     },
     "others": "{count, plural, one {# other ad starts too} other {# other ads start too}}",
     "noOthers": "No other ad starts because of this.",
+    "othersList": "Other ads that may start because of this",
+    "rejectedOther": "rejected, starts if Meta accepts it",
     "blocked": "This cannot be turned on, because we do not know what else would start or how much it would spend. {reason}",
     "nothing": "The ad, its ad set and its campaign are already on.",
     "confirm": "Turn on the ad",
@@ -4257,7 +4259,8 @@
       "change_read_failed": "The current state could not be read from Meta. Try again in a moment.",
       "change_limit": "At most 20 changes in 10 minutes, and there is no room left for this. Try again in a few minutes.",
       "preview_expired": "The preview expired. Read the current state and confirm again.",
-      "change_in_progress": "This is being turned on right now. Wait a moment and try again to see the result.",
+      "change_in_progress": "This is being turned on right now. Wait a moment and try again to see the result. If it takes several minutes, check the change history.",
+      "interrupted": "Interrupted before the result was known. Check the current state at Meta.",
       "not_changeable": "The ad, its ad set or its campaign is archived or deleted at Meta, so it cannot be turned on.",
       "not_shown_yet": "Meta accepted the change but does not show it yet."
     }

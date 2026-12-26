@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adChange, adset, appSetting, campaign, metaConnection } from "@/db/schema";
+import { ad, adAccount, adChange, adset, appSetting, campaign, changePreview, metaConnection } from "@/db/schema";
 import { CHANGES_PER_WINDOW, changeHistory } from "@/lib/ad-changes";
 import { applySwitchOn, previewSwitchOn } from "@/lib/ad-switch-on";
 import { db } from "@/lib/db";
@@ -229,6 +229,35 @@ describe.each([
     expect(writes).not.toContain(`${CAMPAIGN} ACTIVE`);
   });
 
+  const [soon, later] = [9, 20].map((days) => new Date(Date.now() + days * 864e5).toISOString());
+  it.each([
+    ["the start is moved to now", (): unknown => Object.assign(world[OURS], { start: soon }), () => void (world[OURS].start = "2025-01-01T00:00:00+0000")],
+    ["the end is moved away", (): unknown => Object.assign(world[OURS], { end: soon }), () => void (world[OURS].end = later)],
+    ["Meta accepts another ad it had rejected", (): unknown => Object.assign(world[OTHER], { delivery: "DISAPPROVED" }), () => void delete world[OTHER].delivery],
+  ])("does not start the spending when %s before the last step", async (_name, before, change) => {
+    before();
+    onWrite = (id, land) => {
+      if (id !== OURS) return null;
+      land();
+      change();
+      return json({ success: true });
+    };
+    const result = await confirm((await previewed()).key);
+    expect(states(result)).toEqual(["on", "on", "failed"]);
+    expect(result.steps[2].error).toBe("changed_meanwhile");
+    expect(writes).not.toContain(`${CAMPAIGN} ACTIVE`);
+  });
+
+  it("goes on when its own step only brings to light that Meta had rejected another ad", async () => {
+    onWrite = (id, land) => {
+      if (id !== OURS) return null;
+      land();
+      world[SIBLING].delivery = "DISAPPROVED";
+      return json({ success: true });
+    };
+    expect((await confirm((await previewed()).key)).runs).toBe("yes");
+  });
+
   it("cannot be confirmed while Meta lists only some of the ads", async () => {
     cut = true;
     const preview = await previewed();
@@ -251,9 +280,64 @@ describe("one confirmation", () => {
     const [one, two] = [await previewed(), await previewed()];
     const answers = await Promise.all([one.key, one.key, two.key].map((key) => applySwitchOn(memberId, { key, id: AD })));
     expect(answers.slice(0, 2).filter((a) => !a.ok)).toEqual([{ ok: false, error: "change_in_progress" }]);
-    expect(new Set(writes).size).toBe(writes.length);
-    const sent = (await rows()).filter((r) => r.state === "applied");
-    expect(sent.map((r) => r.objectId)).toEqual(LEVELS.slice(0, sent.length));
+    expect(writes).toEqual(LEVELS.map((id) => `${id} ACTIVE`));
+    expect(answers.map((a) => a.ok && a.runs).sort()).toEqual([false, "unknown", "yes"]);
+  });
+
+  it.each([
+    ["another tab", false, AD, "change_in_progress"],
+    ["another tab", false, OURS, "changed_meanwhile"],
+    ["another member", true, AD, "change_in_progress"],
+    ["another member", true, OURS, "changed_meanwhile"],
+  ])("never says that nothing is spent while the run of %s goes on (member: %s, at %s)", async (_who, member, at, error) => {
+    const second = member ? await newMember() : memberId;
+    const [one, two] = [await previewed(), await previewed(second)];
+    let [reached, go] = [() => {}, () => {}];
+    const there = new Promise<void>((resolve) => (reached = resolve));
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    onWrite = async (id, land) => {
+      if (id === at) {
+        reached();
+        await gate;
+      }
+      land();
+      return json({ success: true });
+    };
+    const first = confirm(one.key);
+    await there;
+    const lost = await applySwitchOn(second, { key: two.key, id: AD });
+    go();
+    expect(lost).toMatchObject({ ok: true, runs: "unknown", steps: [{ error }, { state: "left" }, { state: "left" }] });
+    expect((await first).runs).toBe("yes");
+    expect(writes).toEqual(LEVELS.map((id) => `${id} ACTIVE`));
+  });
+
+  it("goes to its end when it was confirmed in the last moment of its preview", async () => {
+    const { key } = await previewed();
+    await db.update(changePreview).set({ expiresAt: sql`now() + interval '2 seconds'` }).where(eq(changePreview.memberId, memberId));
+    onWrite = async (id, land) => {
+      if (id === AD) await new Promise((resolve) => setTimeout(resolve, 2100));
+      land();
+      return json({ success: true });
+    };
+    expect((await confirm(key)).runs).toBe("yes");
+  });
+
+  it("keeps a result when a step breaks off", async () => {
+    const { key } = await previewed();
+    onWrite = async (_id, land) => {
+      land();
+      await db.execute(sql`alter table ad_change rename to ad_change_away`);
+      return json({ success: true });
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await applySwitchOn(memberId, { key, id: AD }).catch(() => null);
+    quiet.mockRestore();
+    await db.execute(sql`alter table ad_change_away rename to ad_change`);
+    await db.update(adChange).set({ state: "failed", errorCode: "interrupted" }).where(and(eq(adChange.requestedBy, memberId), eq(adChange.state, "pending")));
+    expect(result).toMatchObject({ ok: true, runs: "no", steps: [{ state: "unsure", error: "interrupted" }, { state: "left" }, { state: "left" }] });
+    expect(await confirm(key)).toEqual(result);
+    expect(writes).toEqual([`${AD} ACTIVE`]);
   });
 
   it("stops before the next step once the member's access ended, and a sign-out stops nothing", async () => {
@@ -318,7 +402,7 @@ describe("what the dialog says", () => {
     expect(writes).toEqual([`${OURS} ACTIVE`]);
   });
 
-  it("names the dates, the review and an account that shows no ads, and leaves out ads Meta rejected", async () => {
+  it("names the dates, the review, an account that shows no ads and the other ads Meta rejected, as such", async () => {
     const [start, end] = [new Date(Date.now() + 864e5), new Date(Date.now() + 9 * 864e5)].map((d) => d.toISOString());
     Object.assign(world[OURS], { start, end: new Date(Date.now() + 20 * 864e5).toISOString() });
     Object.assign(world[CAMPAIGN], { start: "2024-01-01T00:00:00+0000", end });
@@ -328,7 +412,10 @@ describe("what the dialog says", () => {
     const preview = await previewed();
     await db.update(adAccount).set({ status: 1 }).where(eq(adAccount.id, NATIVE));
     expect(preview).toMatchObject({ start, end, heldBy: ["in_review"], accountOff: true, blocked: null });
-    expect(names(preview.others)).toEqual(["Sąsiadka"]);
+    expect(preview.others).toEqual([
+      { id: SIBLING, name: "Sąsiadka", rejected: false },
+      { id: OTHER, name: "Inna", rejected: true },
+    ]);
     expect(await confirm(preview.key)).toMatchObject({ runs: "yes", heldBy: ["in_review"] });
   });
 
@@ -350,6 +437,25 @@ describe("what the dialog says", () => {
     expect(states(result)).toEqual(["on", "on", "failed"]);
     expect(result.runs).toBe("yes");
     expect(writes).toHaveLength(2);
+  });
+
+  it.each([
+    ["has no answer", () => Promise.reject(new TypeError("no answer"))],
+    ["still shows the old value", async () => json({ success: true })],
+  ])("does not say that the ad waits for its campaign when the campaign's step %s, until a sync read it", async (_name, answer) => {
+    onWrite = (id) => (id === CAMPAIGN ? answer() : null);
+    await db.update(adAccount).set({ lastSyncedAt: new Date(Date.now() - 60_000), syncRequestedAt: null }).where(eq(adAccount.id, NATIVE));
+    expect((await confirm((await previewed()).key)).runs).toBe("unknown");
+    const told = async () => {
+      const history = await changeHistory({ objectIds: LEVELS, memberId });
+      return { waits: history.filter((r) => r.startsWithCampaign).map((r) => r.objectId), unsettled: history.filter((r) => r.unsettled).map((r) => r.objectId) };
+    };
+    expect(await told()).toEqual({ waits: [], unsettled: [CAMPAIGN] });
+    // A sync that had begun before the change ends: it may have read the campaign too early.
+    await db.update(adAccount).set({ lastSyncedAt: new Date(Date.now() + 1000) }).where(eq(adAccount.id, NATIVE));
+    expect(await told()).toEqual({ waits: [], unsettled: [CAMPAIGN] });
+    await db.update(adAccount).set({ syncRequestedAt: null }).where(eq(adAccount.id, NATIVE));
+    expect(await told()).toEqual({ waits: [AD], unsettled: [] });
   });
 
   it("says in the history that whoever switches the campaign on starts the ad too, while that is so", async () => {
