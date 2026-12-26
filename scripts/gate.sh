@@ -9,7 +9,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 PARTS=4
 # Free memory (MB) this needs at the start, and free room (MB) on Docker's disk and on this one.
-NEEDS_MEMORY=9000 NEEDS_DOCKER=2000 NEEDS_HERE=700
+NEEDS_MEMORY=9000 NEEDS_DOCKER=2500 NEEDS_HERE=700
 # Shared by the end-to-end tests of every project on the machine, held until the last container is gone.
 LOCK=${GATE_LOCK:-/run/lock/ocean-e2e.lock}
 
@@ -56,6 +56,7 @@ fi
 
 exec 9>"$LOCK"
 flock -n 9 || { echo "waiting for $LOCK"; flock 9; }
+SECONDS=0
 
 COMMIT=$(git rev-parse HEAD)
 unchanged() { [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "RED: the tree is not exactly $COMMIT"; exit 1; }; }
@@ -85,7 +86,8 @@ exec 8> >(exec setsid "$PWD/scripts/gate.sh" --clean-up-after)
 CLEANER=$!
 finish() {
   local code=$?
-  exec 8>&-
+  # Bash would name every job that is ended now.
+  exec 8>&- 2>/dev/null
   wait "$CLEANER" || true
   echo "$((SECONDS / 60)) min $((SECONDS % 60)) s, at least $(<"$LOGS/memory") MB of memory stayed free, logs in $LOGS"
   exit "$code"

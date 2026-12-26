@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, signIn, step, test, toasts } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, saveKey, signIn, step, test } from "./fixtures";
 import { compose, sql } from "./mail";
 import { FAKE } from "./stack";
 
@@ -74,12 +74,7 @@ test("the text and the picture: one description, the first version, one generate
   test.setTimeout(180_000);
   const runware = page.getByRole("region", { name: en.integrations.runware.title });
   await page.goto("/integrations");
-  if (!(await runware.getByText(/••••0001/).isVisible())) {
-    await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
-    await runware.getByLabel("Your ADTsunami password").fill(member.password);
-    await runware.getByRole("button", { name: en.integrations.runware.save }).click();
-    await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
-  }
+  await saveKey(page, "runware", member);
   await runware.getByLabel(en.integrations.runware.fields.budget).fill("20");
   await runware.getByRole("button", { name: en.integrations.runware.saveBudget }).click();
   await expect(runware.getByText(en.integrations.runware.budgetSaved)).toBeVisible();

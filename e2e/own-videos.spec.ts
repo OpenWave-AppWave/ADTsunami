@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, signIn, test, toasts } from "./fixtures";
+import { adWrites, choose, createMember, expect, type FakeRequest, type Member, nextStep, posted, saveKey, signIn, test } from "./fixtures";
 import { compose, needsRoom, sql } from "./mail";
 import { FAKE } from "./stack";
 
@@ -114,13 +114,7 @@ test("set up: both ways to Meta, and an ad with its text", async () => {
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
-  const runware = page.getByRole("region", { name: en.integrations.runware.title });
-  if (!(await runware.getByText(/••••0001/).isVisible())) {
-    await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
-    await runware.getByLabel("Your ADTsunami password").fill(member.password);
-    await runware.getByRole("button", { name: en.integrations.runware.save }).click();
-    await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
-  }
+  await saveKey(page, "runware", member);
   const zernio = page.getByRole("region", { name: "Zernio" });
   await zernio.getByLabel("Zernio API key").fill("zernio-good-key-0001");
   await zernio.getByLabel("Your ADTsunami password").fill(member.password);

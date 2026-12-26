@@ -1,5 +1,5 @@
 import en from "../messages/en.json" with { type: "json" };
-import { accountSynced, createMember, expect, nextStep, openFields, signIn, test, toasts } from "./fixtures";
+import { accountSynced, createMember, expect, nextStep, openFields, saveKey, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
 import { FAKE } from "./stack";
 
@@ -85,12 +85,7 @@ test.beforeAll(async ({ browser }) => {
   await meta.getByLabel("Your ADTsunami password").fill(member.password);
   await meta.getByRole("button", { name: "Check and save" }).click();
   await expect(toasts(page).getByText(/Connected to Meta/).first()).toBeVisible();
-  const runware = page.getByRole("region", { name: en.integrations.runware.title });
-  await openFields(runware);
-  await runware.getByLabel(en.integrations.runware.fields.key, { exact: true }).fill("runware-good-key-0001");
-  await runware.getByLabel("Your ADTsunami password").fill(member.password);
-  await runware.getByRole("button", { name: en.integrations.runware.save, exact: true }).click();
-  await expect(toasts(page).getByText(en.integrations.runware.saved)).toBeVisible();
+  await saveKey(page, "runware", member);
   await page.goto("/accounts");
   await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
   await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
