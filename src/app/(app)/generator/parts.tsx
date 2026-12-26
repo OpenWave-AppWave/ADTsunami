@@ -201,14 +201,20 @@ export function NoteText({ note }: { note: Note }) {
 }
 
 /** Words that stand the same way in the ad whose idea this one takes up. */
-export function CopiedNote({ passage, where = "passage" }: { passage: string; where?: CopiedPlace["where"] }) {
+export function CopiedNote({ passages, where = "passage" }: { passages: string[]; where?: CopiedPlace["where"] }) {
   const t = useTranslations("newAd.copied");
+  const rest = passages.length - 3;
   return (
-    <span className="grid min-w-0 justify-items-start gap-1 text-sm">
+    <div className="grid min-w-0 justify-items-start gap-1 text-sm">
       <Badge variant="warning">{t("title")}</Badge>
-      <span className="[overflow-wrap:anywhere]">{t(where, { passage })}</span>
-      <span className="text-xs text-text-secondary">{t("fix")}</span>
-    </span>
+      {passages.slice(0, 3).map((passage) => (
+        <p key={passage} className="line-clamp-3 [overflow-wrap:anywhere]">
+          {t(where, { passage })}
+        </p>
+      ))}
+      {rest > 0 && <p>{t("more", { count: rest })}</p>}
+      <p className="text-xs text-text-secondary">{t("fix")}</p>
+    </div>
   );
 }
 

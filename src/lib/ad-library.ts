@@ -75,7 +75,8 @@ const todayOf = (now: Date) => localTime(now, DEFAULT_TEAM_TIME_ZONE).date;
  * Why nothing was read. `until` (ISO) says when it is worth trying again.
  * `library_no_key`: no Zernio key; `library_key_refused`: Zernio refuses it; `library_no_card`: Zernio wants a card on file;
  * `library_closed`: Meta's archive is closed to Zernio; `library_member_limit`: 20 an hour for one member;
- * `library_limit`: the team's 40 an hour are used up; `library_wait`: Zernio or Meta said to wait;
+ * `library_limit`: the team's 40 an hour are used up; `library_wait`: Zernio or Meta said to wait, which may come
+ * sooner, for all of Zernio's customers share one quota;
  * `library_words`: nothing to search for, or a link that leads to no Page; `library_unavailable`: anything else.
  */
 export type LibraryError = "library_no_key" | "library_key_refused" | "library_no_card" | "library_closed" | "library_member_limit" | "library_limit" | "library_wait" | "library_words" | "library_unavailable";

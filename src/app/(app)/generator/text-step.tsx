@@ -126,7 +126,7 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
   const copiedIn = (i: number) => {
     const text = textAt(i);
     const at = i === OWN ? ownIndex : i;
-    return shownRun ? [] : copied.flatMap((c) => (c.ad === at && c.text && (COPIED_FIELDS as readonly string[]).includes(c.field) && text[c.field as (typeof COPIED_FIELDS)[number]].includes(c.text) ? [c.text] : []));
+    return shownRun ? [] : [...new Set(copied.flatMap((c) => (c.ad === at && c.text && (COPIED_FIELDS as readonly string[]).includes(c.field) && text[c.field as (typeof COPIED_FIELDS)[number]].includes(c.text) ? [c.text] : [])))];
   };
   const [asking, setAsking] = useState(false);
   const [hint, setHint] = useState(kept);
@@ -421,10 +421,8 @@ export function TextStep({ id, goal, versionId, ads, ownIndex, picked, start, pi
                       </>
                     )}
                     {copiedIn(i).length > 0 && (
-                      <div className="grid gap-3 px-4 pt-3">
-                        {copiedIn(i).map((passage) => (
-                          <CopiedNote key={passage} passage={passage} />
-                        ))}
+                      <div className="px-4 pt-3">
+                        <CopiedNote passages={copiedIn(i)} />
                       </div>
                     )}
                     {chosen && (

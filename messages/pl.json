@@ -1409,6 +1409,7 @@
     "copied": {
       "title": "Brzmi jak cudza reklama",
       "passage": "„{passage}”",
+      "more": "{count, plural, one {i jeszcze # taki fragment} few {i jeszcze # takie fragmenty} many {i jeszcze # takich fragmentów} other {i jeszcze # takiego fragmentu}}",
       "fix": "Te same słowa są w reklamie, z której jest pomysł. Napisz je po swojemu.",
       "toText": "Popraw tekst",
       "picture": "Na obrazie: „{passage}”",
@@ -6045,11 +6046,11 @@
       },
       "library_limit": {
         "title": "Zespół wykorzystał wyszukiwania w tej godzinie",
-        "body": "Meta pozwala całemu zespołowi na 40 wyszukiwań na godzinę."
+        "body": "Cały zespół może szukać 40 razy na godzinę."
       },
       "library_wait": {
         "title": "Zernio prosi o przerwę",
-        "body": "Zapytań było za dużo naraz."
+        "body": "Z biblioteki korzystają przez Zernio także inne firmy, więc czasem trzeba chwilę poczekać."
       },
       "library_unavailable": {
         "title": "Biblioteka reklam teraz nie odpowiada",

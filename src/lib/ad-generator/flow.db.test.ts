@@ -770,6 +770,21 @@ describe("creating the ad", () => {
     expect(await createAd(id, memberId, shown.key, [0, 1, 2, 3])).toEqual({ ok: true, id: shown.key });
   });
 
+  it("asks for a tick for each of two passages with our own words between them", async () => {
+    const id = await ready();
+    const theirs = ["Zakładamy ogrody od pierwszego szkicu aż po ostatni kwiatek", "Dajemy pełną gwarancję na każdy trawnik przez całe długie lato"];
+    await db.update(adBrief).set({ foreignRuns: [...runsOf([theirs.join(". ")])] }).where(eq(adBrief.id, id));
+    const { pick, imageId } = (await opened(id)).flow;
+    await chooseText(id, memberId, { ...pick!, text: { primaryText: `${theirs[0]}. To zdanie jest nasze. ${theirs[1]}!`, headline: "Nagłówek 2", description: "Wycena", cta: "get_quote" } });
+    expect((await opened(id)).flow.imageId).toBe(imageId);
+    const shown = await summaryOf(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    expect(shown.copied).toEqual(theirs.map((passage) => ({ where: "passage", passage })));
+    for (const ticked of [[], [0], [1]]) expect(await createAd(id, memberId, shown.key, ticked)).toEqual({ ok: false, error: "compliance_unconfirmed" });
+    expect(writes).toEqual([]);
+    expect(await createAd(id, memberId, shown.key, [0, 1])).toEqual({ ok: true, id: shown.key });
+  });
+
   it("does not carry ticks over to a text, a picture or a form that changed after the summary was shown", async () => {
     const theirs = "zielony trawnik bez pracy";
     const change: Record<string, (id: string, pick: { versionId: string; adIndex: number }) => Promise<{ ok: boolean }>> = {

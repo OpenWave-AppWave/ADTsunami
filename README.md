@@ -270,8 +270,8 @@ state and has Send test, Repair and Remove webhooks. Setting up webhooks needs a
 admin.
 
 The Ad Library (**Inspirations**) also works through this key, without any connected account. Zernio wants a payment card on
-file for it, though the searches are free, and allows 40 an hour for the whole team; reading the followed Pages takes at
-most 20 of them.
+file for it, though the searches are free. ADTsunami makes at most 40 an hour for the whole team, 20 of them for reading the
+followed Pages. All of Zernio's customers share one quota at Meta, so Zernio may ask to wait before that.
 
 ### After connecting
 

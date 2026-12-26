@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { acknowledgedNotes } from "./ad-publish-plan";
 import { copiedFlags, copiedPassage, copiedPlaces, runsOf } from "./copied-words";
 
 const THEIRS = "Nie masz czasu? Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień. Zadzwoń!";
@@ -20,7 +21,7 @@ it("leaves us our own words, and does not join two texts of the other ad into on
   expect(copiedPassage("jeden dwa trzy cztery pięć sześć siedem", ["jeden dwa trzy cztery", "pięć sześć siedem"], [])).toBeNull();
 });
 
-it("keeps the other ad as something nobody can read", () => {
+it("keeps the other ad without its words", () => {
   const kept = [...runsOf([THEIRS])];
   expect(kept).toHaveLength(7);
   for (const run of kept) expect(run).toMatch(/^[\w-]{12}$/);
@@ -58,6 +59,51 @@ it("marks each text of the form, with a passage the database takes", () => {
   const flags = copiedFlags({ ads: [], form }, runsOf([THEIRS, long]), []);
   expect(flags.map((f) => f.field)).toEqual(["form", "form", "form"]);
   for (const { text } of flags) expect(text).toBe(text?.toWellFormed());
+});
+
+describe("several passages in one text", () => {
+  const FIRST = "Zakładamy automatyczne nawadnianie i robota koszącego w jeden dzień";
+  const SECOND = "Dajemy pełną gwarancję na każdy trawnik przez całe długie lato";
+  const ad = (primaryText: string) => ({ angle: "", hook: "", primaryText, headline: "", description: "", cta: "learn_more" as const, image: { concept: "", onImageText: "", style: "" }, compliance: [] });
+  const marked = (text: string, theirs: string) => copiedFlags({ ads: [ad(text)], form: null }, runsOf([theirs]), []).map((flag) => flag.text);
+
+  it("marks each, with our own words between them left out", () => {
+    expect(marked(`${FIRST}. A to nasze własne zdanie. ${SECOND}!`, `${FIRST}. ${SECOND}.`)).toEqual([FIRST, SECOND]);
+  });
+
+  it("marks both halves of an ad copied whole with one word changed", () => {
+    expect(marked(`${FIRST}. ${SECOND}.`.replace("jeden", "dwa"), `${FIRST}. ${SECOND}.`)).toEqual(["Zakładamy automatyczne nawadnianie i robota koszącego w", `dzień. ${SECOND}`]);
+  });
+
+  it("marks once, and whole, what is theirs from one end to the other", () => {
+    expect(marked(`${SECOND}. ${FIRST}.`, `${FIRST}. ${SECOND}.`)).toEqual([`${SECOND}. ${FIRST}`]);
+    const long = Array.from({ length: 200 }, (_, i) => `słowo${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`).join(" ");
+    expect(marked(long, long)).toEqual([long]);
+  });
+
+  it("never asks for more ticks than a publish takes, even of the longest texts and form", () => {
+    // Words of one letter, the shortest there are; every eighth is ours, so that passages are as many as can be.
+    const letters = [...Array.from({ length: 0x24f - 0xc0 }, (_, i) => String.fromCharCode(0xc0 + i)).filter((c) => /\p{L}/u.test(c)), ..."абвгдежзийклмнопрстуфхцчшщъыьэюяαβγδεζηθικλμνξοπρστυφχψω"];
+    let n = 0;
+    const theirs: string[] = [];
+    const longest = (max: number) => {
+      const words: string[] = [];
+      while (words.length * 2 + 1 <= max) words.push(words.length % 8 === 7 ? "x" : letters[(n++ * 7 + Math.floor(n / letters.length)) % letters.length]);
+      for (let at = 0; at < words.length; at += 8) theirs.push(words.slice(at, at + 7).join(" "));
+      return words.join(" ");
+    };
+    const question = () => ({ text: longest(300), kind: "multiple_choice" as const, options: Array.from({ length: 8 }, () => longest(80)), qualifying: false, condition: "" });
+    const pkg = {
+      ads: [{ ...ad(longest(3000)), headline: longest(120), description: longest(120), image: { concept: "", onImageText: longest(120), style: "" } }],
+      form: { type: "more_volume" as const, reason: "", intro: { headline: longest(120), text: longest(600) }, prefill: ["email" as const], questions: [question(), question(), question()], privacyNote: "", thankYou: { headline: longest(120), text: longest(600), cta: "" } },
+    };
+    const flags = copiedFlags(pkg, runsOf(theirs), []);
+    const places = copiedPlaces({ flow: { goal: "leads", pick: { versionId: "v", adIndex: 0 }, imageId: null, place: null }, versions: [{ id: "v", flags, pkg }], images: [] });
+    expect(places.length).toBeGreaterThan(350);
+    // And the 10 notes the AI may add.
+    const ticked = Array.from({ length: places.length + 10 }, (_, i) => i);
+    expect(acknowledgedNotes.safeParse(ticked).success).toBe(true);
+  });
 });
 
 describe("copiedPlaces", () => {

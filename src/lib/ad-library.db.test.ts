@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEvent, adBrief, adImage, adMedia, appSetting, generationCost, libraryAd, libraryCall, libraryPage, librarySaved, notification, notificationPause, user } from "@/db/schema";
+import { accountEvent, adBrief, adCopyVersion, adImage, adMedia, appSetting, generationCost, libraryAd, libraryCall, libraryPage, librarySaved, notification, notificationPause, user } from "@/db/schema";
 import { adPictures, choosePicture, chooseText, takeAdPicture } from "@/lib/ad-generator/flow";
 import { duplicateBrief, getBrief, IMAGE_MODELS, referenceFor, saveBrief, saveRunwareKey, startImages } from "@/lib/ad-generator/service";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
@@ -158,6 +158,17 @@ describe("a member's search", () => {
     expect(await read(at(0, 2))).toBe(0);
     expect(asked).toEqual([]);
     expect((await find(at(0, 3.1), {}, other)).ok).toBe(true);
+  });
+
+  it("never says the team used up its searches while Zernio, whose quota others share, asks to wait", async () => {
+    const until = at(0, 3);
+    const wait = { error: "library_wait", until: until.toISOString() };
+    // After one search of ours, and with all 40 made.
+    await searchLibrary(member, query(), null, { now: NOON, search: failing({ kind: "rate_limited", until }) });
+    expect(await libraryState(member, NOON)).toEqual({ left: 0, blocked: wait });
+    await calls(39, NOON, "worker");
+    expect(await libraryState(other, NOON)).toEqual({ left: 0, blocked: wait });
+    expect(await find(NOON, {}, other)).toEqual({ ok: false, ...wait });
   });
 
   it("says in one word what the team has to do", async () => {
@@ -803,6 +814,16 @@ describe("an ad of our own from another's idea", () => {
     expect((await db.select().from(generationCost)).map((c) => Number(c.cost))).toEqual([0.03, 0.03]);
   });
 
+  it("keeps the answer that repeats fewer words, not the one with fewer passages", async () => {
+    const id = await inspired();
+    const words = THEIRS.slice(0, -1).split(" ");
+    const [short, whole] = [words.slice(0, 7).join(" "), `Od nas: ${THEIRS} ${THEIRS} ${THEIRS}`];
+    // Two passages of 7 words against one of 27: first the better answer, then the worse one.
+    await writeNow(id, member, { text: writer([pkg([short, `Tak: ${short}`, OURS[2]]), pkg([whole, ...OURS.slice(1)])]) });
+    expect((await getBrief(id))?.versions[0].pkg.ads.map((ad) => ad.primaryText)).toEqual([short, `Tak: ${short}`, OURS[2]]);
+    expect(await flagsOf(id)).toHaveLength(2);
+  });
+
   it("carries the mark into every version that still repeats the ad, whoever wrote it", async () => {
     const id = await inspired();
     const mark = { ad: 0, field: "primaryText", message: "copied_words", text: THEIRS.slice(0, -1) };
@@ -874,6 +895,23 @@ describe("an ad of our own from another's idea", () => {
       const [row] = await db.select().from(adBrief).where(eq(adBrief.id, ad));
       expect(JSON.stringify(row)).not.toContain("robota");
     }
+  });
+
+  it("is compared with the ad of another idea taken later, in the texts there are already", async () => {
+    const id = await inspired();
+    await writeNow(id, member, { text: writer([COPIED, COPIED]) });
+    const other = "Nasz drugi tekst o ogrodzie. Podlewamy każdy trawnik przez całe długie i gorące lato";
+    running = [{ id: "2", page: "8", body: other }];
+    await find(at(0, 1));
+    const { versions } = (await getBrief(id))!;
+    await db.update(adCopyVersion).set({ content: { ...versions[0].pkg, ads: versions[0].pkg.ads.map((ad, i) => (i === 1 ? { ...ad, primaryText: other } : ad)) } }).where(eq(adCopyVersion.id, versions[0].id));
+    const take = (inspirationId: string) => saveBrief(id, { name: "", brief: { offer: "Montujemy podlewanie ogrodów" }, accountId: null, referenceAdId: null, referenceCopy: "", dropUpload: false, inspirationId }, member);
+    expect(await flagsOf(id)).toMatchObject([{ ad: 0 }]);
+    await take("2");
+    // The mark of the first ad stays beside the new one, and none comes twice.
+    expect(await flagsOf(id)).toMatchObject([{ ad: 0, text: THEIRS.slice(0, -1) }, { ad: 1, text: other }]);
+    await take("2");
+    expect(await flagsOf(id)).toHaveLength(2);
   });
 
   it("goes on when the other ad is gone", async () => {

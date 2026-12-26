@@ -148,8 +148,8 @@ const agesInOrder = (i: { ageMin: number; ageMax: number }) => i.ageMin <= i.age
 export const placeInput = z.strictObject({ ...placeShape, /** Shown in the previews only. */ pageName: text(0, 200) }).refine(agesInOrder);
 export type Place = z.infer<typeof placeInput>;
 
-/** The ticked notes of a summary by their place: at most 10 of the AI, and every passage of another's ad (some 50 in a form at worst). */
-export const acknowledgedNotes = z.array(z.number().int().min(0).max(99)).max(100);
+/** The ticked notes of a summary by their place: at most 10 of the AI, and every passage of another's ad (fewer than 490 even in the longest text and form). */
+export const acknowledgedNotes = z.array(z.number().int().min(0).max(499)).max(500);
 
 /** Everything one publish is made of, put together on the server from what is kept with the ad; the plan is built from it. */
 export const publishInput = z

@@ -363,6 +363,15 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     const kept = keptOffer(values, flow);
     if (row) {
       await tx.update(adBrief).set(values).where(eq(adBrief.id, row.id));
+      // The texts there are already are compared with the idea's ad too. Their marks only ever grow: a tick is a place among them.
+      if (inspiration && foreignRuns) {
+        const versions = await tx.select({ id: adCopyVersion.id, pkg: adCopyVersion.content, flags: adCopyVersion.flags }).from(adCopyVersion).where(eq(adCopyVersion.briefId, row.id));
+        for (const { id: versionId, pkg, flags } of versions) {
+          const known = new Set(flags.map((f) => JSON.stringify([f.ad, f.field, f.message, f.text])));
+          const added = copiedFlags(pkg, foreignRuns, Object.values(brief)).filter((f) => !known.has(JSON.stringify([f.ad, f.field, f.message, f.text])));
+          if (added.length) await tx.update(adCopyVersion).set({ flags: [...flags, ...added] }).where(eq(adCopyVersion.id, versionId));
+        }
+      }
       return { ok: true, id: row.id, changed, kept, conflicts };
     }
     const [made] = await tx.insert(adBrief).values({ ...values, createdById: memberId }).returning({ id: adBrief.id });

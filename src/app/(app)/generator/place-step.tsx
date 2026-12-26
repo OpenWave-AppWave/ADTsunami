@@ -403,7 +403,7 @@ function PlaceForm({ id, start, copied: before, openForm, reloading, onReload }:
 
         {/* Here and not above the step: it changes with every save, and only a page drawn anew would change there. */}
         <div role="status" className="grid max-w-prose gap-4 empty:hidden">
-          {copiedNow.map((passage) => <CopiedNote key={passage} where="form" passage={passage} />)}
+          {copiedNow.length > 0 && <CopiedNote where="form" passages={copiedNow} />}
         </div>
         {leads && (
           <Line

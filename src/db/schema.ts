@@ -1243,7 +1243,7 @@ export const adBrief = pgTable("ad_brief", {
   // Feature 031: another advertiser's ad whose idea this one takes up; its picture never comes along.
   inspirationId: text("inspiration_id").references(() => libraryAd.id, { onDelete: "set null" }),
   // Every 7 words in a row of that ad, each as a hash (`runsOf`): what is written here is compared with them also once the
-  // ad is gone or its idea let go of, and nobody can read its words from them.
+  // ad is gone or its idea let go of. Its words are not kept, but with patience they can be guessed from the hashes.
   foreignRuns: text("foreign_runs").array(),
   createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
   updatedById: text("updated_by_id").references(() => user.id, { onDelete: "set null" }),

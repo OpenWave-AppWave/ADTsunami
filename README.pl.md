@@ -277,8 +277,9 @@ przyciski Wyślij test, Napraw i Usuń webhooki. Do ustawienia webhooków potrze
 konta Zernio.
 
 Przez ten sam klucz działa Biblioteka reklam (**Inspiracje**), bez żadnego połączonego konta. Zernio wymaga do niej karty
-zapisanej w rozliczeniach, choć same wyszukiwania są bezpłatne, i pozwala na 40 na godzinę dla całego zespołu; odczyt
-obserwowanych stron zużywa najwyżej 20 z nich.
+zapisanej w rozliczeniach, choć same wyszukiwania są bezpłatne. ADTsunami robi ich najwyżej 40 na godzinę dla całego
+zespołu, w tym 20 na odczyt obserwowanych stron. Wszyscy klienci Zernio mają u Meta wspólny limit, więc Zernio może
+poprosić o przerwę wcześniej.
 
 ### Po podłączeniu
 

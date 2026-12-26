@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adBrief, adCopyVersion, adWriting, generationCost, type WritingKind } from "@/db/schema";
 import { aiJson, aiTextStatus } from "@/lib/ai-text";
+import { copiedWords } from "@/lib/copied-words";
 import { db } from "@/lib/db";
 import { queueWriting } from "@/lib/jobs";
 import { allow } from "@/lib/rate-limit";
@@ -252,7 +253,7 @@ async function detailsOver(briefId: string, signal: AbortSignal) {
 }
 
 /**
- * Texts that repeat the ad whose idea they take up are written once more, and the ones that repeat less of it stay; what
+ * Texts that repeat the ad whose idea they take up are written once more, and the ones that repeat fewer words of it stay; what
  * they still repeat is marked for the member (`insertVersion`). The page goes on showing the first ones meanwhile.
  */
 async function rewritten(briefId: string, source: CopySource, run: WritingRun, first: Result<WrittenTexts>, write: (from: CopySource, by: WritingRun) => Promise<Result<WrittenTexts>>): Promise<Result<WrittenTexts>> {
@@ -262,7 +263,7 @@ async function rewritten(briefId: string, source: CopySource, run: WritingRun, f
   const second = await write({ ...source, taken: { ...source.taken, avoid: [...new Set(copied.flatMap((flag) => flag.text ?? []))].slice(0, 10) } }, { ...run, id: `${run.id}${AGAIN}`, onText: () => {} });
   if (!second.ok) return first;
   const cost = first.cost + second.cost;
-  return (await copiedFrom(briefId, second.pkg)).length <= copied.length ? { ...second, cost } : { ...first, cost };
+  return copiedWords(await copiedFrom(briefId, second.pkg)) <= copiedWords(copied) ? { ...second, cost } : { ...first, cost };
 }
 
 /** One package of texts by the team's text AI, for a team without a Runware key. */

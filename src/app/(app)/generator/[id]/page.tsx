@@ -93,13 +93,14 @@ async function Target({ ad, join, href }: { ad: BriefDetail; join: NonNullable<R
 
 /** After the texts: what still stands word for word in the ad the idea comes from. The fourth step says it of the form beside the form, and the last one asks for a tick. */
 function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
-  const notes = copiedPlaces(ad).filter(({ where }) => where !== "form");
+  const found = copiedPlaces(ad);
+  const notes = (["passage", "picture"] as const).map((where) => ({ where, passages: found.flatMap((c) => (c.where === where ? [c.passage] : [])) })).filter(({ passages }) => passages.length);
   if (!notes.length) return null;
   return (
     <div className="grid max-w-prose gap-5">
-      {notes.map(({ where, passage }) => (
-        <div key={`${where} ${passage}`} className="grid justify-items-start gap-2">
-          <CopiedNote where={where} passage={passage} />
+      {notes.map(({ where, passages }) => (
+        <div key={where} className="grid justify-items-start gap-2">
+          <CopiedNote where={where} passages={passages} />
           {!(where === "picture" && step === "image") && <CopiedFix id={ad.id} where={where} />}
         </div>
       ))}

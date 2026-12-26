@@ -1409,6 +1409,7 @@
     "copied": {
       "title": "Sounds like someone else's ad",
       "passage": "“{passage}”",
+      "more": "{count, plural, one {and # more passage} other {and # more passages}}",
       "fix": "The same words are in the ad the idea comes from. Put them in your own way.",
       "toText": "Correct the text",
       "picture": "On the picture: “{passage}”",
@@ -6045,11 +6046,11 @@
       },
       "library_limit": {
         "title": "The team has used its searches for this hour",
-        "body": "Meta allows the whole team 40 searches an hour."
+        "body": "The whole team can search 40 times an hour."
       },
       "library_wait": {
         "title": "Zernio asks for a break",
-        "body": "There were too many requests at once."
+        "body": "Other companies use the library through Zernio too, so now and then there is a short wait."
       },
       "library_unavailable": {
         "title": "The ad library is not answering now",
