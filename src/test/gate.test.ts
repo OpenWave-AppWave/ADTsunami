@@ -16,9 +16,9 @@ case "$1 $2 $*" in
   "compose up"*) touch "$STATE/$COMPOSE_PROJECT_NAME";;
   "compose ps"*) [ "$DO" != no-containers ] || exit 1; echo web worker;;
   "inspect "*) echo sha256:made; [ "$DO" = other-image ] && echo sha256:other || echo sha256:made;;
-  "ps -aq"*) p="$*"; p=\${p##*=}; [ ! -e "$STATE/$p" ] || echo "$p";;
+  "container ls"*) for p in $(ls "$STATE" | grep "^adtgate-"); do echo "$p $p"; done; echo "other mailocean";;
   "ps -a "*) ls "$STATE" | grep "^adtgate-" | sed "s/^/container /";;
-  "rm -fv"*) [ "$DO" != stuck ] || exit 1; [ "$DO" != stays ] || exit 0; shift 2; for p; do rm -f "$STATE/$p"; done;;
+  "container rm"*) [ "$DO" != stuck ] || exit 1; [ "$DO" != stays ] || exit 0; shift 3; for p; do rm -f "$STATE/$p"; done;;
   "images adtgate-app"*) [ ! -e "$STATE/image" ] || echo image adtgate-app:x;;
   "images -q"*) [ ! -e "$STATE/image" ] || echo made;;
   "image rm"*) rm -f "$STATE/image";;

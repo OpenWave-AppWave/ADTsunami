@@ -29,14 +29,16 @@ unchanged() {
   return 1
 }
 
-# By Compose's label: needs none of its files, and touches nothing but adtgate-0 to -9.
-remove_stack() {
-  local kind ids own=(--filter "label=com.docker.compose.project=adtgate-$1")
-  ids=$(timeout 60 docker ps -aq "${own[@]}") || return
-  if [ -n "$ids" ]; then timeout 120 docker rm -fv $ids || return; fi
-  for kind in volume network; do
-    ids=$(timeout 60 docker "$kind" ls -q "${own[@]}") || return
-    if [ -n "$ids" ]; then timeout 60 docker "$kind" rm $ids || return; fi
+# By Compose's label: needs none of its files, and touches nothing but adtgate-0 to -9 (or the one number given).
+remove_stacks() {
+  local kind id all force ids
+  for kind in container volume network; do
+    id=ID all= force=
+    if [ "$kind" = container ]; then all=-a force=-fv; fi
+    if [ "$kind" = volume ]; then id=Name; fi
+    ids=$(timeout 60 docker "$kind" ls $all --filter label=com.docker.compose.project --format "{{.$id}} {{.Label \"com.docker.compose.project\"}}") || return
+    ids=$(sed -nE "s/ adtgate-${1:-[0-9]}\$//p" <<<"$ids")
+    if [ -n "$ids" ]; then timeout 120 docker "$kind" rm $force $ids || return; fi
   done
 }
 # The names of what a gate made and Docker still has, whatever its labels say; fails when Docker does not answer.
@@ -49,9 +51,10 @@ left_over() {
 # Everything a gate makes besides its logs; fails when something stays. The stacks go first and nothing is written before:
 # a full disk must not keep them. `keep`: what red browsers saw goes to the logs.
 remove_all() {
-  local n images left
+  local images left
   # Twice: Docker may still be making a container for a client that is gone.
-  for n in {0..9} {0..9}; do remove_stack "$n" >/dev/null 2>&1; done
+  remove_stacks >/dev/null 2>&1
+  remove_stacks >/dev/null 2>&1
   images=$(timeout 60 docker images -q adtgate-app 2>/dev/null)
   if [ -n "$images" ]; then timeout 60 docker image rm -f $images >/dev/null 2>&1; fi
   if [ "${1:-}" = keep ] && [ -d "$GATE_WORK/checkout/e2e/results" ]; then cp -r "$GATE_WORK/checkout/e2e/results" "$LOGS/" 2>/dev/null; fi
@@ -196,7 +199,7 @@ database() {
   pnpm test:db --allowOnly=false --sequence.shuffle.files --sequence.seed="$SEED" --reporter=default --reporter=json --outputFile.json="$LOGS/database.json"
   VITEST_DB=1 "${VITEST[@]}" --json="$LOGS/database-listed.json"
   node scripts/gate-check.mjs vitest "$LOGS/database-listed.json" "$LOGS/database.json"
-  remove_stack 0
+  remove_stacks 0
 }
 image() { docker build --iidfile "$LOGS/image.id" -t "$APP_IMAGE" .; }
 # What all parts together must have run, read without them.
