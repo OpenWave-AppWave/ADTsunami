@@ -35,6 +35,16 @@ it("blames the file only when the tool ended by itself and refused it", async ()
     expect(await judged(`echo 'x: ${said}' >&2; exit 1`), said).toBe(false);
 });
 
+it("gives a tool the path to it and nothing else of our environment", async () => {
+  writeFileSync(join(dir, "ffprobe"), "#!/bin/sh\nexport -p\n");
+  chmodSync(join(dir, "ffprobe"), 0o755);
+  vi.stubEnv("PATH", dir);
+  vi.stubEnv("MEDIA_TEST_VALUE", "ours");
+  const { stdout } = await runMedia("ffprobe", [], { timeout: 5000 });
+  // The shell adds a few of its own.
+  expect([...String(stdout).matchAll(/^export (\w+)/gm)].map((m) => m[1]).filter((name) => !["PWD", "OLDPWD", "SHLVL", "_"].includes(name))).toEqual(["PATH"]);
+});
+
 it("names for the log the tool that failed and how, never what it said", async () => {
   writeFileSync(join(dir, "ffmpeg"), "#!/bin/sh\necho 'title: Anna Testowa' >&2; [ \"$1\" = kill ] && kill -9 $$; exit 228\n");
   chmodSync(join(dir, "ffmpeg"), 0o755);

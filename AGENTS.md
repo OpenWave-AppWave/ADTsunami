@@ -147,7 +147,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   which keeps bodies up to 1 MB in memory before anybody is asked who they are.
 - A list shows ads with `<AdImage small>`: the worker keeps a 240 px copy beside each main picture (`ad_media.small`, `makeSmall`).
   The database takes the copy away when `bytes` changes (trigger `ad_media_small`).
-- Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP),
+- Uploaded images are stored and sent on only after `withoutMetadata` (`src/lib/image-metadata.ts`: PNG, JPEG, WEBP), ads' pictures go to ffmpeg only after it,
   and uploads are rate-limited per member.
 - Password reset by email goes only through `team.ts` (`requestPasswordReset`, `resetPassword`); the public action
   does the lookup and the mail in `after()` so answers do not reveal members. System mail (reset links, invites) goes

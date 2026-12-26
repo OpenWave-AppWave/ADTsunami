@@ -66,9 +66,12 @@ export async function receivePart(part: string, size: number, offset: number, bo
   }
 }
 
-/** Runs ffprobe or ffmpeg on an uploaded file with at most 2 GB of memory (a normal recording takes some 200 MB). What it throws names the `tool`. */
+/**
+ * Runs ffprobe or ffmpeg on an uploaded file with at most 2 GB of memory (a normal recording takes some 200 MB) and
+ * nothing of our environment but the path to it. What it throws names the `tool`.
+ */
 export const runMedia = (tool: "ffprobe" | "ffmpeg", args: string[], options: { timeout: number }) =>
-  promisify(execFile)("sh", ["-c", 'ulimit -v 2097152 2>/dev/null; exec "$0" "$@"', tool, ...args], { ...options, maxBuffer: 4 * 1024 ** 2, killSignal: "SIGKILL" }).catch((error) => Promise.reject(Object.assign(error, { tool })));
+  promisify(execFile)("sh", ["-c", 'ulimit -v 2097152 2>/dev/null; exec "$0" "$@"', tool, ...args], { ...options, env: { PATH: process.env.PATH } as unknown as NodeJS.ProcessEnv, maxBuffer: 4 * 1024 ** 2, killSignal: "SIGKILL" }).catch((error) => Promise.reject(Object.assign(error, { tool })));
 
 /** For the log: which tool failed and how it ended, never what it said; null when the error is no failed `runMedia`. */
 export function toolFailure(error: unknown): string | null {
