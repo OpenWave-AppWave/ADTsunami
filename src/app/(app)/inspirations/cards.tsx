@@ -3,7 +3,7 @@
 import { ExternalLink } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { Thumb } from "@/components/thumb";
 import { useToast } from "@/components/toast";
@@ -12,7 +12,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { isNewAd, type LibraryAd, libraryAdLink } from "@/lib/ad-library-rows";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
-import { followPageAction, forgetAdAction, saveAdAction } from "./actions";
+import { followPageAction, forgetAdAction, restoreAdAction, saveAdAction } from "./actions";
+import { answered, focusOn } from "./browser";
 import { IdeaSheet } from "./idea-sheet";
 import { NoteDialog } from "./note-dialog";
 
@@ -26,6 +27,8 @@ export type Change = (update: (ad: LibraryAd) => LibraryAd) => void;
 type Shown = {
   /** The day it is for the team, for the bar. */
   today: string;
+  /** The id of the list's heading: the focus goes there when the card it was in goes. */
+  heading: string;
   /** Every ad is of one followed Page: nothing about following on the cards. */
   onePage?: boolean;
 };
@@ -69,7 +72,7 @@ function RunBar({ ad, today }: { ad: LibraryAd; today: string }) {
   );
 }
 
-function LibraryCard({ ad, change, today, onePage = false }: { ad: LibraryAd; change: Change } & Shown) {
+function LibraryCard({ ad, change, today, heading, onePage = false }: { ad: LibraryAd; change: Change } & Shown) {
   const t = useTranslations("inspirations.card");
   const format = useFormatter();
   const errorText = useErrorText();
@@ -77,6 +80,7 @@ function LibraryCard({ ad, change, today, onePage = false }: { ad: LibraryAd; ch
   const id = useId();
   const ideaButton = useRef<HTMLButtonElement>(null);
   const noteButton = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<"idea" | "note" | null>(null);
   const [whole, setWhole] = useState(false);
   const [saving, startSaving] = useLongTask();
@@ -85,33 +89,51 @@ function LibraryCard({ ad, change, today, onePage = false }: { ad: LibraryAd; ch
   const text = content.bodies[0] ?? "";
   const long = text.length > 180 || text.split("\n").length > 4;
   const date = (day: string) => format.dateTime(new Date(`${day}T00:00:00Z`), { dateStyle: "medium", timeZone: "UTC" });
+  // Among the saved ones an ad taken out goes, and the button with the focus goes with it.
+  useLayoutEffect(() => {
+    const here = card.current;
+    return () => {
+      if (here?.contains(document.activeElement) && here.dataset.removed !== undefined) focusOn(heading);
+    };
+  }, [heading]);
   const patch = (part: Partial<LibraryAd>) => change((other) => (other.id === ad.id ? { ...other, ...part } : other));
   const of = <span className="sr-only">: {t("of", { name })}</span>;
 
-  const keep = (saved: NonNullable<LibraryAd["saved"]>, undone = false) =>
+  const keep = () =>
     startSaving(async () => {
-      const result = await saveAdAction(ad.id, saved.note);
+      const result = await answered(saveAdAction(ad.id));
       if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
-      // Who saved it comes with the next reading of the list; the member knows.
-      patch({ saved: undone ? saved : { note: "", by: null, at: new Date().toISOString() } });
+      patch({ saved: result.saved });
+      if (result.saved.note) toast({ title: t("alreadySaved"), variant: "info" });
     });
-  const forget = (saved: NonNullable<LibraryAd["saved"]>) =>
+  const restore = (saved: LibraryAd["saved"]) =>
     startSaving(async () => {
-      const result = await forgetAdAction(ad.id);
+      const result = await answered(restoreAdAction(ad.id));
       if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
+      patch({ saved });
+    });
+  const forget = (saved: LibraryAd["saved"]) =>
+    startSaving(async () => {
+      if (card.current) card.current.dataset.removed = "";
+      const result = await answered(forgetAdAction(ad.id));
+      // Gone already: a teammate was faster, and that is what was asked for.
+      if (!result.ok && result.error !== "not_found") {
+        delete card.current?.dataset.removed;
+        return toast({ title: errorText(result.error), variant: "error" });
+      }
       patch({ saved: null });
-      toast({ title: t("removed"), undo: () => keep(saved, true) });
+      toast({ title: t("removed"), ...(result.ok && { undo: () => restore(saved) }) });
     });
   const follow = () =>
     startFollowing(async () => {
-      const result = await followPageAction(ad.pageId);
+      const result = await answered(followPageAction(ad.pageId));
       if (!result.ok) return toast({ title: errorText(result.error), variant: "error" });
       change((other) => (other.pageId === ad.pageId ? { ...other, followed: true } : other));
       toast({ title: t("followedToast", { name }) });
     });
 
   return (
-    <article aria-labelledby={`${id}-name`} className="surface-panel @container grid gap-4 p-4">
+    <article ref={card} aria-labelledby={`${id}-name`} className="surface-panel @container grid gap-4 p-4">
       <div className="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 @sm:grid-cols-[10rem_minmax(0,1fr)] @sm:grid-rows-[auto_1fr]">
         <div className="group/picture relative aspect-square @sm:row-span-2">
           <Thumb
@@ -131,7 +153,7 @@ function LibraryCard({ ad, change, today, onePage = false }: { ad: LibraryAd; ch
         </div>
         <div className="grid min-w-0 gap-2.5">
           <div className={onePage ? "sr-only" : "flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1"}>
-            <h3 id={`${id}-name`} className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
+            <h3 id={`${id}-name`} dir="auto" className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
               {name}
             </h3>
             {!onePage &&
@@ -158,8 +180,8 @@ function LibraryCard({ ad, change, today, onePage = false }: { ad: LibraryAd; ch
           </div>
         </div>
         <div className="col-span-2 grid min-w-0 content-start gap-1.5 text-sm @sm:col-span-1 @sm:col-start-2">
-          {content.titles[0] && <p className="font-medium [overflow-wrap:anywhere]">{content.titles[0]}</p>}
-          <p id={`${id}-text`} className={cn("[overflow-wrap:anywhere] whitespace-pre-line", !text && "text-text-secondary", long && !whole && "line-clamp-4")}>
+          {content.titles[0] && <p dir="auto" className="font-medium [overflow-wrap:anywhere]">{content.titles[0]}</p>}
+          <p id={`${id}-text`} dir="auto" className={cn("[overflow-wrap:anywhere] whitespace-pre-line", !text && "text-text-secondary", long && !whole && "line-clamp-4")}>
             {text || t("noText")}
           </p>
           {long && (
@@ -211,7 +233,7 @@ function LibraryCard({ ad, change, today, onePage = false }: { ad: LibraryAd; ch
           {t(ad.idea ? "seeIdea" : "takeApart")}
           {of}
         </Button>
-        <Button type="button" variant={ad.saved ? "ghost" : "secondary"} pending={saving} onClick={() => (ad.saved ? forget(ad.saved) : keep({ note: "", by: null, at: "" }))}>
+        <Button type="button" variant={ad.saved ? "ghost" : "secondary"} pending={saving} onClick={() => (ad.saved ? forget(ad.saved) : keep())}>
           {t(ad.saved ? "remove" : "save")}
           {of}
         </Button>
@@ -229,7 +251,7 @@ function LibraryCard({ ad, change, today, onePage = false }: { ad: LibraryAd; ch
       </div>
 
       {open === "idea" && <IdeaSheet ad={ad} onIdea={(idea) => patch({ idea })} onClose={() => setOpen(null)} opener={ideaButton} />}
-      {open === "note" && ad.saved && <NoteDialog ad={ad} saved={ad.saved} onSaved={(note) => patch({ saved: ad.saved && { ...ad.saved, note } })} onClose={() => setOpen(null)} opener={noteButton} />}
+      {open === "note" && ad.saved && <NoteDialog ad={ad} saved={ad.saved} onSaved={(saved) => patch({ saved })} onClose={() => setOpen(null)} opener={noteButton} />}
     </article>
   );
 }

@@ -20,7 +20,7 @@ export default async function InspirationsPage({ searchParams }: { searchParams:
   const { user } = await requireMember();
   const [params, t, locale, { blocked }] = await Promise.all([searchParams, getTranslations("inspirations"), getLocale(), withoutQueryValues(libraryState(user.id))]);
   const one = (key: string) => (typeof params[key] === "string" ? params[key] : undefined);
-  const query = libraryQuery.parse({ q: one("q"), page: one("page"), country: one("country"), status: one("status"), media: one("media"), language: one("language") });
+  const query = libraryQuery.parse({ q: one("q"), country: one("country"), status: one("status"), media: one("media"), language: one("language") });
   const names = (type: "region" | "language", codes: readonly string[]) => {
     const name = new Intl.DisplayNames(locale, { type });
     return codes.map((value) => ({ value, label: name.of(value) ?? value })).sort((a, b) => a.label.localeCompare(b.label, locale));

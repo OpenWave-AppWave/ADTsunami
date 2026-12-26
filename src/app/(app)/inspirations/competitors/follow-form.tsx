@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { followPageAction } from "../actions";
+import { answered } from "../browser";
 
 const STEPS = ["one", "two", "three"] as const;
 
@@ -28,9 +29,9 @@ export function FollowForm() {
         const link = String(new FormData(e.currentTarget).get("link"));
         start(async () => {
           setError(undefined);
-          const result = await followPageAction(link);
+          const result = await answered(followPageAction(link));
           if (result.ok) router.push(`/inspirations/competitors/${result.pageId}`);
-          else setError(errorText(result.error === "invalid" ? "library_page_link" : result.error));
+          else setError(errorText(result.error));
         });
       }}
     >

@@ -12,6 +12,8 @@ import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 
+/** What only the settings can change: trying again would end the same. */
+const IN_SETTINGS = ["ai_not_configured", "runware_not_configured", "openrouter_not_configured", "runware_key_refused", "openrouter_key_refused", "budget_reached"];
 const PARTS = ["hook", "promise", "proof", "call", "form"] as const;
 
 /** An ad's idea in our words, and the way to an own ad from it. Opening it for an ad nobody asked about yet asks the AI. */
@@ -59,9 +61,15 @@ export function IdeaSheet({ ad, onIdea, onClose, opener }: { ad: LibraryAd; onId
           {error && !reading && (
             <div className="grid justify-items-start gap-3">
               <FormMessage error={errorText(error)} />
-              <Button type="button" variant="secondary" onClick={ask}>
-                {t("retry")}
-              </Button>
+              {IN_SETTINGS.includes(error) ? (
+                <Link href="/integrations#runware" className={buttonVariants()}>
+                  {t("toSettings")}
+                </Link>
+              ) : (
+                <Button type="button" variant="secondary" onClick={ask}>
+                  {t("retry")}
+                </Button>
+              )}
             </div>
           )}
           {idea && (

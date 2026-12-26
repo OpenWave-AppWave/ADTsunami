@@ -9,7 +9,7 @@ import { useErrorText } from "@/lib/error-text";
 const DAY = 86_400_000;
 
 /** Why Meta's library gave nothing, what to do about it and when it goes on. `error` may also be a code of the browser's request. */
-export function LibraryProblem({ error, until, onRetry }: { error: string; until: string | null; onRetry?: () => void }) {
+export function LibraryProblem({ error, until, onRetry, pending = false }: { error: string; until: string | null; onRetry?: () => void; pending?: boolean }) {
   const t = useTranslations("inspirations.problems");
   const errorText = useErrorText();
   const format = useFormatter();
@@ -34,7 +34,7 @@ export function LibraryProblem({ error, until, onRetry }: { error: string; until
         // Before that time every try would end the same.
         onRetry &&
         !again && (
-          <Button type="button" variant="secondary" className="mt-3" onClick={onRetry}>
+          <Button type="button" variant="secondary" className="mt-3" pending={pending} onClick={onRetry}>
             {t("retry")}
           </Button>
         )

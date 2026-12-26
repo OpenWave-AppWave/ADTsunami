@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { followPage, forgetAd, saveAd, saveLibraryNews, saveNote, searchLibrary, takeApart, unfollowPage } from "@/lib/ad-library";
+import { followPage, forgetAd, libraryMarks, restoreAd, retryPages, saveAd, saveLibraryNews, saveNote, searchLibrary, takeApart, unfollowPage } from "@/lib/ad-library";
 import { LIBRARY_ID, libraryQuery, type LibraryQuery, MAX_NOTE } from "@/lib/ad-library-rows";
 import { withoutQueryValues } from "@/lib/db";
 import { isLocale } from "@/lib/locale";
+import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 
 const libraryId = z.string().regex(LIBRARY_ID);
@@ -48,20 +49,22 @@ export async function unfollowPageAction(pageId: string): ReturnType<typeof unfo
   return result;
 }
 
-export async function saveAdAction(adId: string, note: string): ReturnType<typeof saveAd> {
+/** Puts an ad aside; one a teammate has put aside already stays as they left it, and comes back so. */
+export async function saveAdAction(adId: string): ReturnType<typeof saveAd> {
   const { user } = await requireMember();
-  const parsed = z.object({ adId: libraryId, note: noteText }).safeParse({ adId, note });
+  const parsed = libraryId.safeParse(adId);
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(saveAd(user.id, parsed.data.adId, parsed.data.note));
+  const result = await withoutQueryValues(saveAd(user.id, parsed.data));
   if (result.ok) refresh();
   return result;
 }
 
-export async function saveNoteAction(adId: string, note: string): ReturnType<typeof saveNote> {
+/** `seen`: the note as the member knew it; one that changed since is never written over. */
+export async function saveNoteAction(adId: string, note: string, seen: string): ReturnType<typeof saveNote> {
   const { user } = await requireMember();
-  const parsed = z.object({ adId: libraryId, note: noteText }).safeParse({ adId, note });
+  const parsed = z.object({ adId: libraryId, note: noteText, seen: z.string().max(MAX_NOTE) }).safeParse({ adId, note, seen });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(saveNote(user.id, parsed.data.adId, parsed.data.note));
+  const result = await withoutQueryValues(saveNote(user.id, parsed.data.adId, parsed.data.note, parsed.data.seen));
   if (result.ok) refresh();
   return result;
 }
@@ -73,6 +76,32 @@ export async function forgetAdAction(adId: string): ReturnType<typeof forgetAd> 
   const result = await withoutQueryValues(forgetAd(user.id, parsed.data));
   if (result.ok) refresh();
   return result;
+}
+
+/** "Cofnij": the ad is saved again as it was, by whom and when included. */
+export async function restoreAdAction(adId: string): ReturnType<typeof restoreAd> {
+  const { user } = await requireMember();
+  const parsed = libraryId.safeParse(adId);
+  if (!parsed.success) return invalid;
+  const result = await withoutQueryValues(restoreAd(user.id, parsed.data));
+  if (result.ok) refresh();
+  return result;
+}
+
+/** What the team did meanwhile with ads a page still holds; asks only our database. */
+export async function libraryMarksAction(adIds: string[]): ReturnType<typeof libraryMarks> {
+  await requireMember();
+  const parsed = z.array(libraryId).max(1000).safeParse(adIds);
+  return parsed.success ? withoutQueryValues(libraryMarks(parsed.data)) : {};
+}
+
+/** Reads the followed companies once more whose last reading failed. */
+export async function retryPagesAction() {
+  const { user } = await requireMember();
+  if (!allow(`library-retry:${user.id}`, 3, 60_000)) return { ok: false, error: "rate_limited" } as const;
+  await withoutQueryValues(retryPages());
+  refresh();
+  return { ok: true } as const;
 }
 
 /** The daily news: the member's own mail, or the team's Slack. */

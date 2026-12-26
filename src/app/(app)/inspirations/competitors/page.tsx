@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { EmptyState } from "@/components/empty-state";
 import { MailOff } from "@/components/mail-off";
 import { Panel } from "@/components/panel";
@@ -12,10 +13,11 @@ import { slackWebhook } from "@/lib/lead-alerts";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
 import { Head } from "../head";
-import { LibraryProblem } from "../problem";
 import { FollowForm } from "./follow-form";
 import { NewsSettings } from "./news-settings";
-import { PageState } from "./page-state";
+import { FollowedTitle } from "./followed-title";
+import { isWaiting, PageState } from "./page-state";
+import { RetryProblem } from "./retry-problem";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("inspirations.tabs"))("competitors") };
@@ -35,8 +37,9 @@ export default async function CompetitorsPage() {
   const problem = [blocked?.error, ...pages.map((page) => page.error)].find((error) => error && LASTING.includes(error));
   return (
     <div className="grid gap-10">
+      {pages.some(isWaiting) && <AutoRefresh everyMs={5000} />}
       <Head intro={t("intro")} />
-      {problem && <LibraryProblem error={problem} until={null} />}
+      {problem && <RetryProblem error={problem} />}
       {pages.length === 0 && (
         <EmptyState
           title={t("empty.title")}
@@ -50,9 +53,7 @@ export default async function CompetitorsPage() {
       )}
       {pages.length > 0 && (
         <section aria-labelledby="followed-title" className="grid max-w-work gap-3">
-          <h2 id="followed-title" className="text-base font-medium tabular-nums">
-            {t("list", { count: pages.length, max: MAX_FOLLOWED })}
-          </h2>
+          <FollowedTitle>{t("list", { count: pages.length, max: MAX_FOLLOWED })}</FollowedTitle>
           <ul className="grid border-t border-border">
             {pages.map((page) => (
               <li key={page.id} className="relative grid gap-x-8 gap-y-3 border-b border-border px-2 py-4 hover:bg-accent @3xl/main:grid-cols-[minmax(0,1fr)_auto]">

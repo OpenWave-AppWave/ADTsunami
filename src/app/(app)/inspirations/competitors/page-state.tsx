@@ -2,6 +2,9 @@ import { useFormatter, useTranslations } from "next-intl";
 import type { FollowedPage } from "@/lib/ad-library";
 import { useErrorText } from "@/lib/error-text";
 
+/** Its first reading is on the way. */
+export const isWaiting = (page: FollowedPage) => page.readAt === null && page.error === null;
+
 /** When a followed company was read last, and what stood in the way since. */
 export function PageState({ page }: { page: FollowedPage }) {
   const t = useTranslations("inspirations");
@@ -17,7 +20,7 @@ export function PageState({ page }: { page: FollowedPage }) {
       ) : (
         <p>{read ? t("competitors.readAt", { date: read }) : t("competitors.notRead")}</p>
       )}
-      {!read && !page.error && <p>{t("competitors.notReadBody")}</p>}
+      {isWaiting(page) && <p>{t("competitors.notReadBody")}</p>}
       {!page.whole && <p>{t("competitors.tooMany")}</p>}
     </div>
   );

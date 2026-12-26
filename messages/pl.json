@@ -1082,7 +1082,8 @@
         "from": "Pomysł z reklamy firmy {name}",
         "help": "Teksty wezmą z niej tylko pomysł. Fakty pochodzą wyłącznie z Twojej oferty, więc opisz ją powyżej.",
         "drop": "Zacznij bez tego pomysłu"
-      }
+      },
+      "costMost": "Teksty napisze AI, do {cost}"
     },
     "text": {
       "form": "Tekst reklamy",
@@ -1106,7 +1107,7 @@
       "anew": "Napisz na nowo",
       "changedElsewhere": "Ktoś zmienił w tym czasie ten tekst albo wybrał inny, może Ty w drugim oknie. Czyje zmiany mają zostać?",
       "short": "Uzupełnij tekst główny i nagłówek. Bez nich nie da się zapisać tekstu.",
-      "none": "Teksty nie są jeszcze napisane. AI przygotuje kilka wersji do wyboru, około {cost}.",
+      "none": "Teksty nie są jeszcze napisane. AI przygotuje kilka wersji do wyboru. Koszt: {cost}.",
       "write": "Napisz teksty",
       "alone": "Napiszę tekst samodzielnie",
       "own": "Twój tekst",
@@ -1126,7 +1127,8 @@
       "hint": "Co ma być inaczej? (nieobowiązkowe)",
       "hintHelp": "Np. krócej, mocniej o gwarancji, mniej oficjalnie.",
       "cost": "około {cost}",
-      "next": "Dalej"
+      "next": "Dalej",
+      "costMost": "do {cost}"
     },
     "more": {
       "title": "Więcej",
@@ -1407,7 +1409,7 @@
     "copied": {
       "title": "Brzmi jak cudza reklama",
       "passage": "„{passage}”",
-      "fix": "Te słowa stoją tak samo w reklamie, z której jest pomysł. Napisz je po swojemu.",
+      "fix": "Te same słowa są w reklamie, z której jest pomysł. Napisz je po swojemu.",
       "toText": "Popraw tekst",
       "picture": "Na obrazie: „{passage}”",
       "form": "W formularzu: „{passage}”",
@@ -1652,7 +1654,6 @@
     "report_invalid": "Z tych liczb nie da się zrobić raportu. Utwórz nowy szkic.",
     "library_page_link": "Ten link nie prowadzi do strony żadnej firmy. Otwórz ją w bibliotece reklam Meta i skopiuj adres z paska przeglądarki.",
     "library_too_many": "Obserwujecie już 50 firm, więcej się nie da. Najpierw przestań obserwować którąś z listy.",
-    "library_already_saved": "Ktoś z zespołu już zapisał tę reklamę z inną notatką, która zostaje. Swoją dopisz do niej w zakładce Zapisane.",
     "library_words": "Wpisz słowo albo wklej link do strony firmy w bibliotece reklam Meta. Inne linki tu nie zadziałają.",
     "library_no_text": "Ta reklama nie ma tekstu, więc AI nie ma czego rozłożyć. Wybierz inną."
   },
@@ -5830,7 +5831,6 @@
       "searching": "Szukam w bibliotece reklam Meta",
       "expect": "To trwa zwykle kilka sekund. Możesz w tym czasie przejść na inną stronę.",
       "found": "Wczytane reklamy: {count}",
-      "foundOf": "Reklamy firmy {name}: {count}",
       "done": "Szukanie skończone. Wczytane reklamy: {count}.",
       "order": "Kolejność",
       "orders": {
@@ -5839,7 +5839,6 @@
         "newest": "Najnowsze"
       },
       "orderNote": "Układamy tylko reklamy wczytane do tej pory. Następne dołączysz przyciskiem na dole.",
-      "more": "Pokaż więcej",
       "none": {
         "title": "Nic nie znaleziono",
         "body": "Wpisz krótsze albo bardziej ogólne słowo, wybierz inny kraj lub poszukaj wśród zakończonych. Są tu tylko reklamy, które w ostatnim roku ktoś zobaczył w Unii Europejskiej lub Wielkiej Brytanii."
@@ -5848,7 +5847,7 @@
         "title": "Zacznij od słowa ze swojej branży",
         "body": "Przy każdej reklamie zobaczysz, od kiedy działa, co mówi i dokąd prowadzi. Najlepsze zapiszesz dla zespołu.",
         "competitors": "Obserwuj konkurencję",
-        "competitorsBody": "Raz dziennie sprawdzimy, jakie reklamy włączyli i zakończyli.",
+        "competitorsBody": "Raz dziennie sprawdzimy, jakie reklamy włączyła i zakończyła.",
         "saved": "Zobacz zapisane reklamy",
         "savedBody": "Pomysły, które odłożył zespół."
       }
@@ -5890,13 +5889,16 @@
       "takeApart": "Rozłóż pomysł",
       "seeIdea": "Zobacz pomysł",
       "remove": "Usuń z zapisanych",
-      "newTab": "nowa karta"
+      "newTab": "nowa karta",
+      "alreadySaved": "Ktoś z zespołu już zapisał tę reklamę. Jego notatka została."
     },
     "note": {
       "title": "Notatka do reklamy",
       "body": "Widzi ją cały zespół. Pusta notatka zostanie usunięta.",
       "label": "Co Ci się w niej podoba?",
-      "placeholder": "Np. mocne pierwsze zdanie, prosty przykład z ceną"
+      "placeholder": "Np. mocne pierwsze zdanie, prosty przykład z ceną",
+      "changed": "Ktoś z zespołu zmienił tę notatkę w międzyczasie. Twoja nie została zapisana. Teraz jest tam: „{note}”. Możesz dopisać do niej swoją.",
+      "changedEmpty": "Ktoś z zespołu usunął tę notatkę w międzyczasie. Zapisz jeszcze raz, jeśli ma zostać Twoja."
     },
     "idea": {
       "title": "Pomysł tej reklamy",
@@ -5914,7 +5916,8 @@
       "missing": "Tego w tej reklamie nie ma.",
       "own": "Zrób swoją wersję",
       "ownHelp": "Bierzemy sam pomysł. Fakty będą z Twojej oferty, a cudzy tekst i obraz nie trafią do Twojej reklamy.",
-      "retry": "Spróbuj ponownie"
+      "retry": "Spróbuj ponownie",
+      "toSettings": "Przejdź do Integracji"
     },
     "competitors": {
       "intro": "Raz dziennie sprawdzamy reklamy obserwowanych firm. Lista jest wspólna dla zespołu.",
@@ -5989,7 +5992,7 @@
       "title": "Codzienna wiadomość",
       "intro": "Raz dziennie, około 7:00: jakie nowe reklamy włączyły obserwowane firmy i ile zakończyły. Gdy nic się nie zmieni, nie piszemy.",
       "mail": "E-mail do mnie",
-      "mailHelp": "O firmach, które obserwujesz ty. To ustawienie dotyczy tylko Ciebie.",
+      "mailHelp": "O firmach, które Ty dodasz do obserwowanych. To ustawienie dotyczy tylko Ciebie.",
       "slack": "Wiadomość na Slacku",
       "slackHelp": "O wszystkich obserwowanych firmach. To ustawienie dotyczy całego zespołu.",
       "noSlack": "Slack nie jest jeszcze ustawiony.",
@@ -6051,7 +6054,9 @@
       "library_unavailable": {
         "title": "Biblioteka reklam teraz nie odpowiada",
         "body": "Spróbuj ponownie za kilka minut."
-      }
-    }
+      },
+      "retrying": "Sprawdzamy firmy jeszcze raz. To potrwa kilka minut."
+    },
+    "more": "Pokaż więcej"
   }
 }

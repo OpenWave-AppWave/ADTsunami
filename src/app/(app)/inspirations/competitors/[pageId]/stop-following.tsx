@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { unfollowPageAction } from "../../actions";
+import { answered } from "../../browser";
+import { cameFromStopping } from "../followed-title";
 
 export function StopFollowing({ id, name }: { id: string; name: string }) {
   const t = useTranslations("inspirations.page");
@@ -20,10 +22,12 @@ export function StopFollowing({ id, name }: { id: string; name: string }) {
   const [pending, start] = useLongTask();
   const stop = () =>
     start(async () => {
-      const result = await unfollowPageAction(id);
+      const result = await answered(unfollowPageAction(id));
       toast(result.ok ? { title: t("stopped", { name }) } : { title: errorText(result.error), variant: "error" });
       setOpen(false);
-      if (result.ok) router.push("/inspirations/competitors");
+      if (!result.ok) return;
+      cameFromStopping();
+      router.push("/inspirations/competitors");
     });
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>

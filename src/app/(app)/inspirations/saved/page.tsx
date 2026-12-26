@@ -12,6 +12,7 @@ import { DEFAULT_TEAM_TIME_ZONE, localTime } from "@/lib/report-period";
 import { requireMember } from "@/lib/session";
 import { KeptCards } from "../cards";
 import { Head, Reading } from "../head";
+import { MoreLink, shownOf } from "../more-link";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("inspirations.tabs"))("saved") };
@@ -23,7 +24,7 @@ export default async function SavedPage({ searchParams }: PageProps<"/inspiratio
   const [query, t] = await Promise.all([searchParams, getTranslations("inspirations.saved")]);
   const one = (key: string) => (typeof query[key] === "string" && query[key] ? query[key].slice(0, 100) : null);
   const [pageId, memberId] = [one("page"), one("member")];
-  const { ads, pages, members } = await withoutQueryValues(saved({ pageId, memberId }));
+  const { ads, count, pages, members } = await withoutQueryValues(saved({ pageId, memberId, limit: shownOf(query.show) }));
   const filtered = Boolean(pageId || memberId);
   return (
     <div className="group/live grid gap-8">
@@ -63,12 +64,13 @@ export default async function SavedPage({ searchParams }: PageProps<"/inspiratio
           ) : (
             <section aria-labelledby="saved-title" className="grid gap-5 transition-opacity group-has-[[data-pending]]/live:opacity-60">
               <div className="grid gap-3">
-                <h2 id="saved-title" className="text-base font-medium tabular-nums">
-                  {t("count", { count: ads.length })}
+                <h2 id="saved-title" tabIndex={-1} className="text-base font-medium tabular-nums outline-none">
+                  {t("count", { count })}
                 </h2>
                 <Reading />
               </div>
-              <KeptCards ads={ads} today={localTime(new Date(), DEFAULT_TEAM_TIME_ZONE).date} />
+              <KeptCards ads={ads} today={localTime(new Date(), DEFAULT_TEAM_TIME_ZONE).date} heading="saved-title" />
+              <MoreLink path="/inspirations/saved" query={{ page: pageId, member: memberId }} shown={ads.length} of={count} />
             </section>
           )}
         </>

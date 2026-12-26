@@ -9,6 +9,7 @@ import type { LibraryNews } from "@/lib/ad-library";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { saveLibraryNewsAction } from "../actions";
+import { answered } from "../browser";
 
 const CHANNELS = ["mail", "slack"] as const;
 
@@ -22,7 +23,7 @@ export function NewsSettings({ news, slackSet }: { news: LibraryNews; slackSet: 
   const set = (channel: keyof LibraryNews, value: boolean) =>
     start(async () => {
       setOn((now) => ({ ...now, [channel]: value }));
-      const result = await saveLibraryNewsAction({ [channel]: value });
+      const result = await answered(saveLibraryNewsAction({ [channel]: value }));
       if (result.ok) return;
       setOn((now) => ({ ...now, [channel]: !value }));
       toast({ title: errorText(result.error), variant: "error" });

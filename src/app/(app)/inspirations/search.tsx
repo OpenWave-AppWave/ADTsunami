@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Field } from "@/components/field";
 import { FilterMore } from "@/components/filter-more";
@@ -16,6 +16,7 @@ import { LIBRARY_ORDERS, type LibraryAd, type LibraryOrder, libraryQuery, type L
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { libraryMarksAction } from "./actions";
 import { type Change, LibraryCards } from "./cards";
 import { Reading } from "./head";
 import { LibraryProblem } from "./problem";
@@ -47,12 +48,11 @@ const added = (answer: Answer | undefined, found: LibraryFound): Answer => {
   const known = new Set(ads.map((ad) => ad.id));
   return { ads: [...ads, ...found.ads.filter((ad) => !known.has(ad.id))], cursor: found.cursor, problem: null, at: Date.now() };
 };
-const asks = (query: LibraryQuery) => Boolean(query.q || query.page);
 
 /** The address of a search; what is as usual stays out of it. */
 function addressOf(query: LibraryQuery, order: LibraryOrder) {
   const params = new URLSearchParams();
-  for (const key of ["q", "page", "country", "status", "media", "language"] as const) if (query[key] && query[key] !== DEFAULTS[key]) params.set(key, query[key]);
+  for (const key of ["q", "country", "status", "media", "language"] as const) if (query[key] && query[key] !== DEFAULTS[key]) params.set(key, query[key]);
   if (order !== LIBRARY_ORDERS[0]) params.set("order", order);
   return params.size ? `/inspirations?${params}` : "/inspirations";
 }
@@ -61,6 +61,7 @@ type Props = { query: LibraryQuery; firstOrder: LibraryOrder; blocked: LibrarySt
 
 export function LibrarySearch({ query, firstOrder, blocked, today, countries, languages }: Props) {
   const t = useTranslations("inspirations.search");
+  const all = useTranslations("inspirations");
   const errorText = useErrorText();
   const router = useRouter();
   const key = JSON.stringify(query);
@@ -74,39 +75,38 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
     kept = answers;
   }, [answers]);
   const answer = answers[key];
+  const ads = answer?.ads ?? [];
   const [navigating, startNavigating] = useTransition();
-  const [searching, startSearching] = useLongTask();
   const [adding, startAdding] = useLongTask();
   const results = useRef<HTMLHeadingElement>(null);
 
-  const search = useCallback(
-    (question: LibraryQuery) =>
-      startSearching(async () => {
-        const found = await ask(question, null);
-        setAnswers((all) => ({ ...all, [JSON.stringify(question)]: added(undefined, found) }));
-      }),
-    [startSearching],
-  );
-  // The address asks: a link to a search, the browser's Back and the button all end here.
-  const missing = asks(query) && !answer;
-  const asked = useRef<string>(null);
+  // The address asks: a link to a search, the browser's Back and the button all end here. Asked twice, `ask` waits for the same answer.
+  const missing = Boolean(query.q) && !answer;
   useEffect(() => {
-    if (!missing || asked.current === key) return;
-    asked.current = key;
-    search(JSON.parse(key));
-  }, [missing, key, search]);
+    if (!missing) return;
+    void ask(JSON.parse(key), null).then((found) => setAnswers((all) => ({ ...all, [key]: added(undefined, found) })));
+  }, [missing, key]);
+  /** Asks the question on the screen once more. */
+  const again = () => setAnswers((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)));
+
+  // Meanwhile somebody may have saved or followed something on another page: our database knows, Meta is not asked.
+  const [opened] = useState(() => [...new Set(Object.values(answers).flatMap((a) => a.ads.map((ad) => ad.id)))].slice(0, 1000));
+  useEffect(() => {
+    if (!opened.length) return;
+    void libraryMarksAction(opened)
+      .then((marks) => setAnswers((all) => Object.fromEntries(Object.entries(all).map(([k, a]) => [k, { ...a, ads: a.ads.map((ad) => ({ ...ad, ...marks[ad.id] })) }]))))
+      .catch(() => {});
+  }, [opened]);
 
   const go = (next: LibraryQuery) => {
-    if (!asks(next)) return;
+    if (!next.q) return;
     if (JSON.stringify(next) !== key) return startNavigating(() => router.push(addressOf(next, order), { scroll: false }));
     // The same question again: a new try when it failed, else what it brought.
-    if (answer?.problem && !answer.ads.length) search(query);
+    if (answer?.problem && !ads.length) again();
     else results.current?.focus();
   };
-  // Words typed over the ads of one company are a search of their own.
-  const asTyped = (q: string): LibraryQuery => ({ ...typed, q: q.trim(), page: q.trim() ? null : typed.page });
-  const next = asTyped(typed.q);
-  const changed = asks(query) && asks(next) && JSON.stringify(next) !== key;
+  const next = { ...typed, q: typed.q.trim() };
+  const changed = Boolean(query.q && next.q) && JSON.stringify(next) !== key;
   const active = (["country", "status", "media", "language"] as const).filter((name) => typed[name] !== DEFAULTS[name]).length;
   const change: Change = (update) => setAnswers((all) => Object.fromEntries(Object.entries(all).map(([k, a]) => [k, { ...a, ads: a.ads.map(update) }])));
   const more = () =>
@@ -116,12 +116,11 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
       setAnswers((all) => ({ ...all, [key]: added(all[key], found) }));
     });
 
-  const busy = navigating || searching || missing;
-  const ads = answer?.ads ?? [];
+  // Only the question on the screen: another one on its way hides nothing.
+  const busy = navigating || missing;
   const wrongWords = answer?.problem?.error === "library_words" && !changed;
   // Without a key there is nothing to search with.
-  const unset = blocked && (blocked.error === "library_no_key" || blocked.error === "library_key_refused");
-  if (unset && !ads.length) return <LibraryProblem {...blocked} />;
+  if (blocked?.error === "library_no_key" && !ads.length) return <LibraryProblem {...blocked} />;
 
   return (
     <div className="grid gap-8">
@@ -133,7 +132,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
         className="grid gap-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) go(asTyped(new FormData(e.currentTarget).get("q") as string));
+          if (!busy) go({ ...next, q: (new FormData(e.currentTarget).get("q") as string).trim() });
         }}
       >
         <div className="grid gap-2">
@@ -149,7 +148,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
               fieldSize="lg"
               maxLength={500}
               autoComplete="off"
-              required={!typed.page}
+              required
               value={typed.q}
               onChange={(e) => set({ q: e.target.value })}
             />
@@ -160,7 +159,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
           <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-text-secondary">
             {t("examples")}
             {EXAMPLES.map((example) => (
-              <Button key={example} type="button" variant="link" className="px-0" onClick={() => !busy && go({ ...next, page: null, q: t(`example.${example}`) })}>
+              <Button key={example} type="button" variant="link" className="px-0" onClick={() => !busy && go({ ...next, q: t(`example.${example}`) })}>
                 {t(`example.${example}`)}
               </Button>
             ))}
@@ -196,8 +195,8 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
         {busy || !answer ? null : wrongWords ? errorText("library_words") : !answer.problem && t("done", { count: ads.length })}
       </p>
 
-      {!busy && !asks(query) && blocked && <LibraryProblem {...blocked} />}
-      {!busy && !asks(query) && (
+      {!busy && !query.q && blocked && <LibraryProblem {...blocked} />}
+      {!busy && !query.q && (
         <EmptyState
           title={t("start.title")}
           description={t("start.body")}
@@ -208,14 +207,14 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
         />
       )}
 
-      {!busy && answer?.problem && !ads.length && !wrongWords && <LibraryProblem {...answer.problem} onRetry={() => search(query)} />}
+      {!busy && answer?.problem && !ads.length && !wrongWords && <LibraryProblem {...answer.problem} onRetry={again} />}
       {!busy && answer && !answer.problem && !ads.length && <EmptyState title={t("none.title")} description={t("none.body")} />}
       {!busy && ads.length > 0 && (
         <section aria-labelledby="library-found" className="grid gap-5">
           <div className="grid gap-3">
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
               <h2 id="library-found" ref={results} tabIndex={-1} className="text-base font-medium tabular-nums outline-none">
-                {query.page ? t("foundOf", { name: ads[0].pageName, count: ads.length }) : t("found", { count: ads.length })}
+                {t("found", { count: ads.length })}
               </h2>
               <div className="grid gap-1.5">
                 <Label htmlFor="library-order">{t("order")}</Label>
@@ -234,17 +233,13 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
             </div>
             <Reading>{answer?.cursor && t("orderNote")}</Reading>
           </div>
-          <LibraryCards ads={orderAds(ads, order)} change={change} today={today} />
-          {answer?.problem ? (
-            <LibraryProblem {...answer.problem} onRetry={more} />
-          ) : (
-            answer?.cursor && (
-              <div className="grid justify-items-start gap-4">
-                <Button type="button" variant="secondary" size="lg" pending={adding} onClick={more}>
-                  {t("more")}
-                </Button>
-              </div>
-            )
+          <LibraryCards ads={orderAds(ads, order)} change={change} today={today} heading="library-found" />
+          {/* The button stays: once the time has come, the next page is asked for again. */}
+          {answer?.problem && <LibraryProblem {...answer.problem} />}
+          {answer?.cursor && (
+            <Button type="button" variant="secondary" size="lg" className="justify-self-start" pending={adding} onClick={more}>
+              {all("more")}
+            </Button>
           )}
           <TideProgress active={adding} label={t("searching")} expect={t("expect")} className="max-w-3xl" />
         </section>
