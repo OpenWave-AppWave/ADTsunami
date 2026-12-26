@@ -152,7 +152,8 @@ const leadFields = {
   phone: piiField(z.string().nullable()),
   crmRef: piiField(z.string().nullable()),
 };
-const answers = piiField(z.array(z.object({ question: z.string(), answer: z.string() })));
+/** `key`: Meta's name of the field. A question that is only the words of a long key may have been cut there. */
+const answers = piiField(z.array(z.object({ key: z.string(), question: z.string(), answer: z.string() })));
 
 type LeadView = Pick<
   ExportLeadRow,
@@ -495,7 +496,7 @@ export const routes = [
         ok: true,
         value: {
           ...leadView({ ...lead, campaignName: ad?.campaignName ?? null, adsetName: ad?.adsetName ?? null, adName: ad?.name ?? null, ownerName: owner?.name ?? null, erased: lead.erasedAt !== null }),
-          answers: lead.answers.map((a) => ({ question: a.question, answer: a.answer })),
+          answers: lead.answers,
           history: history.map((e) => ({
             id: e.id,
             type: e.type,

@@ -13,6 +13,8 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/oauth-grants": ["authenticateGrant", "oauthPossible", "origin"],
   // Reads the texts of a form made here, for the consents a member confirms.
   "@/lib/form-words": ["formWords"],
+  // Pure: how long a question's key gets.
+  "@/lib/lead-form": ["KEY_LENGTH"],
   "@/lib/jobs": ["queueOceanEvents"],
   "@/lib/media-files": ["readRange"],
   "@/lib/recordings": ["FINAL_ERRORS", "recordingFile", "recordingHash"],

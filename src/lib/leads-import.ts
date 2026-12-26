@@ -6,6 +6,7 @@ import type { ProviderError, Outcome } from "@/lib/ads-types";
 import { nativeCredentials, zernioSetting } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { eachAlone } from "@/lib/each-alone";
+import { formWords } from "@/lib/form-words";
 import { BACKFILL_S, type Cursor, FORM_FRESH_MS, readCursor, saveCursor, startCursor } from "@/lib/lead-cursors";
 import { leadIntake } from "@/lib/lead-alerts";
 import { type LeadContent, mapConsents, mapLeadFields } from "@/lib/lead-fields";
@@ -65,6 +66,8 @@ export async function storeLead(tx: Tx, input: Incoming, now = new Date()): Prom
     }
   }
   const content = input.content;
+  // What an answer gives away is judged by its question, and a key may end before the question says what it asks for.
+  const words = content?.answers.length ? await formWords(input.formId, tx) : null;
   const [row] = await tx
     .insert(lead)
     .values({
@@ -84,7 +87,7 @@ export async function storeLead(tx: Tx, input: Incoming, now = new Date()): Prom
       fullName: content?.fullName ?? null,
       email: content?.email ?? null,
       phone: content?.phone ?? null,
-      answers: content?.answers ?? [],
+      answers: content?.answers.map((a) => ({ ...a, question: words?.questions.get(a.key)?.text ?? a.question })) ?? [],
       consents: input.consents,
       contentMissing: !content,
     })

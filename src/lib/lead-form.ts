@@ -88,13 +88,15 @@ const text = (max: number) => z.string().trim().max(max, "too_long").refine((v) 
 const https = needed(FORM_LIMITS.url).refine((v) => !v || isHttpsUrl(v), "https");
 const fold = (v: string) => v.trim().toLocaleLowerCase();
 const repeated = (all: string[], i: number) => all.findIndex((v) => fold(v) === fold(all[i])) < i;
+/** A key ends here, whatever its text went on to ask. */
+export const KEY_LENGTH = 60;
 /**
  * The words of a text as the key Meta stores with it: accents of Latin letters go, other scripts stay as they are. Empty
  * when the text has no letter or digit.
  */
 function keyWords(words: string) {
   const plain = words.toLowerCase().replace(/ł/g, "l").replace(/[\ufe00-\ufe0f\u20e3]/g, "").normalize("NFD").replace(/(?<=\p{Script=Latin}\p{M}*)\p{M}/gu, "").normalize("NFC");
-  const key = [...plain.replace(/[^\p{L}\p{M}\p{Nd}]+/gu, "_")].slice(0, 60).join("").replace(/^_+|_+$/g, "");
+  const key = [...plain.replace(/[^\p{L}\p{M}\p{Nd}]+/gu, "_")].slice(0, KEY_LENGTH).join("").replace(/^_+|_+$/g, "");
   return /[\p{L}\p{Nd}]/u.test(key) ? key : "";
 }
 /** Why one of the texts that come back with a lead only as their keys could not be told from the others there. */
@@ -256,7 +258,7 @@ export function zernioFormBody(form: LeadForm, pageId: string): Record<string, u
   };
 }
 
-/** The texts of a created form by the keys its leads carry; a question also with its answers. */
+/** The texts of a created form by the keys its leads carry; a question also with its answers, on one line and as Postgres stores it. */
 export type FormWords = { questions: Map<string, { text: string; options: Map<string, string> }>; consents: Map<string, string> };
 /** Reads them from the body that created the form, natively or through Zernio (`ad_change.after`). */
 export function wordsOf(body: string): FormWords {
@@ -264,7 +266,7 @@ export function wordsOf(body: string): FormWords {
   const questions = typeof sent.questions === "string" ? (JSON.parse(sent.questions) as SentQuestion[]) : sent.questions;
   const disclaimer = sent.custom_disclaimer ? (JSON.parse(sent.custom_disclaimer) as typeof sent.customDisclaimer) : sent.customDisclaimer;
   return {
-    questions: new Map(questions.flatMap(({ key, label, options }) => (key && label ? [[key, { text: label, options: new Map(options?.map((o) => [o.key, o.value])) }] as const] : []))),
+    questions: new Map(questions.flatMap(({ key, label, options }) => (key && label ? [[key, { text: toStorable(label.normalize("NFC").replace(/\s+/g, " "), 500), options: new Map(options?.map((o) => [o.key, o.value])) }] as const] : []))),
     consents: new Map(disclaimer?.checkboxes.map((b) => [b.key, b.text])),
   };
 }
