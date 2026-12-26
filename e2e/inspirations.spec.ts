@@ -30,6 +30,8 @@ async function search(q: string) {
   await words().press("Enter");
 }
 async function audit() {
+  // Between two pages the title is gone for a moment.
+  await expect(page).toHaveTitle(/./);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((v) => `${v.id} (${v.nodes.length})`)).toEqual([]);
 }
@@ -58,8 +60,8 @@ test.afterAll(async () => {
 });
 
 test("without a Zernio key the page says so and leads to where it is saved", async () => {
-  const key = value("select value from app_setting where name = 'zernio';");
-  test.skip(key !== "", "another spec has saved the key");
+  // A spec before this one may have saved it; the next test saves its own.
+  sql("delete from app_setting where name = 'zernio';");
   await page.goto("/inspirations");
   await expect(page.getByText(t.problems.library_no_key.title)).toBeVisible();
   await expect(page.getByRole("link", { name: t.problems.library_no_key.action })).toHaveAttribute("href", "/integrations#zernio");
@@ -218,6 +220,8 @@ test("a teammate's saved ad and note stay, a changed note is never written over,
   await expect(other.getByRole("article")).toHaveCount(1);
   // The other tab of the search still holds the ad as saved: on the way back it knows better.
   await page.getByRole("link", { name: t.tabs.saved, exact: true }).click();
+  await expect(page).toHaveURL(/\/inspirations\/saved$/);
+  await expect(page.getByRole("article")).toHaveCount(1);
   await audit();
   await other.getByRole("article").getByRole("button", { name: t.card.remove }).click();
   await expect(other.getByRole("article")).toHaveCount(0);
