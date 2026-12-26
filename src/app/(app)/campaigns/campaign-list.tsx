@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { Tree, TreeFilters } from "@/lib/ads-tree";
 import { type FigureKey, onPhone, parseStats, STATS_COOKIE, TREE_VIEWS, type TreeView, VIEW_COOKIE } from "@/lib/tree-stats";
 import { setCookie, useCookie } from "@/lib/use-cookie";
+import { useRows } from "@/lib/use-rows";
 import { BulkStatus } from "./bulk-status";
 import { CampaignCard } from "./campaign-card";
 import { CampaignTable } from "./campaign-table";
@@ -60,6 +61,8 @@ export function CampaignList({ rows, total, listed, sort, dir, view, stats, maxB
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const picked = parseStats(useCookie(STATS_COOKIE, stats));
   const { level, here, changeable, accountId, currency } = context;
+
+  const drawn = useRows(rows);
 
   const chosen = rows.filter((r) => selected.has(r.id));
   const selection = {
@@ -124,10 +127,10 @@ export function CampaignList({ rows, total, listed, sort, dir, view, stats, maxB
 
       {view === "cards" ? (
         <ul aria-label={t(`levels.${level}`)} className="grid grid-cols-1 gap-5 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @7xl/main:grid-cols-4">
-          {rows.map((row) => item(row, (props) => <CampaignCard {...props} stats={figures} phone={onPhone(figures, picked)} />))}
+          {drawn.map((row) => item(row, (props) => <CampaignCard {...props} stats={figures} phone={onPhone(figures, picked)} />))}
         </ul>
       ) : (
-        <CampaignTable rows={rows} item={item} total={total} listed={listed} picked={picked} sort={sort} dir={dir} sortHref={sortHref} selection={selection} {...context} />
+        <CampaignTable rows={drawn} item={item} total={total} listed={listed} picked={picked} sort={sort} dir={dir} sortHref={sortHref} selection={selection} {...context} />
       )}
 
       {changeable && chosen.length > 0 && (

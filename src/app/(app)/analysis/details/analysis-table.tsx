@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 // Types only: the server modules stay out of the browser bundle.
 import type { AnalysisLevel, AnalysisRow, SortKey } from "@/lib/ad-analysis";
+import { useRows } from "@/lib/use-rows";
 import { BulkStatus } from "../../campaigns/bulk-status";
 import { ChangeControls } from "../../campaigns/change-controls";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead, stickyNameCell } from "../../campaigns/sticky-actions";
@@ -69,6 +70,8 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
   const router = useRouter();
   const [, navigate] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const drawn = useRows(rows);
 
   const shown = rows.filter((r) => selected.has(r.key));
   const allSelected = rows.length > 0 && shown.length === rows.length;
@@ -136,7 +139,7 @@ export function AnalysisTable({ accountId, level, currency, rows, sort, dir, sor
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((r) => {
+          {drawn.map((r) => {
             const link = href(r.key);
             const under = r.verdict.lane === "unknown";
             return (
