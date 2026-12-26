@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adAccount, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, user } from "@/db/schema";
+import { accountEvent, ad, adAccount, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, libraryAd, user } from "@/db/schema";
 import { dayRead } from "@/lib/ad-backfill";
 import { GOALS } from "@/lib/ad-goals";
+import { LIBRARY_ID } from "@/lib/ad-library-rows";
 import { removeVideoFiles } from "@/lib/ad-videos";
+import { copiedFlags } from "@/lib/copied-words";
 import { counted, otherObjective } from "@/lib/counted";
 import { leadKnowledge } from "@/lib/lead-access";
 import { db } from "@/lib/db";
@@ -19,7 +21,7 @@ import { todayIn } from "@/lib/stats";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MAX_PHOTO_PIXELS, MAX_PHOTO_SIDE, MIN_PHOTO_SIDE, TEXT_MODEL, UPLOAD } from "./constants";
 import { enforceLimits, type Flag } from "./enforce";
-import { imagePrompt, parseCopy, systemPrompt, userMessage } from "./prompt";
+import { imagePrompt, parseCopy, systemPrompt, type Taken, userMessage } from "./prompt";
 import { type Brief, briefSchema, type CopyPackage } from "./schema";
 import { autoName, briefOf, type Flow, flowSchema, joinShape, mergeOffer, NO_FLOW, type Offer, type OfferKey, pickShape, placeAfter } from "./steps";
 import { targetFor } from "./target";
@@ -166,18 +168,21 @@ export const briefInput = z.strictObject({
   hint: z.string().trim().max(500).optional(),
   /** The campaign and ad set it goes into: null takes it out of the ones it was asked for, left out changes nothing. */
   join: joinShape.nullable().optional(),
+  /** Another advertiser's ad whose idea it takes up (feature 031): null takes it away, left out changes nothing. */
+  inspirationId: z.string().regex(LIBRARY_ID).nullable().optional(),
 });
 export type BriefInput = z.input<typeof briefInput>;
 const offerShape = briefInput.pick({ name: true, goal: true, brief: true, accountId: true, referenceAdId: true, referenceCopy: true }).extend({ join: joinShape.nullable() });
 
+type SourceParts = { brief: Brief; referenceAdId: string | null; referenceCopy: string | null; inspirationId: string | null };
 /** What an ad's texts are written from, as one short value: another one asks for other texts. */
-export function sourceOf({ brief, referenceAdId, referenceCopy, flow }: { brief: Brief; referenceAdId: string | null; referenceCopy: string | null; flow: Flow }): string {
-  const parts = [flow.goal, Object.entries(briefOf(brief, flow)).sort(([a], [b]) => (a < b ? -1 : 1)), referenceAdId, referenceCopy || null, referenceAdId ? null : flow.upload];
+export function sourceOf({ brief, referenceAdId, referenceCopy, inspirationId, flow }: SourceParts & { flow: Flow }): string {
+  const parts = [flow.goal, Object.entries(briefOf(brief, flow)).sort(([a], [b]) => (a < b ? -1 : 1)), referenceAdId, referenceCopy || null, referenceAdId ? null : flow.upload, ...(inspirationId ? [inspirationId] : [])];
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
 /** Remembers what the newest texts were written from, before it changes; texts from before feature 029 do not know. A text a member wrote alone is for whatever the offer says. */
-export async function rememberSource(tx: Tx, row: { id: string; brief: Brief; referenceAdId: string | null; referenceCopy: string | null }, flow: Flow) {
+export async function rememberSource(tx: Tx, row: SourceParts & { id: string }, flow: Flow) {
   if (flow.textsFor) return;
   const [written] = await tx.select({ model: adCopyVersion.model }).from(adCopyVersion).where(eq(adCopyVersion.briefId, row.id)).orderBy(desc(adCopyVersion.n)).limit(1);
   if (written && written.model !== "own") flow.textsFor = sourceOf({ ...row, flow });
@@ -215,9 +220,12 @@ export async function getBrief(id: string) {
       updatedAt: adBrief.updatedAt,
       adName: ad.name,
       hasThumbnail: sql<boolean>`${ad.thumbnail} is not null`,
+      inspirationId: adBrief.inspirationId,
+      inspirationPage: libraryAd.pageName,
     })
     .from(adBrief)
     .leftJoin(ad, eq(ad.id, adBrief.referenceAdId))
+    .leftJoin(libraryAd, eq(libraryAd.id, adBrief.inspirationId))
     .where(eq(adBrief.id, id));
   if (!row) return null;
   const versions = await db
@@ -242,6 +250,8 @@ export async function getBrief(id: string) {
     brief: briefSchema.parse(row.brief),
     reference,
     referenceCopy: row.referenceCopy,
+    /** Another advertiser's ad whose idea it takes up. */
+    inspiration: row.inspirationId ? { id: row.inspirationId, pageName: row.inspirationPage ?? row.inspirationId } : null,
     updatedAt: row.updatedAt,
     flow: await flowOf(row),
     versions: versions.map((v) => ({ ...v, cost: Number(v.cost), pkg: v.pkg as CopyPackage, flags: v.flags as Flag[] })),
@@ -287,7 +297,7 @@ const offerOf = (row: { name: string; brief: Brief; referenceAdId: string | null
 
 /** The first step of an ad as it is kept, with which of its details the AI wrote and for which offer. */
 export type KeptOffer = { offer: Offer; filled: Flow["filled"]; filledFor: Flow["filledFor"]; /** The texts were written from something else. */ stale: boolean };
-export function keptOffer(row: { name: string; brief: Brief; referenceAdId: string | null; referenceCopy: string | null }, flow: Flow): KeptOffer {
+export function keptOffer(row: SourceParts & { name: string }, flow: Flow): KeptOffer {
   return { offer: offerOf(row, flow), filled: flow.filled, filledFor: flow.filledFor, stale: flow.textsFor !== null && flow.textsFor !== sourceOf({ ...row, flow }) };
 }
 
@@ -304,7 +314,7 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
   const onTheWay = offerShape.optional().safeParse(sent);
   if (!parsed.success || !known.success || !onTheWay.success || (id !== null && !isId(id))) return invalid;
   // `typed` is the offer alone: what else a save says must not count as a change of it, or it asks for other texts.
-  const { dropUpload, hint, join: asked, ...typed } = parsed.data;
+  const { dropUpload, hint, join: asked, inspirationId: taken, ...typed } = parsed.data;
   // One that was kept already was checked when it was chosen, and the fourth step reads it live.
   const newJoin = asked !== undefined && !(known.data && JSON.stringify(asked) === JSON.stringify(known.data.join));
   const target = newJoin && asked ? await targetFor(parsed.data.accountId ?? "", asked) : null;
@@ -314,6 +324,8 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     if (!found) return notFound;
   }
   return db.transaction(async (tx) => {
+    // Locked: one the clean-up took away meanwhile is as good as not chosen.
+    const [inspiration] = taken ? await tx.select({ id: libraryAd.id }).from(libraryAd).where(eq(libraryAd.id, taken)).for("key share") : [];
     const [row] = id === null ? [] : await tx.select().from(adBrief).where(eq(adBrief.id, id)).for("update");
     if (id !== null && !row) return notFound;
     const flow = row ? await flowOf(row, tx) : { ...NO_FLOW, hint: hint || null };
@@ -325,6 +337,7 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     const goal = target ? target.goal : offer.goal;
     const referenceCopy = offer.referenceCopy || null;
     const source = before && sourceOf({ ...before, flow });
+    const inspirationId = taken === undefined ? (before?.inspirationId ?? null) : (inspiration?.id ?? null);
     const ownName = before && autoName(briefOf(before.brief, flow));
     if (before) await rememberSource(tx, before, flow);
     // What the AI wrote stays, and is known to be for another offer.
@@ -339,8 +352,8 @@ export async function saveBrief(id: string | null, input: unknown, memberId: str
     if (referenceAdId || dropUpload) flow.upload = null;
     // A name nobody typed follows the offer.
     const name = offer.name && !(before && offer.name === before.name && offer.name === ownName) ? offer.name : autoName(briefOf(brief, flow));
-    const changed = source !== sourceOf({ brief, referenceAdId, referenceCopy, flow }) || (dropUpload && Boolean(row?.referenceImage));
-    const values = { name, brief, referenceAdId, referenceCopy, flow, updatedById: memberId, updatedAt: new Date(), ...((referenceAdId || dropUpload) && { referenceImage: null, referenceType: null }) };
+    const changed = source !== sourceOf({ brief, referenceAdId, referenceCopy, inspirationId, flow }) || (dropUpload && Boolean(row?.referenceImage));
+    const values = { name, brief, referenceAdId, referenceCopy, inspirationId, flow, updatedById: memberId, updatedAt: new Date(), ...((referenceAdId || dropUpload) && { referenceImage: null, referenceType: null }) };
     const kept = keptOffer(values, flow);
     if (row) {
       await tx.update(adBrief).set(values).where(eq(adBrief.id, row.id));
@@ -359,8 +372,8 @@ export async function duplicateBrief(id: string, copyOf: (name: string) => strin
   const { goal, accountId, hint, filled, filledFor, upload } = await flowOf(row);
   // In one statement: the example's picture (up to 10 MB) never leaves the database.
   const { rows } = await db.execute<{ id: string }>(sql`
-    insert into ad_brief (name, brief, reference_ad_id, reference_image, reference_type, reference_copy, flow, created_by_id, updated_by_id)
-    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, ${JSON.stringify({ ...NO_FLOW, goal, accountId, hint, filled, filledFor, upload })}::jsonb, ${memberId}, ${memberId}
+    insert into ad_brief (name, brief, reference_ad_id, reference_image, reference_type, reference_copy, inspiration_id, flow, created_by_id, updated_by_id)
+    select ${copyOf(row.name).slice(0, 200)}, brief, reference_ad_id, reference_image, reference_type, reference_copy, inspiration_id, ${JSON.stringify({ ...NO_FLOW, goal, accountId, hint, filled, filledFor, upload })}::jsonb, ${memberId}, ${memberId}
     from ad_brief where id = ${id} returning id`);
   return rows[0] ? { ok: true, id: rows[0].id } : notFound;
 }
@@ -385,7 +398,7 @@ export async function setUploadReference(id: string, upload: { bytes: Buffer; ty
   const image = type && withoutMetadata(upload.bytes, type);
   if (!type || !image) return { ok: false, error: "image_invalid" };
   return db.transaction(async (tx) => {
-    const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)).for("update");
+    const [row] = await tx.select({ id: adBrief.id, brief: adBrief.brief, referenceAdId: adBrief.referenceAdId, referenceCopy: adBrief.referenceCopy, inspirationId: adBrief.inspirationId, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)).for("update");
     if (!row) return notFound;
     const flow = await flowOf(row, tx);
     await rememberSource(tx, { ...row, brief: briefSchema.parse(row.brief) }, flow);
@@ -396,7 +409,7 @@ export async function setUploadReference(id: string, upload: { bytes: Buffer; ty
 }
 
 /** What an ad's texts are written from: the image as a data URI, and one value that stands for all of it (`source`). */
-export type CopySource = { brief: Brief; goal: Flow["goal"]; hint: string | null; image: string | null; reference: { copy: string | null; hasImage: boolean } | null; source: string };
+export type CopySource = { brief: Brief; goal: Flow["goal"]; hint: string | null; image: string | null; reference: { copy: string | null; hasImage: boolean } | null; taken: Taken | null; source: string };
 
 /** The brief with its goal and its reference as the prompt needs it. */
 export async function referenceFor(briefId: string): Promise<CopySource | null> {
@@ -412,9 +425,12 @@ export async function referenceFor(briefId: string): Promise<CopySource | null> 
       thumbnail: ad.thumbnail,
       thumbnailType: ad.thumbnailType,
       creative: ad.creative,
+      inspirationId: adBrief.inspirationId,
+      idea: libraryAd.idea,
     })
     .from(adBrief)
     .leftJoin(ad, eq(ad.id, adBrief.referenceAdId))
+    .leftJoin(libraryAd, eq(libraryAd.id, adBrief.inspirationId))
     .where(eq(adBrief.id, briefId));
   if (!row) return null;
   const [bytes, type] = row.referenceAdId ? [row.thumbnail, row.thumbnailType] : [row.upload, row.uploadType];
@@ -424,7 +440,7 @@ export async function referenceFor(briefId: string): Promise<CopySource | null> 
   const reference = row.referenceAdId || image || copy ? { copy, hasImage: Boolean(image) } : null;
   const flow = await flowOf(row);
   const brief = briefSchema.parse(row.brief);
-  return { brief: briefOf(brief, flow), goal: flow.goal, hint: flow.hint, image, reference, source: sourceOf({ brief, referenceAdId: row.referenceAdId, referenceCopy: row.copy, flow }) };
+  return { brief: briefOf(brief, flow), goal: flow.goal, hint: flow.hint, image, reference, taken: row.inspirationId ? { idea: row.idea } : null, source: sourceOf({ brief, referenceAdId: row.referenceAdId, referenceCopy: row.copy, inspirationId: row.inspirationId, flow }) };
 }
 
 /**
@@ -480,7 +496,15 @@ export async function winnerAds() {
 
 // ---- Copy
 
-/** Stores a new version of a brief (numbered under a lock on the brief); null when the brief is gone. */
+/** What of a package says word for word what the ad says whose idea its brief takes up, apart from our own offer. */
+export async function copiedFrom(briefId: string, pkg: Pick<CopyPackage, "ads" | "form">, on: Tx | typeof db = db): Promise<Flag[]> {
+  const [row] = await on.select({ brief: adBrief.brief, other: libraryAd.content }).from(adBrief).innerJoin(libraryAd, eq(libraryAd.id, adBrief.inspirationId)).where(eq(adBrief.id, briefId));
+  if (!row) return [];
+  const { bodies, titles, descriptions, captions } = row.other;
+  return copiedFlags(pkg, [...bodies, ...titles, ...descriptions, ...captions], Object.values(briefSchema.parse(row.brief)));
+}
+
+/** Stores a new version of a brief (numbered under a lock on the brief); null when the brief is gone. Words of another's ad are marked in every version, whoever wrote it. */
 export async function insertVersion(briefId: string, values: { content: CopyPackage; flags: Flag[]; edited: boolean; model: string; cost: number; createdById: string | null }, on: Tx | typeof db = db) {
   return on.transaction(async (tx) => {
     const [brief] = await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
@@ -491,7 +515,7 @@ export async function insertVersion(briefId: string, values: { content: CopyPack
       .where(eq(adCopyVersion.briefId, briefId));
     const [row] = await tx
       .insert(adCopyVersion)
-      .values({ briefId, n, ...values, cost: usd(values.cost) })
+      .values({ briefId, n, ...values, flags: [...values.flags, ...(await copiedFrom(briefId, values.content, tx))], cost: usd(values.cost) })
       .returning({ id: adCopyVersion.id });
     await tx.update(adBrief).set({ updatedAt: new Date() }).where(eq(adBrief.id, briefId));
     return row.id;
@@ -515,7 +539,7 @@ export async function generateCopy(source: CopySource, focus: string | null, { i
   const ledger = { id: reserved.ids[0] };
 
   const system = systemPrompt(source.goal);
-  const message = userMessage(source.brief, source.reference, focus || undefined);
+  const message = userMessage(source.brief, source.reference, focus || undefined, source.taken);
   let cost = 0;
   const done = async <T>(result: T) => (await settleCost(ledger, cost), result);
   const first = await infer(setting.key, { model: TEXT_MODEL, system, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) }, { onText, signal });
