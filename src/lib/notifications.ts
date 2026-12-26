@@ -386,7 +386,7 @@ async function sendRow(row: Row & { to?: Member[] }, round: Round): Promise<Deli
 /**
  * Sends the outbox, channel by channel: lead summaries first, then up to 20 pending rows. Email rows go to their
  * recipients in their language (team events: every active member; lead alerts: by each member's preference), Slack rows
- * to the team's webhook. What fails is tried again for 24 hours, only for the members it did not reach; a channel that is
+ * to the team's webhook. What fails is tried again for 24 hours (news of followed Pages for a week), only for the members it did not reach; a channel that is
  * down is left alone for a while (`settle`). Failures are logged by code only. Returns the rows claimed.
  */
 export async function sendPendingNotifications(send = sendSystemMails, post = postSlack): Promise<number> {
@@ -409,9 +409,9 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
       return null;
     }));
   const round: Round = { members, team, slackTarget, send, post };
-  // After a day an alert is no news any more, whatever held it back.
-  const { rowCount } = await db.execute(sql`update ${notification} set sent_at = now() where sent_at is null and created_at < now() - interval '24 hours'`);
-  if (rowCount) console.error(`notification: ${rowCount} given up after 24 hours`);
+  // After a day an alert is no news any more, whatever held it back; what competitors did is told only once, so it waits a week.
+  const { rowCount } = await db.execute(sql`update ${notification} set sent_at = now() where sent_at is null and created_at < now() - case when kind = 'library_news' then interval '7 days' else interval '24 hours' end`);
+  if (rowCount) console.error(`notification: ${rowCount} given up`);
   let claimed = 0;
   for (const channel of NOTIFICATION_CHANNELS) {
     // While the mail server waits to be confirmed, so does the mail; Slack goes on.

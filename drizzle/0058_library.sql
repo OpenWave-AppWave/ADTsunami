@@ -36,6 +36,7 @@ CREATE TABLE "library_page" (
 	"read_at" timestamp,
 	"first_read_at" timestamp,
 	"whole" boolean DEFAULT true NOT NULL,
+	"empty_since" timestamp,
 	"retry_at" timestamp,
 	"failures" integer DEFAULT 0 NOT NULL,
 	"error" text

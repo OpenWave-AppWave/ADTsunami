@@ -48,7 +48,7 @@ describe("libraryRow", () => {
     const strange = libraryRow(
       row({ page_name: 7, ad_delivery_start_time: "2026-02-31", ad_delivery_stop_time: "2026-12-01T10:00:00+0000", ad_creative_bodies: [null, "  ", "a\0b", { x: 1 }, "a\0b"], ad_creative_link_titles: "one", media: ["x", null], destination_urls: ["javascript:alert(1)", "not an address", 5], publisher_platforms: ["<b>"], eu_total_reach: "many" }),
     );
-    expect(strange).toMatchObject({ pageName: "100000000000001", startedOn: null, stopsOn: "2026-12-01", euReach: null, picture: null, content: { bodies: ["ab"], titles: [], hosts: [], platforms: [] } });
+    expect(strange).toMatchObject({ pageName: null, startedOn: null, stopsOn: "2026-12-01", euReach: null, picture: null, content: { bodies: ["ab"], titles: [], hosts: [], platforms: [] } });
     expect(libraryRow({ id: "1", page_id: "2" })).toMatchObject({ id: "1", pageId: "2", startedOn: null });
   });
 

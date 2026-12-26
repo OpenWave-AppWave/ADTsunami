@@ -134,7 +134,7 @@ export const isLongRunning = (ad: Pick<LibraryAd, "active" | "days">) => ad.acti
 // ---- Zernio's rows
 
 /** One ad as it is kept; `picture` is Meta's signed address, which stays on the server. */
-export type LibraryRow = { id: string; pageId: string; pageName: string; content: LibraryContent; startedOn: string | null; stopsOn: string | null; euReach: number | null; picture: string | null };
+export type LibraryRow = { id: string; pageId: string; pageName: string | null; content: LibraryContent; startedOn: string | null; stopsOn: string | null; euReach: number | null; picture: string | null };
 
 const MAX_TEXTS = 10;
 const texts = (value: unknown, max: number) =>
@@ -177,7 +177,7 @@ export function libraryRow(value: unknown): LibraryRow | null {
   return {
     id: adId,
     pageId,
-    pageName: (typeof row.page_name === "string" && toStorable(row.page_name.trim())) || pageId,
+    pageName: (typeof row.page_name === "string" && toStorable(row.page_name.trim())) || null,
     content: {
       bodies: texts(row.ad_creative_bodies, 5000),
       titles: texts(row.ad_creative_link_titles, 500),

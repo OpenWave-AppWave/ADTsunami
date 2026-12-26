@@ -65,7 +65,7 @@ const failing = (error: Extract<Outcome<LibraryPage>, { ok: false }>["error"]): 
 const query = (change: object = {}) => libraryQuery.parse({ q: `ogród ${randomUUID()}`, ...change });
 const find = async (now = NOON, change: object = {}, who = member) => searchLibrary(who, query(change), null, { now, search });
 const follow = async (pageId: string, who = member) => expect(await followPage(who, pageId, async () => {})).toEqual({ ok: true, pageId });
-const read = (now: Date, using = search) => readPages({ now, search: using });
+const read = (now: Date, using = search) => readPages({ clock: () => now, search: using });
 const stored = async (id: string) => (await db.select().from(libraryAd).where(eq(libraryAd.id, id)))[0];
 const events = async () => (await db.select({ type: accountEvent.type }).from(accountEvent).where(eq(accountEvent.actorId, member))).map((e) => e.type).filter((type) => type.startsWith("library"));
 const calls = (count: number, now: Date, by: "member" | "worker", memberId: string | null = null) => db.insert(libraryCall).values(Array.from({ length: count }, (_, i) => ({ at: new Date(now.getTime() - 50 * 60_000 + i * 1000), by, memberId })));
@@ -110,6 +110,18 @@ describe("a member's search", () => {
     expect(ended).toMatchObject({ ok: true, ads: [{ active: false, stoppedOn: null, days: null, content: { kind: "image" }, hasPicture: true }] });
     running = [{ id: "12", page: "1", stop: "2026-12-05" }, { id: "13", page: "1", stop: "2027-12-05" }];
     expect(await find(at(1), { status: "ended" })).toMatchObject({ ads: [{ stoppedOn: "2026-12-05", days: 4 }, { stoppedOn: null }] });
+  });
+
+  it("keeps the texts and the name of an ad that comes back without them", async () => {
+    running = [{ id: "1", page: "7" }];
+    await find();
+    await saveAd(member, "1");
+    const bare: typeof searchAdLibrary = async () => ({ ok: true, value: { rows: [libraryRow({ id: "1", page_id: "7", media: [], destination_urls: [] })!], cursor: null, cut: false } });
+    await searchLibrary(member, query(), null, { now: at(1), search: bare });
+    expect((await saved()).ads).toMatchObject([{ pageName: "Firma 7", content: { bodies: ["Tekst 1"], kind: "text", hosts: [] } }]);
+    await follow("7");
+    await read(at(1), bare);
+    expect(await competitors(at(1))).toMatchObject([{ name: "Firma 7" }]);
   });
 
   it("asks nobody without words, or for a link that leads to no Page", async () => {
@@ -168,6 +180,13 @@ describe("followed Pages", () => {
     expect(await followPage(member, "1000", queue)).toEqual({ ok: true, pageId: "1000" });
     expect(await followPage(member, "https://www.facebook.com/firma", queue)).toEqual({ ok: false, error: "library_page_link" });
     expect(queued).toHaveLength(1);
+    // Nobody got its mail any more: whoever follows it now does.
+    expect(await competitors()).toContainEqual(expect.objectContaining({ id: "1000", followedBy: "Ola" }));
+    expect(await followPage(other, "1000", queue)).toMatchObject({ ok: true });
+    expect(await competitors()).toContainEqual(expect.objectContaining({ id: "1000", followedBy: "Ola" }));
+    await db.update(user).set({ deactivatedAt: new Date() }).where(eq(user.id, member));
+    expect(await followPage(other, "1000", queue)).toMatchObject({ ok: true });
+    expect(await competitors()).toContainEqual(expect.objectContaining({ id: "1000", followedBy: "Jan" }));
     expect(await unfollowPage(member, "1000")).toEqual({ ok: true });
     expect(await unfollowPage(member, "1000")).toEqual({ ok: false, error: "not_found" });
     expect((await events()).filter((type) => type === "library_page_unfollowed")).toHaveLength(1);
@@ -199,23 +218,81 @@ describe("followed Pages", () => {
     expect((await competitor("7", at(2)))?.ads.find((ad) => ad.id === "1")).toMatchObject({ active: true, stoppedOn: null, endedAt: null, newAt: null });
   });
 
-  it("end no ad on one empty answer, a list cut short or a failure", async () => {
+  it("end no ad on one empty answer, however long ago they were seen, only on a second one on another day", async () => {
+    running = [{ id: "1", page: "7" }, { id: "2", page: "7" }];
+    const shown = running;
+    await follow("7");
+    await read(NOON);
+    await read(at(1), failing({ kind: "transient", code: "timeout" }));
+    running = [];
+    await read(at(2));
+    expect(await competitors(at(2))).toMatchObject([{ running: 2, ended7: 0, whole: true }]);
+    // They are back: the next empty answer is a first one again.
+    running = shown;
+    await read(at(3));
+    running = [];
+    await read(at(4));
+    expect(await competitors(at(4))).toMatchObject([{ running: 2, ended7: 0 }]);
+    await read(at(5));
+    expect(await competitors(at(5))).toMatchObject([{ running: 0, ended7: 2 }]);
+  });
+
+  it("take ads that ran long before for no news, also after an empty first answer", async () => {
+    await follow("7");
+    await read(NOON);
+    running = [{ id: "1", page: "7", since: "2026-10-01" }, { id: "2", page: "7", since: "2026-12-10" }];
+    await read(at(1));
+    expect((await competitor("7", at(1)))?.ads.filter((ad) => ad.newAt).map((ad) => ad.id)).toEqual(["2"]);
+    // Not read for three weeks: what began since the last reading is new all the same.
+    running.push({ id: "3", page: "7", since: "2026-12-12" });
+    await read(at(21));
+    expect((await competitor("7", at(21)))?.ads.filter((ad) => ad.newAt).map((ad) => ad.id).sort()).toEqual(["2", "3"]);
+  });
+
+  it("are read without the one Zernio refuses", async () => {
+    for (const id of ["1", "2", "3"]) {
+      await follow(id);
+      running.push({ id: `90${id}`, page: id });
+    }
+    await read(NOON);
+    asked = [];
+    const without3: typeof searchAdLibrary = async (key, request) => (request.pageIds?.includes("3") ? failing({ kind: "invalid", code: "zernio_platform_api_error" })(key, request) : search(key, request));
+    expect(await read(at(1), without3)).toBe(2);
+    expect(asked.map((r) => r.pageIds?.length)).toEqual([3, 1, 1, 1]);
+    expect(await competitors(at(1))).toMatchObject([{ id: "1", error: null, readAt: at(1).toISOString() }, { id: "2", error: null }, { id: "3", error: "library_unavailable", readAt: NOON.toISOString() }]);
+  });
+
+  it("count every search when it is made, and claim every Page when its turn comes", async () => {
+    for (let i = 1; i <= 25; i++) await follow(String(i));
+    let now = NOON;
+    const sent: number[] = [];
+    const slow: typeof searchAdLibrary = async (key, request) => {
+      sent.push(now.getTime());
+      now = new Date(now.getTime() + 60_000);
+      return search(key, request);
+    };
+    const clock = () => now;
+    const round = () => readPages({ clock, search: slow });
+    expect(await round()).toBe(13);
+    // Soon after the first hour: only those are free again that were made at its beginning.
+    now = at(0, 1.005);
+    await round();
+    expect(Math.max(...sent.map((end) => sent.filter((time) => time <= end && time > end - HOUR).length))).toBeLessThanOrEqual(20);
+    const [{ claimed }] = await db.select({ claimed: sql<number>`count(*) filter (where ${libraryCall.at} = ${NOON})::int` }).from(libraryCall);
+    expect(claimed).toBe(1);
+  });
+
+  it("end no ad on a list cut short or a failure", async () => {
     running = [{ id: "1", page: "7" }];
     await follow("7");
     await read(NOON);
-    await read(at(1), async (key, request) => ({ ...(await search(key, { ...request, pageIds: [] })) }));
-    expect((await stored("1")).active).toBe(true);
+    await read(at(1));
     await read(at(2), failing({ kind: "transient", code: "timeout" }));
     expect(await competitors(at(2))).toMatchObject([{ error: "library_unavailable", readAt: at(1).toISOString(), running: 1 }]);
     // It waits five minutes, then is due again; the error goes with the next good reading.
     expect(await read(at(2, 0.05))).toBe(0);
     expect(await read(at(2, 0.1), async () => ({ ok: true, value: { rows: [row({ id: "2", page: "7" })], cursor: null, cut: true } }))).toBe(1);
     expect(await competitors(at(2))).toMatchObject([{ error: null, whole: false, running: 2 }]);
-    running = [];
-    // The second empty one in a row counts.
-    await read(at(3));
-    await read(at(4));
-    expect((await stored("1")).active).toBe(false);
   });
 
   it("read at most 200 ads of a Page, and call none of them new that only came into view", async () => {
@@ -261,6 +338,8 @@ describe("the daily news", () => {
   }
   const slack = () => db.insert(appSetting).values({ name: "slack", value: JSON.stringify({ url: encryptSecret("https://hooks.slack.com/services/T/B/x", "app_setting:slack:url"), last4: "/B/x", locale: "pl" }) });
   const emailOf = async (id: string) => (await db.select({ email: user.email }).from(user).where(eq(user.id, id)))[0].email;
+  /** What began on the day it is first seen. */
+  const begun = (id: string, page: string, day: Date, body?: string): Ad => ({ id, page, since: day.toISOString().slice(0, 10), ...(body && { body }) });
   // The outbox works by the real clock.
   const now = new Date();
   now.setUTCHours(10, 0, 0, 0);
@@ -272,7 +351,7 @@ describe("the daily news", () => {
     await follow("8", other);
     await read(yesterday);
     expect(await queueNews(yesterday)).toBe(0);
-    running = [{ id: "3", page: "7", body: "Nowa\n reklama" }, { id: "4", page: "7" }, { id: "2", page: "8" }];
+    running = [begun("3", "7", now, "Nowa\n reklama"), begun("4", "7", now), { id: "2", page: "8" }];
     await read(now);
     expect((await Promise.all([queueNews(now), queueNews(now)])).sort()).toEqual([0, 1]);
     const { mails, posts } = await deliver();
@@ -290,7 +369,7 @@ describe("the daily news", () => {
     await follow("7");
     await read(yesterday);
     await queueNews(yesterday);
-    running = [{ id: "3", page: "7", body: "<!channel> tanio" }];
+    running = [begun("3", "7", now, "<!channel> tanio")];
     await read(now);
     expect(await queueNews(now)).toBe(1);
     const { mails, posts } = await deliver();
@@ -303,7 +382,7 @@ describe("the daily news", () => {
     await follow("7");
     await read(yesterday);
     await queueNews(yesterday);
-    running = [{ id: "3", page: "7" }];
+    running = [begun("3", "7", now)];
     await read(now);
     expect(await queueNews(now)).toBe(1);
     await unfollowPage(member, "7");
@@ -312,20 +391,33 @@ describe("the daily news", () => {
     expect(await db.select().from(notificationPause)).toEqual([]);
   });
 
+  it("are still sent after days without mail, within a week", async () => {
+    await follow("7");
+    await read(yesterday);
+    await queueNews(yesterday);
+    running = [begun("3", "7", now)];
+    await read(now);
+    await queueNews(now);
+    await db.update(notification).set({ createdAt: sql`now() - interval '6 days'` });
+    expect((await deliver()).mails).toHaveLength(1);
+    await db.update(notification).set({ sentAt: null, createdAt: sql`now() - interval '8 days'` });
+    expect((await deliver()).mails).toEqual([]);
+  });
+
   it("wait before nine for Pages that are not read yet, and carry on from the last message", async () => {
     const morning = (days: number, hour: number) => new Date(Date.UTC(2026, 11, 10 + days, hour - 1));
     await follow("7");
     await read(morning(0, 6.5));
     expect(await queueNews(morning(0, 6))).toBe(0);
     await queueNews(morning(0, 7));
-    running = [{ id: "1", page: "7" }];
+    running = [begun("1", "7", morning(1, 8))];
     expect(await queueNews(morning(1, 8))).toBe(0);
     await read(morning(1, 8));
     // Read after eight o'clock: still today's news.
     expect(await queueNews(morning(1, 8))).toBe(1);
     // A day on which the reading comes only after the news: the next message has it.
     expect(await queueNews(morning(2, 9))).toBe(0);
-    running.push({ id: "2", page: "7" });
+    running.push(begun("2", "7", morning(2, 11)));
     await read(morning(2, 11));
     await read(morning(3, 7));
     expect(await queueNews(morning(3, 7))).toBe(1);
@@ -375,6 +467,16 @@ describe("how long ads of others stay", () => {
     expect(await left(at(366))).toEqual(["2"]);
   });
 
+  it("90 days after somebody last worked on an ad of ours that takes up their idea", async () => {
+    running = [{ id: "1", page: "7" }];
+    await find();
+    const made = await saveBrief(null, { name: "", brief: { offer: "Ogrody" }, accountId: null, referenceAdId: null, referenceCopy: "", dropUpload: false, inspirationId: "1" }, member);
+    if (!made.ok) throw new Error(made.error);
+    await db.update(adBrief).set({ updatedAt: at(20) }).where(eq(adBrief.id, made.id));
+    expect(await left(at(109))).toEqual(["1"]);
+    expect(await left(at(111))).toEqual([]);
+  });
+
   it("while somebody saves one at the very moment of the clean-up, it stays or the member hears that it is gone", async () => {
     for (let i = 0; i < 8; i++) {
       running = [{ id: "1", page: "7" }];
@@ -398,7 +500,10 @@ it("keeps saved ads for the team, with whoever saved one first", async () => {
   running = [{ id: "1", page: "7" }, { id: "2", page: "8" }];
   await find();
   await Promise.all([saveAd(member, "1", "pierwszy"), saveAd(other, "2")]);
-  expect(await saveAd(other, "1", "drugi")).toEqual({ ok: true });
+  // A note is never dropped on the quiet; without one there is nothing to lose.
+  expect(await saveAd(other, "1", "drugi")).toEqual({ ok: false, error: "library_already_saved" });
+  expect(await saveAd(other, "1")).toEqual({ ok: true });
+  expect(await saveAd(other, "1", " pierwszy ")).toEqual({ ok: true });
   expect(await saveNote(other, "1", "wspólna")).toEqual({ ok: true });
   expect(await saveNote(other, "3", "x")).toEqual({ ok: false, error: "not_found" });
   expect(await saveAd(member, "999")).toEqual({ ok: false, error: "not_found" });
@@ -430,13 +535,15 @@ describe("pictures", () => {
     expect(fetched).toHaveLength(1);
   });
 
-  it("with an ended link wait for the next search, and with a fault of the server for the next try", async () => {
+  it("with an ended link wait for the next search, and with a passing fault for the next try", async () => {
     running = [{ id: "1", page: "7" }];
     await find();
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
     expect(await pictureOf("1", { fetch: async () => image, small: () => Promise.reject(new Error("ENOSPC")) })).toBeNull();
     expect((await stored("1")).pictureState).toBe("due");
-    expect(await pictureOf("1", { fetch: async () => null, small })).toBeNull();
+    expect(await pictureOf("1", { fetch: async () => "later", small })).toBeNull();
+    expect((await stored("1")).pictureState).toBe("due");
+    expect(await pictureOf("1", { fetch: async () => "gone", small })).toBeNull();
     expect(await stored("1")).toMatchObject({ pictureState: "none", pictureUrl: null });
     await find(at(1));
     expect((await stored("1")).pictureState).toBe("due");
@@ -581,7 +688,7 @@ describe("an ad of our own from another's idea", () => {
 
   it("goes on when the other ad is gone", async () => {
     const id = await inspired();
-    await pruneLibrary(at(8));
+    await pruneLibrary(new Date(Date.now() + 91 * DAY));
     expect(await getBrief(id)).toMatchObject({ inspiration: null });
     const [row] = await db.select({ inspirationId: adBrief.inspirationId }).from(adBrief).where(eq(adBrief.id, id));
     expect(row.inspirationId).toBeNull();

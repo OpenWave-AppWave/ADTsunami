@@ -1048,15 +1048,20 @@ export function isThumbnailUrl(value: string, env: Record<string, string | undef
   return Boolean(env.ADS_TEST_HOST) && url.hostname === env.ADS_TEST_HOST && (url.protocol === "http:" || url.protocol === "https:");
 }
 
-/** A creative image from Meta's CDN as bytes (no credentials, no redirects, ≤ `max` (1 MB), image types only), or null. */
-export async function fetchThumbnail(value: string, max = MAX_THUMBNAIL, timeoutMs = WORKER_TIMEOUT_MS): Promise<{ bytes: Buffer; type: ThumbnailType } | null> {
-  if (!isThumbnailUrl(value)) return null;
+export type Picture = { bytes: Buffer; type: ThumbnailType };
+
+/**
+ * A creative image from Meta's CDN as bytes (no credentials, no redirects, ≤ `max` (1 MB), image types only). `gone`: that
+ * address brings none; `later`: it may still, only the network or Meta failed just now.
+ */
+export async function fetchPicture(value: string, max = MAX_THUMBNAIL, timeoutMs = WORKER_TIMEOUT_MS): Promise<Picture | "gone" | "later"> {
+  if (!isThumbnailUrl(value)) return "gone";
   try {
-    const response = await fetch(value, { redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: THUMBNAIL_TYPES.join(", ") } });
+    const response = await fetch(value, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: THUMBNAIL_TYPES.join(", ") } });
     const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? null;
     if (response.status !== 200 || !isThumbnailType(type) || Number(response.headers.get("content-length") ?? 0) > max || !response.body) {
       await response.body?.cancel();
-      return null;
+      return response.status >= 500 || response.status === 429 ? "later" : "gone";
     }
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -1065,14 +1070,20 @@ export async function fetchThumbnail(value: string, max = MAX_THUMBNAIL, timeout
       size += chunk.value.byteLength;
       if (size > max) {
         await reader.cancel();
-        return null;
+        return "gone";
       }
       chunks.push(chunk.value);
     }
-    return size ? { bytes: Buffer.concat(chunks), type } : null;
+    return size ? { bytes: Buffer.concat(chunks), type } : "gone";
   } catch {
-    return null;
+    return "later";
   }
+}
+
+/** `fetchPicture` for whoever asks again anyway: the image, or null. */
+export async function fetchThumbnail(...args: Parameters<typeof fetchPicture>): Promise<Picture | null> {
+  const picture = await fetchPicture(...args);
+  return typeof picture === "string" ? null : picture;
 }
 
 const VIDEO_HOSTS = /(^|\.)(fbcdn\.net|facebook\.com|cdninstagram\.com)$/;

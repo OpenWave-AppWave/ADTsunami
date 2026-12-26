@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, appSetting, libraryAd, libraryCall, libraryPage, librarySaved, memberPreference, notification, user } from "@/db/schema";
+import { accountEvent, adBrief, appSetting, libraryAd, libraryCall, libraryPage, librarySaved, memberPreference, notification, user } from "@/db/schema";
 import { cut } from "@/lib/ad-generator/enforce";
 import {
   ideaSchema,
@@ -18,7 +18,7 @@ import {
   pageOfLink,
   runningDays,
 } from "@/lib/ad-library-rows";
-import { fetchThumbnail, isThumbnailUrl, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS } from "@/lib/ads-http";
+import { fetchPicture, isThumbnailUrl, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS } from "@/lib/ads-http";
 import { backoffMs } from "@/lib/ads-sync";
 import type { ProviderError } from "@/lib/ads-types";
 import { aiJson } from "@/lib/ai-text";
@@ -60,6 +60,7 @@ const NEWS_LATEST = 9;
 const FOUND_DAYS = 7;
 const UNFOLLOWED_DAYS = 30;
 const ENDED_DAYS = 365;
+const DRAFT_DAYS = 90;
 
 const notFound = { ok: false, error: "not_found" } as const;
 const invalid = { ok: false, error: "invalid" } as const;
@@ -105,12 +106,13 @@ async function allowance(on: Tx | typeof db, caller: Caller, now: Date): Promise
 type Search = typeof searchAdLibrary;
 type Read = { ok: true; value: Extract<Awaited<ReturnType<Search>>, { ok: true }>["value"] } | ({ ok: false } & Refused);
 
-/** One search within the limits: counted before it is sent, by one process at a time. Told to wait, web and worker both do. */
-async function ask(caller: Caller, request: LibraryRequest, now: Date, search: Search): Promise<Read> {
+/** One search within the limits: counted when it is sent, by one process at a time. Told to wait, web and worker both do. */
+async function ask(caller: Caller, request: LibraryRequest, clock: () => Date, search: Search): Promise<Read> {
   const setting = await zernioSetting();
   if (!setting) return { ok: false, error: "library_no_key", until: null };
   const counted = await db.transaction(async (tx): Promise<{ id: string } | Refused> => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('library_call'))`);
+    const now = clock();
     const { blocked } = await allowance(tx, caller, now);
     if (blocked) return blocked;
     const [call] = await tx.insert(libraryCall).values({ at: now, by: caller.by, memberId: caller.by === "member" ? caller.memberId : null }).returning({ id: libraryCall.id });
@@ -139,10 +141,15 @@ async function store(rows: LibraryRow[], active: boolean, now: Date, today: stri
   const values = [...byId.values()]
     // In one order, so that two searches that found the same ads do not wait for each other.
     .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .map(({ stopsOn, picture, ...row }) => {
+    .map(({ stopsOn, picture, pageName, ...row }) => {
       const url = picture && isThumbnailUrl(picture) ? picture : null;
-      return { ...row, active, stoppedOn: !active && stopsOn && stopsOn <= today ? stopsOn : null, pictureUrl: url, pictureState: url ? ("due" as const) : ("none" as const), firstSeenAt: now, lastSeenAt: now, keepUntil: after(now, FOUND_DAYS * DAY) };
+      return { ...row, pageName: pageName ?? row.pageId, active, stoppedOn: !active && stopsOn && stopsOn <= today ? stopsOn : null, pictureUrl: url, pictureState: url ? ("due" as const) : ("none" as const), firstSeenAt: now, lastSeenAt: now, keepUntil: after(now, FOUND_DAYS * DAY) };
     });
+  // What came without its texts keeps the known ones: a saved ad must not lose them.
+  const texts = sql.join(
+    ["bodies", "titles", "captions", "descriptions"].map((key) => sql.raw(`'${key}', case when jsonb_array_length(excluded.content->'${key}') = 0 then "library_ad"."content"->'${key}' else excluded.content->'${key}' end`)),
+    sql`, `,
+  );
   const newPicture = sql`${libraryAd.picture} is null and excluded.picture_url is not null`;
   await db
     .insert(libraryAd)
@@ -151,8 +158,8 @@ async function store(rows: LibraryRow[], active: boolean, now: Date, today: stri
       target: libraryAd.id,
       set: {
         pageId: sql`excluded.page_id`,
-        pageName: sql`excluded.page_name`,
-        content: sql`case when jsonb_typeof(excluded.content->'kind') = 'null' then excluded.content || jsonb_build_object('kind', ${libraryAd.content}->'kind', 'hosts', ${libraryAd.content}->'hosts') else excluded.content end`,
+        pageName: sql`case when excluded.page_name = excluded.page_id then ${libraryAd.pageName} else excluded.page_name end`,
+        content: sql`excluded.content || jsonb_build_object(${texts}) || case when jsonb_typeof(excluded.content->'kind') = 'null' then jsonb_build_object('kind', ${libraryAd.content}->'kind', 'hosts', ${libraryAd.content}->'hosts') else '{}' end`,
         startedOn: sql`coalesce(excluded.started_on, ${libraryAd.startedOn})`,
         stoppedOn: sql`case when not excluded.active then coalesce(excluded.stopped_on, ${libraryAd.stoppedOn}) end`,
         active: sql`excluded.active`,
@@ -234,7 +241,7 @@ export async function searchLibrary(memberId: string, query: LibraryQuery, curso
   for (const [k, { at }] of found) if (now.getTime() - at > FOUND_MS) found.delete(k);
   let known = found.get(key);
   if (!known) {
-    const result = await ask({ by: "member", memberId }, request, now, search);
+    const result = await ask({ by: "member", memberId }, request, () => now, search);
     if (!result.ok) return result;
     await store(result.value.rows, status === "active", now, todayOf(now));
     known = { at: now.getTime(), ids: [...new Set(result.value.rows.map((r) => r.id))], cursor: result.value.cursor };
@@ -304,14 +311,21 @@ export async function competitor(pageId: string, now = new Date()): Promise<{ pa
   return page ? { page, ads: await adsWhere(eq(libraryAd.pageId, pageId), now) } : null;
 }
 
-/** Follows a Page by its id or a pasted link. Errors: `library_page_link`, `library_too_many`. Following twice is fine. */
+/** Follows a Page by its id or a pasted link. Errors: `library_page_link`, `library_too_many`. Following twice is fine; a Page whose follower has left gets a new one. */
 export async function followPage(memberId: string, pageOrLink: string, queue: (pageId: string) => Promise<unknown> = queueLibrary): Promise<Result<{ pageId: string }>> {
   const pageId = isId(pageOrLink) ? pageOrLink : typeof pageOrLink === "string" ? pageOfLink(pageOrLink) : null;
   if (!pageId) return { ok: false, error: "library_page_link" };
   const result = await db.transaction(async (tx): Promise<Result<{ fresh: boolean }>> => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('library_page'))`);
-    const pages = await tx.select({ id: libraryPage.id }).from(libraryPage);
-    if (pages.some((p) => p.id === pageId)) return { ok: true, fresh: false };
+    const pages = await tx.select({ id: libraryPage.id, name: libraryPage.name, reader: user.id }).from(libraryPage).leftJoin(user, and(eq(user.id, libraryPage.followedById), isNull(user.deactivatedAt)));
+    const there = pages.find((p) => p.id === pageId);
+    if (there) {
+      if (!there.reader) {
+        await tx.update(libraryPage).set({ followedById: memberId }).where(eq(libraryPage.id, pageId));
+        await tx.insert(accountEvent).values({ type: "library_page_followed", actorId: memberId, detail: there.name });
+      }
+      return { ok: true, fresh: false };
+    }
     if (pages.length >= MAX_FOLLOWED) return { ok: false, error: "library_too_many" };
     const [known] = await tx.select({ name: libraryAd.pageName }).from(libraryAd).where(eq(libraryAd.pageId, pageId)).orderBy(desc(libraryAd.lastSeenAt)).limit(1);
     const name = known?.name ?? pageId;
@@ -340,6 +354,7 @@ export async function unfollowPage(memberId: string, pageId: string, now = new D
 
 const noteInput = z.string().trim().max(MAX_NOTE).transform((note) => toStorable(note, MAX_NOTE));
 
+/** Errors: `invalid`, `not_found`, and `library_already_saved` when somebody saved it with another note, which stays. */
 export async function saveAd(memberId: string, adId: string, note = ""): Promise<Result> {
   const text = noteInput.safeParse(note);
   if (!isId(adId) || !text.success) return invalid;
@@ -349,6 +364,10 @@ export async function saveAd(memberId: string, adId: string, note = ""): Promise
     if (!ad) return notFound;
     const [made] = await tx.insert(librarySaved).values({ adId, note: text.data, savedById: memberId }).onConflictDoNothing().returning({ adId: librarySaved.adId });
     if (made) await tx.insert(accountEvent).values({ type: "library_ad_saved", actorId: memberId, detail: `${ad.pageName} ${adId}` });
+    else if (text.data) {
+      const [there] = await tx.select({ note: librarySaved.note }).from(librarySaved).where(eq(librarySaved.adId, adId));
+      if (there?.note !== text.data) return { ok: false, error: "library_already_saved" };
+    }
     return { ok: true };
   });
 }
@@ -434,7 +453,7 @@ export async function ideaFor(adId: string): Promise<{ id: string; pageName: str
   const { takeOver, hook, promise, call } = ad.idea;
   // The AI was told to use its own words; what still quotes the ad does not go on.
   const others = textsOf(ad.content);
-  return { id: adId, pageName: ad.pageName, notes: cut([takeOver, hook, promise, call].filter((text) => text && !copiedPassage(text, others, [])).join("\n"), 500) };
+  return { id: adId, pageName: ad.pageName, notes: cut([takeOver, hook, promise, call].filter((text) => text && !copiedPassage(text, others, [])).join("\n"), 500).toWellFormed() };
 }
 
 // ---- Pictures
@@ -444,11 +463,11 @@ const pictures = new Map<string, Promise<Buffer | null>>();
 const waiting: (() => void)[] = [];
 let making = 0;
 
-type PictureDeps = { fetch?: typeof fetchThumbnail; small?: typeof smallPicture };
+type PictureDeps = { fetch?: typeof fetchPicture; small?: typeof smallPicture };
 
 /**
  * The small picture (JPEG, 240 px), fetched from Meta the first time; null when there is none. Only from Meta's own hosts
- * and up to 4 MB (`fetchThumbnail`); the whole picture is never kept.
+ * and up to 4 MB (`fetchPicture`); the whole picture is never kept.
  */
 export async function pictureOf(adId: string, deps: PictureDeps = {}): Promise<Buffer | null> {
   if (!isId(adId)) return null;
@@ -463,14 +482,16 @@ export async function pictureOf(adId: string, deps: PictureDeps = {}): Promise<B
 }
 
 /** A page of 25 ads asks for all of its pictures at once: a few are made at a time. */
-async function makePicture(adId: string, { fetch = fetchThumbnail, small = smallPicture }: PictureDeps): Promise<Buffer | null> {
+async function makePicture(adId: string, { fetch = fetchPicture, small = smallPicture }: PictureDeps): Promise<Buffer | null> {
   if (making >= PICTURES_AT_ONCE) await new Promise<void>((go) => waiting.push(go));
   else making++;
   try {
     const [row] = await db.select({ url: libraryAd.pictureUrl }).from(libraryAd).where(eq(libraryAd.id, adId));
     if (!row?.url) return null;
     const image = await fetch(row.url, MAX_MEDIA_IMAGE, MEMBER_TIMEOUT_MS);
-    const picture = image && (await small(image.bytes));
+    // The network or Meta failed: the link is tried again.
+    if (image === "later") return null;
+    const picture = image === "gone" ? null : await small(image.bytes);
     // The link has ended or shows no picture: the next search or reading that finds the ad brings another one.
     await db.update(libraryAd).set({ picture, pictureUrl: null, pictureState: picture ? "done" : "none" }).where(and(eq(libraryAd.id, adId), eq(libraryAd.pictureUrl, row.url)));
     return picture;
@@ -502,7 +523,8 @@ export async function fetchPictures(signal?: AbortSignal, deps: PictureDeps = {}
 
 // ---- The daily reading (worker, queue `ad-library`)
 
-type Reading = { now?: Date; search?: Search; signal?: AbortSignal };
+/** `clock`: a reading takes minutes, and the searches of the hour are counted by when each is made. */
+type Reading = { clock?: () => Date; search?: Search; signal?: AbortSignal };
 const readyAt = (now: Date) => or(isNull(libraryPage.retryAt), lte(libraryPage.retryAt, now));
 /** Not read since six this morning. */
 const dueAt = (now: Date) =>
@@ -512,7 +534,8 @@ const dueAt = (now: Date) =>
  * Reads the followed Pages that are due, as many as the worker's half of the hour's searches allows; the rest waits for
  * the next round. Pages with few ads share a request. `only`: one Page, just followed.
  */
-export async function readPages({ now = new Date(), search = searchAdLibrary, signal }: Reading = {}, only?: string): Promise<number> {
+export async function readPages({ clock = () => new Date(), search = searchAdLibrary, signal }: Reading = {}, only?: string): Promise<number> {
+  const now = clock();
   const { hour } = localTime(now, DEFAULT_TEAM_TIME_ZONE);
   const pages = await db
     .select({ id: libraryPage.id, readAt: libraryPage.readAt, running: sql<number>`(select count(*) from ${libraryAd} a where a.page_id = "library_page"."id" and a.active)::int` })
@@ -533,36 +556,45 @@ export async function readPages({ now = new Date(), search = searchAdLibrary, si
   let read = 0;
   for (const { ids, ads } of batches) {
     signal?.throwIfAborted();
-    const { left } = await allowance(db, { by: "worker" }, now);
+    const { left } = await allowance(db, { by: "worker" }, clock());
     // A list cut off by the limit is read from its start again: better not begun.
     if (left < Math.min(CALLS_A_READING, Math.ceil(ads / ADS_A_CALL))) break;
-    read += await readBatch(ids, { now, search, signal });
+    read += await readBatch(ids, { clock, search, signal });
   }
   return read;
 }
 
 /** The running ads of a few Pages; returns how many Pages were read. */
-async function readBatch(asked: string[], reading: Required<Pick<Reading, "now" | "search">> & Pick<Reading, "signal">): Promise<number> {
-  const { now, search, signal } = reading;
+async function readBatch(asked: string[], reading: Required<Pick<Reading, "clock" | "search">> & Pick<Reading, "signal">): Promise<number> {
+  const { clock, search, signal } = reading;
+  const now = clock();
   // The claim: another worker leaves them alone until this one said how it went.
   const claimed = await db.update(libraryPage).set({ retryAt: after(now, 15 * 60_000) }).where(and(inArray(libraryPage.id, asked), readyAt(now))).returning({ id: libraryPage.id });
   const ids = claimed.map((p) => p.id);
   if (!ids.length) return 0;
+  const eachAloneNow = async () => {
+    await db.update(libraryPage).set({ retryAt: null }).where(inArray(libraryPage.id, ids));
+    let read = 0;
+    for (const id of ids) read += await readBatch([id], reading);
+    return read;
+  };
   const rows: LibraryRow[] = [];
   let whole = true;
   let cursor: string | null = null;
   let calls = 0;
   do {
     signal?.throwIfAborted();
-    const result: Read = await ask({ by: "worker" }, { pageIds: ids, country: "ALL", status: "active", media: "all", language: "", cursor }, now, search);
+    const result: Read = await ask({ by: "worker" }, { pageIds: ids, country: "ALL", status: "active", media: "all", language: "", cursor }, clock, search);
     if (!result.ok) {
       const { error, until } = result;
+      // It may be about one of them, which must not hold up the others.
+      if (error === "library_unavailable" && ids.length > 1) return eachAloneNow();
       // The hour's searches are used up: nothing is wrong with the Page.
       if (error === "library_limit") await db.update(libraryPage).set({ retryAt: until ? new Date(until) : null }).where(inArray(libraryPage.id, ids));
       else
         await db
           .update(libraryPage)
-          .set({ error, failures: sql`${libraryPage.failures} + 1`, retryAt: until ? new Date(until) : sql`${now.toISOString()}::timestamp + least(${backoffMs(1)} * power(2, least(${libraryPage.failures}, 10)), ${6 * HOUR}) * interval '1 millisecond'` })
+          .set({ error, failures: sql`${libraryPage.failures} + 1`, retryAt: until ? new Date(until) : sql`${clock().toISOString()}::timestamp + least(${backoffMs(1)} * power(2, least(${libraryPage.failures}, 10)), ${6 * HOUR}) * interval '1 millisecond'` })
           .where(inArray(libraryPage.id, ids));
       return 0;
     }
@@ -574,20 +606,14 @@ async function readBatch(asked: string[], reading: Required<Pick<Reading, "now" 
     await store(ours, true, now, todayOf(now));
     cursor = value.cursor;
   } while (cursor && ++calls < CALLS_A_READING);
-  if (cursor && ids.length > 1) {
-    // Together they have more ads than one reading takes: each on its own then, as far as the limit goes.
-    await db.update(libraryPage).set({ retryAt: null }).where(inArray(libraryPage.id, ids));
-    let read = 0;
-    for (const id of ids) read += await readBatch([id], reading);
-    return read;
-  }
+  // Together they have more ads than one reading takes: each on its own then, as far as the limit goes.
+  if (cursor && ids.length > 1) return eachAloneNow();
   for (const id of ids) await settlePage(id, rows.filter((r) => r.pageId === id), whole && !cursor, now);
   return ids.length;
 }
 
 /** What a reading says about a Page: which ads are new and, only when the whole list was seen, which have ended. */
 async function settlePage(id: string, rows: LibraryRow[], whole: boolean, now: Date) {
-  const today = todayOf(now);
   await db.transaction(async (tx) => {
     // Let go meanwhile: its ads stay as a search would have left them.
     const [page] = await tx.select().from(libraryPage).where(eq(libraryPage.id, id)).for("update");
@@ -596,22 +622,20 @@ async function settlePage(id: string, rows: LibraryRow[], whole: boolean, now: D
     if (rows.length) {
       await tx
         .update(libraryAd)
-        // From a list cut short, an ad that has been running for a while only came into view.
-        .set({ followedSeenAt: whole && page.whole ? now : sql`case when ${libraryAd.startedOn} < ${today}::date - 7 then ${firstReadAt.toISOString()}::timestamp else ${now.toISOString()}::timestamp end` })
+        // One that began well before the last reading only came into view: that list was cut short, or empty by a fault.
+        .set({ followedSeenAt: sql`case when ${libraryAd.startedOn} < ${todayOf(page.readAt ?? now)}::date - 7 then ${firstReadAt.toISOString()}::timestamp else ${now.toISOString()}::timestamp end` })
         .where(and(inArray(libraryAd.id, rows.map((r) => r.id)), isNull(libraryAd.followedSeenAt)));
     }
-    if (whole) {
-      const missing = and(
-        eq(libraryAd.pageId, id),
-        // An empty answer may be a fault: only the second one in a row ends the ads it does not name.
-        lt(libraryAd.lastSeenAt, rows.length ? now : after(now, -30 * HOUR)),
-      );
+    // An empty answer may be a fault: it ends the ads it does not name only when the last one, on another day, was empty too.
+    const emptySince = rows.length ? null : (page.emptySince ?? (whole ? now : null));
+    if (whole && (rows.length || (emptySince && todayOf(emptySince) < todayOf(now)))) {
+      const missing = and(eq(libraryAd.pageId, id), lt(libraryAd.lastSeenAt, now));
       // The last day somebody saw it running; Meta does not say when it was stopped.
       const lastDay = sql`coalesce(${libraryAd.stoppedOn}, (${libraryAd.lastSeenAt} at time zone 'UTC' at time zone ${DEFAULT_TEAM_TIME_ZONE})::date)`;
       await tx.update(libraryAd).set({ active: false, stoppedOn: lastDay, followedEndedAt: now }).where(and(missing, isNotNull(libraryAd.followedSeenAt), isNull(libraryAd.followedEndedAt)));
       await tx.update(libraryAd).set({ active: false, stoppedOn: lastDay }).where(and(missing, eq(libraryAd.active, true)));
     }
-    await tx.update(libraryPage).set({ name: rows[0]?.pageName ?? page.name, readAt: now, firstReadAt, whole, retryAt: null, failures: 0, error: null }).where(eq(libraryPage.id, id));
+    await tx.update(libraryPage).set({ name: rows.find((r) => r.pageName)?.pageName ?? page.name, readAt: now, firstReadAt, whole, emptySince, retryAt: null, failures: 0, error: null }).where(eq(libraryPage.id, id));
   });
 }
 
@@ -712,7 +736,8 @@ export async function queueNews(now = new Date()): Promise<number> {
 
 /**
  * How long ads of others stay: 7 days after a search found them, 30 days after their Page was let go, one year after they
- * ended while it is followed, and saved ones until somebody takes them out. Their picture and idea go with them.
+ * ended while it is followed, and saved ones until somebody takes them out. One whose idea an ad of ours takes up stays at
+ * least until nobody worked on that for 90 days: its texts are compared with it. Their picture and idea go with them.
  */
 export async function pruneLibrary(now = new Date()): Promise<number> {
   await db.delete(libraryCall).where(lt(libraryCall.at, after(now, -25 * HOUR)));
@@ -721,6 +746,7 @@ export async function pruneLibrary(now = new Date()): Promise<number> {
   const { rowCount } = await db.delete(libraryAd).where(
     and(
       sql`not exists (select 1 from ${librarySaved} s where s.ad_id = ${libraryAd.id})`,
+      sql`not exists (select 1 from ${adBrief} b where b.inspiration_id = ${libraryAd.id} and b.updated_at > ${after(now, -DRAFT_DAYS * DAY).toISOString()}::timestamp)`,
       or(
         and(lt(libraryAd.keepUntil, now), sql`not ${isFollowed}`),
         and(isFollowed, or(lt(libraryAd.lastSeenAt, yearAgo), and(eq(libraryAd.active, false), lt(libraryAd.stoppedOn, todayOf(yearAgo))))),

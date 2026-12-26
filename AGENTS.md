@@ -287,7 +287,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   spend and leads shown beside it, and `Totals.otherSpend` says how much went elsewhere. Home, Statistics, digests and the API take a
   period's figures, changes and notes from one `scopeFigures` (`stats.ts`), which reads the days, the leads and `leadKnowledge` once.
 - The outbox (`notifications.ts`): one row per message and channel, claimed by moving `retry_at` ahead, `sent_at` only once it
-  went, so a killed worker loses none. What fails is tried for 24 hours, only for the members it did not reach (`waiting_for`); a channel
+  went, so a killed worker loses none. What fails is tried for 24 hours (news of followed Pages: a week), only for the members it did not reach (`waiting_for`); a channel
   that is down pauses as a whole (`notification_pause`) until the first message goes. `prepare` and `leadFacts` drop what is no
   longer true at every try. What waited goes out as a summary or a few a minute.
 - "We do not know" is not "none". `leadKnowledge` (`src/lib/lead-access.ts`) alone says, per ad that spent, whether its leads
@@ -394,14 +394,16 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Meta's Ad Library (feature 031) is read only through `searchAdLibrary`, one fixed kind of search. Every search is first counted
   in `library_call` (`ask` in `ad-library.ts`): 40 an hour for the team, 20 of them at most for the worker and 20 for one
   member; after a `429` everybody waits. The worker (queue `ad-library`, every quarter from 06:15) reads each followed Page once
-  a day. An ad has ended only when a whole list does not name it, and an empty list counts from the second day; the first
-  reading of a Page is no news. How long ads stay: `pruneLibrary` (7 days after a search, 30 after a Page was let go, a year after
-  the end on a followed Page, saved ones until somebody takes them out). What an ad says and shows is a stranger's:
-  `ad_snapshot_url` and whole target addresses are not kept, pictures come only from Meta's hosts (`fetchThumbnail`, up to 4 MB)
+  a day. An ad has ended only when a whole list does not name it, and an empty one counts only after another empty one on an
+  earlier day (`empty_since`); neither the first reading of a Page nor an ad that began a week before the last reading is news. How long ads stay: `pruneLibrary` (7 days after a search, 30 after a Page was let go, a year after
+  the end on a followed Page, saved ones until somebody takes them out, and none while an `ad_brief` worked on in the last 90 days
+  takes up its idea). What an ad says and shows is a stranger's:
+  `ad_snapshot_url` and whole target addresses are not kept, pictures come only from Meta's hosts (`fetchPicture`, up to 4 MB)
   and stay as 240 px copies at `/api/library/<id>/picture`, and none of it goes to the API or MCP.
 - Another's ad never becomes ours: `ad_brief.inspiration_id` gives the writing AI only the idea (`library_ad.idea`), never the ad's
   text, and no code may put `library_ad.picture` into `ad_image`, `ad_media` or a reference. A text that repeats 7 words in a row
-  is written once more, and `insertVersion` marks what still does (`copied_words`) in every version, also in a member's own words.
+  is written once more, and `insertVersion` marks what still does (`copied_words`) in every version, also in a
+  member's own words; `copiedPlaces` says which of it people would read (text, picture, new form).
 - AI campaign manager (feature 019, `src/lib/manager/`): `engine.ts` computes every recommendation in code (pure,
   thresholds in `manager_rules`) and stores its numbers in the row's snapshot; the AI (`src/lib/ai-text.ts`, Runware or
   OpenRouter as the team chose, metered in `generation_cost` per provider budget) only writes texts from numbers and

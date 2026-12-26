@@ -1,5 +1,5 @@
 {
-  "id": "dec1651f-5b50-4e4e-b78f-2b69f4b2f5bc",
+  "id": "8c2ce6fa-c2e9-4322-88f2-72356f5a1576",
   "prevId": "5d42cdbf-691e-4d32-ac09-6378f4b2f1b6",
   "version": "7",
   "dialect": "postgresql",
@@ -5760,6 +5760,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "empty_since": {
+          "name": "empty_since",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         },
         "retry_at": {
           "name": "retry_at",

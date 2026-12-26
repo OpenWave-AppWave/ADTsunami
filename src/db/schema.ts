@@ -1193,6 +1193,8 @@ export const libraryPage = pgTable("library_page", {
   firstReadAt: timestamp("first_read_at"),
   // Whether the last reading saw every running ad.
   whole: boolean("whole").notNull().default(true),
+  // Since when its readings bring no ad at all: only a second one on another day ends the ads it had.
+  emptySince: timestamp("empty_since"),
   retryAt: timestamp("retry_at"),
   failures: integer("failures").notNull().default(0),
   error: text("error"),

@@ -20,6 +20,7 @@ import {
   CAMPAIGN_TREE_FIELDS,
   CREATIVE_EDIT_FIELDS,
   DSA_FIELDS,
+  fetchPicture,
   fetchThumbnail,
   ForbiddenCall,
   isHostedLoginUrl,
@@ -760,6 +761,26 @@ describe("thumbnails (SR-005)", () => {
     vi.stubGlobal("fetch", fetch);
     expect(await fetchThumbnail("https://evil.example/a.png")).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchPicture (feature 031)", () => {
+  it("tells an address that brings no picture from one that failed just now, and follows no redirect", async () => {
+    const url = "https://scontent.fbcdn.net/a.png";
+    const asked: RequestInit[] = [];
+    const answers = (make: () => Response) => vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => (asked.push(init), make()));
+    for (const [status, result] of [[403, "gone"], [404, "gone"], [302, "gone"], [500, "later"], [503, "later"], [429, "later"]] as const) {
+      answers(() => new Response(null, { status, headers: { location: "http://169.254.169.254/", "content-type": "image/png" } }));
+      expect(await fetchPicture(url), String(status)).toBe(result);
+      expect(await fetchThumbnail(url)).toBeNull();
+    }
+    expect(asked.every((init) => init.redirect === "manual")).toBe(true);
+    expect(asked).toHaveLength(12);
+    answers(() => {
+      throw new DOMException("timed out", "TimeoutError");
+    });
+    expect(await fetchPicture(url)).toBe("later");
+    expect(await fetchPicture("https://evil.example/a.png")).toBe("gone");
   });
 });
 
