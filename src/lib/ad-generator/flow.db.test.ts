@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adAccountGoal, adAccountReach, adBrief, adCopyVersion, adDay, adImage, adMedia, adPublish, adset, appSetting, campaign, lead, managerBuild, metaConnection } from "@/db/schema";
+import { ad, adAccount, adAccountGoal, adAccountReach, adBrief, adCopyVersion, adDay, adImage, adMedia, adPublish, adset, appSetting, campaign, lead, libraryAd, managerBuild, metaConnection } from "@/db/schema";
 import type { AiJsonInput, aiJson } from "@/lib/ai-text";
 import { continuePublish } from "@/lib/ad-publish";
 import { db } from "@/lib/db";
@@ -382,6 +382,23 @@ describe("where and for how much", () => {
     expect(found).toMatchObject({ step: "check", flow: { imageId, place: { dailyBudget: "33" } } });
     expect(found.versions[0].pkg.form?.thankYou.headline).toBe("Super!");
     expect(await placeStart(memberId, id)).toMatchObject({ ok: true, draft: { dailyBudget: "33" } });
+  });
+
+  it("says with every save which words of the new form are those of the ad its idea comes from", async () => {
+    const { id } = await withPicture();
+    const theirs = "Zakładamy ogrody od pierwszego szkicu aż po ostatni kwiatek";
+    await db.insert(libraryAd).values({ id: "9200", pageId: "92", pageName: "Firma", content: { bodies: [`${theirs}.`], titles: [], captions: [], descriptions: [], hosts: [], platforms: [], languages: [], kind: "image" }, active: true, keepUntil: new Date(Date.now() + 86_400_000) }).onConflictDoNothing();
+    await db.update(adBrief).set({ inspirationId: "9200" }).where(eq(adBrief.id, id));
+    const start = await placeStart(memberId, id);
+    if (!start.ok) throw new Error(start.error);
+    const place = { ...start.draft, form: { kind: "new" as const, name: "Nowy", privacyUrl: "https://ogrody.example/rodo", questions: [] } };
+    const words = { introHeadline: "Wycena", introText: `${theirs}!`, thanksHeadline: "Dziękujemy", thanksText: "Oddzwonimy.", thanksButton: "Strona" };
+    const save = (form: typeof words | null, at: typeof place | (Omit<typeof place, "form"> & { form: { kind: "existing"; id: string } }) = place) => savePlace(id, memberId, { accountId: ACCOUNT, place: at, words: form });
+    expect(await save(words)).toMatchObject({ ok: true, copied: [theirs] });
+    // Saved again unchanged, then for a form that is there already, then in own words.
+    expect(await save(words)).toMatchObject({ ok: true, copied: [theirs] });
+    expect(await save(null, { ...place, form: { kind: "existing", id: "6241" } })).toMatchObject({ ok: true, copied: [] });
+    expect(await save({ ...words, introText: "Dwa krótkie pytania." })).toMatchObject({ ok: true, copied: [] });
   });
 
   it("keeps what another member saved meanwhile until this one decides", async () => {

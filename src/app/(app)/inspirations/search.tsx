@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import { EmptyState } from "@/components/empty-state";
 import { Field } from "@/components/field";
 import { FilterMore } from "@/components/filter-more";
@@ -17,6 +18,7 @@ import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
 import { libraryMarksAction } from "./actions";
+import { cardId, focusOn } from "./browser";
 import { type Change, LibraryCards } from "./cards";
 import { Reading } from "./head";
 import { LibraryProblem } from "./problem";
@@ -113,7 +115,9 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
     startAdding(async () => {
       if (!answer?.cursor) return;
       const found = await ask(query, answer.cursor);
-      setAnswers((all) => ({ ...all, [key]: added(all[key], found) }));
+      // The new cards are there before one of them takes the focus.
+      flushSync(() => setAnswers((all) => ({ ...all, [key]: added(all[key], found) })));
+      if (found.ok) focusOn(cardId(ads.length));
     });
 
   // Only the question on the screen: another one on its way hides nothing.
@@ -132,7 +136,8 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
         className="grid gap-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) go({ ...next, q: (new FormData(e.currentTarget).get("q") as string).trim() });
+          // Also while another search runs: the new words take its place on the screen.
+          if (!navigating) go({ ...next, q: (new FormData(e.currentTarget).get("q") as string).trim() });
         }}
       >
         <div className="grid gap-2">
@@ -160,7 +165,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
           <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-text-secondary">
             {t("examples")}
             {EXAMPLES.map((example) => (
-              <Button key={example} type="button" variant="link" className="px-0" onClick={() => !busy && go({ ...next, q: t(`example.${example}`) })}>
+              <Button key={example} type="button" variant="link" className="px-0" onClick={() => !navigating && go({ ...next, q: t(`example.${example}`) })}>
                 {t(`example.${example}`)}
               </Button>
             ))}
@@ -186,7 +191,7 @@ export function LibrarySearch({ query, firstOrder, blocked, today, countries, la
             </div>
           </FilterMore>
           <p role="status" className="basis-full text-sm text-text-secondary empty:hidden">
-            {changed && !busy ? t("changed") : null}
+            {changed && !navigating ? t("changed") : null}
           </p>
         </div>
       </form>

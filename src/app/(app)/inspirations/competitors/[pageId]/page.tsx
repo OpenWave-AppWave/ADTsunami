@@ -15,7 +15,8 @@ import { DEFAULT_TEAM_TIME_ZONE, localTime } from "@/lib/report-period";
 import { requireMember } from "@/lib/session";
 import { KeptCards } from "../../cards";
 import { Reading } from "../../head";
-import { MoreLink, shownOf } from "../../more-link";
+import { MoreLink } from "../../more-link";
+import { shownOf } from "../../steps";
 import { isWaiting, PageState } from "../page-state";
 import { StopFollowing } from "./stop-following";
 

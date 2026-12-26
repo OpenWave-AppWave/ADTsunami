@@ -68,10 +68,10 @@ export default async function AdPage({ params, searchParams }: Props) {
       }>
       {live ? (
         <Suspense key={step} fallback={<Reading />}>
-          <Content ad={ad} memberId={user.id} version={version} />
+          <Content ad={ad} memberId={user.id} version={version} openForm={query.open === "form"} />
         </Suspense>
       ) : (
-        <Content ad={ad} memberId={user.id} version={version} />
+        <Content ad={ad} memberId={user.id} version={version} openForm={false} />
       )}
     </Frame>
   );
@@ -91,13 +91,13 @@ async function Target({ ad, join, href }: { ad: BriefDetail; join: NonNullable<R
   );
 }
 
-const COPIED_AT = { passage: { step: "text", label: "toText" }, picture: { step: "image", label: "toPicture" }, form: { step: "place", label: "toForm" } } as const;
+const COPIED_AT = { passage: { step: "text", label: "toText" }, picture: { step: "image", label: "toPicture" }, form: { step: "place&open=form", label: "toForm" } } as const;
 
 /** After the texts: what still stands word for word in the ad the idea comes from, wherever people would read it. */
 async function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
   const t = await getTranslations("newAd");
-  // The form is made at the fourth step: before it there is nowhere to correct one.
-  const notes = copiedPlaces(ad).filter(({ where }) => where !== "form" || step !== "image");
+  // The form is made at the fourth step, which says it beside the form itself.
+  const notes = copiedPlaces(ad).filter(({ where }) => where !== "form" || step === "check");
   if (!notes.length) return null;
   return (
     <div className="grid max-w-prose gap-5">
@@ -115,7 +115,7 @@ async function Copied({ ad, step }: { ad: BriefDetail; step: Step }) {
   );
 }
 
-type StepProps = { ad: BriefDetail; memberId: string; version: string | null };
+type StepProps = { ad: BriefDetail; memberId: string; version: string | null; openForm: boolean };
 
 const CONTENT = { offer: Offer, text: Texts, image: Pictures, place: Place, check: Check };
 
@@ -216,12 +216,12 @@ async function Stopped({ error, back }: { error: string; back: string }) {
 
 const readsLeft = (memberId: string) => allow(`publish-read:${memberId}`, 30, 60_000);
 
-async function Place({ ad, memberId }: StepProps) {
+async function Place({ ad, memberId, openForm }: StepProps) {
   const back = `/generator/${ad.id}?step=image`;
   if (!readsLeft(memberId)) return <Stopped error="rate_limited" back={back} />;
   const start = await withoutQueryValues(placeStart(memberId, ad.id));
   // Fields start from what is kept: another place kept meanwhile is another form.
-  if (start.ok) return <PlaceStep key={JSON.stringify([start.draft, start.words, start.mark])} id={ad.id} start={start} />;
+  if (start.ok) return <PlaceStep key={JSON.stringify([start.draft, start.words, start.mark])} id={ad.id} start={start} copied={copiedPlaces(ad).flatMap(({ where, passage }) => (where === "form" ? [passage] : []))} openForm={openForm} />;
   if (start.error !== "account_unavailable" || ad.flow.accountId) return <Stopped error={start.error} back={back} />;
   const t = await getTranslations("newAd.noAccounts");
   return (

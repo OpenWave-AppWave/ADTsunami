@@ -12,6 +12,7 @@ import { withoutQueryValues } from "@/lib/db";
 import { slackWebhook } from "@/lib/lead-alerts";
 import { requireMember } from "@/lib/session";
 import { smtpStatus } from "@/lib/system-mail";
+import { FOLLOWED } from "../browser";
 import { Head } from "../head";
 import { FollowForm } from "./follow-form";
 import { NewsSettings } from "./news-settings";
@@ -38,7 +39,7 @@ export default async function CompetitorsPage() {
   return (
     <div className="grid gap-10">
       {pages.some(isWaiting) && <AutoRefresh everyMs={5000} />}
-      <AfterStopping heading="followed-title" />
+      <AfterStopping />
       <Head intro={t("intro")} />
       {problem && <RetryProblem error={problem} />}
       {pages.length === 0 && (
@@ -53,8 +54,8 @@ export default async function CompetitorsPage() {
         />
       )}
       {pages.length > 0 && (
-        <section aria-labelledby="followed-title" className="grid max-w-work gap-3">
-          <h2 id="followed-title" tabIndex={-1} className="text-base font-medium tabular-nums outline-none">
+        <section aria-labelledby={FOLLOWED} className="grid max-w-work gap-3">
+          <h2 id={FOLLOWED} tabIndex={-1} className="text-base font-medium tabular-nums outline-none">
             {t("list", { count: pages.length, max: MAX_FOLLOWED })}
           </h2>
           <ul className="grid border-t border-border">

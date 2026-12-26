@@ -27,7 +27,7 @@ import { savePlaceAction } from "./actions";
 import { useAdsetFacts } from "./adset-facts";
 import { FormLook } from "./form-look";
 import { type Saved, unanswered, useAutosave } from "./live";
-import { Elsewhere, Fold, Line, SaveNote, StepBar, useGo } from "./parts";
+import { CopiedNote, Elsewhere, Fold, Line, SaveNote, StepBar, useGo } from "./parts";
 
 const codesOf = (typed: string) => [...new Set(typed.split(/[\s,;]+/).filter(Boolean).map((c) => c.toUpperCase()))];
 
@@ -35,7 +35,7 @@ const codesOf = (typed: string) => [...new Set(typed.split(/[\s,;]+/).filter(Boo
 const outdated = new WeakSet<PlaceStart>();
 
 /** The fourth step, opened anew when the member takes what somebody else kept there. */
-export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
+export function PlaceStep({ id, start, copied, openForm }: { id: string; start: PlaceStart; /** Words of the new form that are those of the ad its idea comes from. */ copied: string[]; /** The member comes to correct the form. */ openForm: boolean }) {
   const router = useRouter();
   const [round, setRound] = useState(0);
   const [reloading, startReload] = useTransition();
@@ -44,11 +44,11 @@ export function PlaceStep({ id, start }: { id: string; start: PlaceStart }) {
       router.refresh();
       setRound((n) => n + 1);
     });
-  return <PlaceForm key={round} id={id} start={start} reloading={reloading} onReload={reload} />;
+  return <PlaceForm key={round} id={id} start={start} copied={copied} openForm={openForm} reloading={reloading} onReload={reload} />;
 }
 
 /** Step 4: the Page, the campaign, the daily budget and the site an ad sends people to; the audience and the form, the pixel or the chat are chosen already and stand as one line each. */
-function PlaceForm({ id, start, reloading, onReload }: { id: string; start: PlaceStart; reloading: boolean; onReload: () => void }) {
+function PlaceForm({ id, start, copied: before, openForm, reloading, onReload }: { id: string; start: PlaceStart; copied: string[]; openForm: boolean; reloading: boolean; onReload: () => void }) {
   const { goal, account, campaigns, pixels, draft, suggestion, language, proposal } = start;
   const leads = goal === "leads";
   const opensSite = goal === "traffic" || goal === "sales";
@@ -86,7 +86,13 @@ function PlaceForm({ id, start, reloading, onReload }: { id: string; start: Plac
   const [app, setApp] = useState<ChatApp>(draft.chat?.app ?? "messenger");
   const [greeting, setGreeting] = useState(draft.chat?.greeting ?? "");
   const [asks, setAsks] = useState(Array.from({ length: CHAT_LIMITS.questions }, (_, i) => draft.chat?.questions[i] ?? ""));
-  const [opened, setOpened] = useState<"audience" | "form" | "pixel" | "chat" | null>(null);
+  const [opened, setOpened] = useState<"audience" | "form" | "pixel" | "chat" | null>(openForm && leads ? "form" : null);
+  const [copied, setCopied] = useState(before);
+  const toForm = useRef(openForm && leads);
+  useEffect(() => {
+    if (toForm.current) document.getElementById("ad-form")?.focus();
+    toForm.current = false;
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [reading, startReading] = useLongTask();
   const [saving, startSaving] = useLongTask();
@@ -219,6 +225,7 @@ function PlaceForm({ id, start, reloading, onReload }: { id: string; start: Plac
       return elsewhere ? "conflict" : "failed";
     }
     known.current = result.mark;
+    setCopied(result.copied);
     outdated.add(start);
     setError(null);
     return "saved";
@@ -391,6 +398,10 @@ function PlaceForm({ id, start, reloading, onReload }: { id: string; start: Plac
           </Line>
         )}
 
+        {/* Here and not above the step: it changes with every save, and only a page drawn anew would change there. */}
+        <div role="status" className="grid max-w-prose gap-4 empty:hidden">
+          {leads && !formId && copied.map((passage) => <CopiedNote key={passage} where="form" passage={passage} />)}
+        </div>
         {leads && (
           <Line
             label={t("form.title")}

@@ -11,6 +11,7 @@ import { joinableAdset, type JoinableCampaign, type PageTarget, previewPublish, 
 import { CHAT_APPS, type ChatApp, completeFor, nextDay, type Place, placeInput, proposalOf, type PublishInput, publishInput, type PublishPlan, SALE_EVENTS } from "@/lib/ad-publish-plan";
 import type { AdPixel } from "@/lib/ads-types";
 import { aiTextStatus } from "@/lib/ai-text";
+import { copiedPlaces } from "@/lib/copied-words";
 import { db } from "@/lib/db";
 import { imageSize } from "@/lib/image-metadata";
 import { FORM_LIMITS } from "@/lib/lead-form";
@@ -151,7 +152,7 @@ export const ownAd = (text: AdText, { offer }: Pick<Brief, "offer">): Written =>
 const packageOf = (ads: Written[], text: AdText, { language }: Brief, goal: Goal): CopyPackage => ({ analysis: null, hooks: [], ads, form: goal === "leads" ? proposalOf({ form: null }, text, language) : null });
 
 const versionIn = async (id: string, versionId: string, on: Tx | typeof db = db) =>
-  (await on.select({ pkg: adCopyVersion.content, model: adCopyVersion.model, edited: adCopyVersion.edited, createdById: adCopyVersion.createdById, createdAt: adCopyVersion.createdAt }).from(adCopyVersion).where(and(eq(adCopyVersion.id, versionId), eq(adCopyVersion.briefId, id))))[0];
+  (await on.select({ pkg: adCopyVersion.content, flags: adCopyVersion.flags, model: adCopyVersion.model, edited: adCopyVersion.edited, createdById: adCopyVersion.createdById, createdAt: adCopyVersion.createdAt }).from(adCopyVersion).where(and(eq(adCopyVersion.id, versionId), eq(adCopyVersion.briefId, id))))[0];
 
 /** A version with one thing of an existing one changed: versions never change, a correction is a new one. */
 export async function corrected(id: string, memberId: string | null, from: { pkg: CopyPackage; model: string }, change: Partial<CopyPackage>, goal: Goal, on: Tx | typeof db = db): Promise<string | null> {
@@ -611,7 +612,7 @@ const withFormWords = (form: FormProposal, words: FormWords): FormProposal => ({
  * version. Refused when the step is not what the page started from (`known`), or the ad was created since; by itself
  * (`auto`) nothing is kept while the ad is being created either. Answers what the next save starts from.
  */
-export async function savePlace(id: string, memberId: string, choice: z.input<typeof placeChoice>): Promise<Result<{ mark: string }>> {
+export async function savePlace(id: string, memberId: string, choice: z.input<typeof placeChoice>): Promise<Result<{ mark: string; /** Words of the new form that are those of the ad its idea comes from. */ copied: string[] }>> {
   return db.transaction(async (tx) => {
     // A publish starts under the same lock.
     const locked = await lockedAd(tx, id);
@@ -648,7 +649,8 @@ export async function savePlace(id: string, memberId: string, choice: z.input<ty
     const kept = await keepFlow(id, { ...next, pick: { ...pick, versionId } }, memberId, tx);
     if (!kept.ok) return kept;
     const made = versionId === pick.versionId ? version : await versionIn(id, versionId, tx);
-    return { ok: true, mark: markOf({ goal, ...next }, made ? proposalOf(made.pkg, text, language) : proposal, publish) };
+    const copied = made ? copiedPlaces({ flow: { goal, pick: { ...pick, versionId }, imageId: null, place: next.place }, versions: [{ id: versionId, ...made }], images: [] }) : [];
+    return { ok: true, mark: markOf({ goal, ...next }, made ? proposalOf(made.pkg, text, language) : proposal, publish), copied: copied.flatMap(({ where, passage }) => (where === "form" ? [passage] : [])) };
   });
 }
 

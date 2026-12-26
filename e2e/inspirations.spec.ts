@@ -84,6 +84,7 @@ test("words find ads; the address keeps the search, and the next page joins the 
   const spent = value("select count(*) from library_call;");
   await button(t.more).click();
   await found(31);
+  await expect(page.locator("#library-card-25")).toBeFocused();
   await expect(button(t.more)).toHaveCount(0);
   await expect(page.getByText(t.problems.library_wait.title)).toHaveCount(0);
   await expect(cards().first()).toContainText("Running for 108 days");
@@ -114,6 +115,22 @@ test("a changed filter waits for the button, and a link to a company finds its a
   await expect(cards("Trawnik Pro")).toHaveCount(3, { timeout: 20_000 });
   await search("https://www.facebook.com/somebody");
   await expect(page.locator("#library-words-error")).toHaveText(en.errors.library_words);
+});
+
+test("other words typed while a search runs take its place", async () => {
+  await page.route("**/api/run/searchLibrary", async (route) => {
+    if (route.request().postData()?.includes("ogrod")) await new Promise((later) => setTimeout(later, 4000));
+    await route.continue();
+  });
+  await page.goto("/inspirations");
+  await search("ogrod");
+  await expect(page).toHaveURL(/q=ogrod$/);
+  await words().fill("kuchnia");
+  await button(t.search.submit).click();
+  await expect(page).toHaveURL(/q=kuchnia$/);
+  await expect(cards("Studio Kuchni")).toHaveCount(2, { timeout: 20_000 });
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(cards("Studio Kuchni")).toHaveCount(2);
 });
 
 test("the words of others are only text, and a missing picture is said", async () => {
@@ -258,6 +275,7 @@ test("a failed reading can be tried again once the cause is gone", async () => {
   await button(t.problems.retry).click();
   await expect(toasts(page).getByText(t.problems.retrying)).toBeVisible();
   await expect(page.getByText(t.problems.library_no_card.title, { exact: true })).toHaveCount(0);
+  await expect(page.locator("#followed-title")).toBeFocused();
   await expect.poll(() => value("select read_at > now() - interval '1 hour' and error is null from library_page;"), { timeout: 30_000 }).toBe("t");
 });
 
@@ -271,6 +289,7 @@ test("a long list opens 50 at a time, with counts of all, and a company let go l
   await expect(cards()).toHaveCount(100);
   await page.getByRole("link", { name: t.more, exact: true }).click();
   await expect(cards()).toHaveCount(120);
+  await expect(page.locator("#library-card-100")).toBeFocused();
   await expect(page.getByRole("link", { name: t.more, exact: true })).toHaveCount(0);
 
   await page.goto("/inspirations?q=robot");
@@ -319,4 +338,79 @@ test("an idea becomes an own ad, and words of the other ad are marked until they
   await page.getByRole("link", { name: en.newAd.steps.text.short }).click();
   await expect(step(page, "text")).toBeVisible();
   await expect.poll(() => value(`select inspiration_id is null and flow ->> 'hint' is null from ad_brief where created_by_id = (select id from "user" where email = '${member.email}');`)).toBe("t");
+});
+
+test("a picture just ordered is the chosen one, and the form's mark follows the words as they are saved", async () => {
+  test.setTimeout(240_000);
+  const n = en.newAd;
+  const theirs = "Odpowiedz na 2 pytania, a przygotujemy bezpłatną wycenę";
+  // Alone the spec has no ad account; in the chain the ones before it left some.
+  if (value("select count(*) from ad_account where tracked;") === "0") {
+    const meta = page.getByRole("region", { name: "Meta Ads (native)" });
+    await page.goto("/integrations");
+    // Fields filled before the page is awake would be empty again.
+    await page.waitForLoadState("networkidle");
+    await meta.getByLabel("App ID", { exact: true }).fill("1234567890");
+    await meta.getByLabel("App secret", { exact: true }).fill("0123456789abcdef0123456789abcdef");
+    await meta.getByLabel("Access token", { exact: true }).fill("EAABfakeGoodToken0000000000000001");
+    await meta.getByLabel("Your ADTsunami password").fill(member.password);
+    await meta.getByRole("button", { name: "Check and save" }).click();
+    await expect(meta.getByText(en.integrations.meta.changes.ok)).toBeVisible();
+    await page.goto("/accounts");
+    await page.getByRole("checkbox", { name: "Track Sklep Online" }).check();
+    await expect(page.getByRole("checkbox", { name: "Track Sklep Online" })).toBeChecked();
+  }
+  await library({ ads: [{ id: "950001", pageId: "70002", days: 9, body: `Storczyki. ${theirs}.` }] });
+  await page.goto("/inspirations?q=storczyki");
+  await cards().getByRole("button", { name: t.card.takeApart }).click();
+  await page.getByRole("link", { name: t.idea.own }).click({ timeout: 30_000 });
+  await page.getByLabel(n.offer.label, { exact: true }).fill("Automatic watering and a robot mower, installed in one day.");
+  await nextStep(page, "text", n.offer.write);
+  await expect(page.getByRole("radio").first()).toBeChecked({ timeout: 60_000 });
+  await nextStep(page, "image");
+
+  const pictures = page.getByRole("group", { name: n.image.legend }).getByRole("radio");
+  const order = () => page.getByRole("button", { name: "Generate a picture" }).click();
+  const finished = async (count: number) => expect(pictures).toHaveCount(count, { timeout: 60_000 });
+  await order();
+  await finished(1);
+  await nextStep(page, "place");
+  await page.getByRole("link", { name: n.steps.image.short }).click();
+  await finished(1);
+  await expect(pictures.first()).toBeChecked();
+  // The new one stands first and takes the place of the one kept; one picked while others are made stays.
+  await order();
+  await finished(2);
+  await expect(pictures.first()).toBeChecked();
+  await order();
+  await expect(page.getByText(n.image.pending)).toBeVisible();
+  await pictures.last().check();
+  await finished(3);
+  await expect(pictures.last()).toBeChecked();
+  await nextStep(page, "place");
+
+  const mark = page.getByText(n.copied.form.replace("{passage}", theirs));
+  await expect(page.getByLabel(/^Daily budget/).first()).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel(/^Daily budget/).first().fill("50");
+  await page.getByRole("button", { name: new RegExp(`^${n.change}\\W+${n.place.form.title}$`) }).click();
+  // Specs before this one may have left a form, which is then the usual one.
+  await choose(page, n.place.form.which, "");
+  await expect(mark).toBeVisible();
+  await page.getByLabel(n.place.form.privacy).fill("https://ogrody.example/prywatnosc");
+  await page.getByText(n.place.more.title, { exact: true }).click();
+  await page.getByLabel(n.place.more.website).fill("https://ogrody.example/oferta");
+  const intro = page.getByLabel(n.place.form.introText, { exact: true });
+  await intro.fill("Two short questions.");
+  await expect(mark).toHaveCount(0, { timeout: 15_000 });
+  await expect(intro).toBeFocused();
+  await expect(intro).toHaveValue("Two short questions.");
+  await intro.fill(`${theirs}!`);
+  await expect(mark).toBeVisible({ timeout: 15_000 });
+  await nextStep(page, "check");
+  await expect(mark).toBeVisible();
+  await page.getByRole("link", { name: n.copied.toForm }).click();
+  await expect(page.getByLabel(n.place.form.which, { exact: true })).toBeFocused({ timeout: 20_000 });
+  await intro.fill("Two short questions.");
+  await expect(mark).toHaveCount(0, { timeout: 15_000 });
+  await library({ ads: [] });
 });

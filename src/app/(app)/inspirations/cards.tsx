@@ -13,7 +13,7 @@ import { isNewAd, type LibraryAd, libraryAdLink } from "@/lib/ad-library-rows";
 import { useErrorText } from "@/lib/error-text";
 import { useLongTask } from "@/lib/use-long-task";
 import { followPageAction, forgetAdAction, restoreAdAction, saveAdAction } from "./actions";
-import { answered, focusOn } from "./browser";
+import { answered, cardId, focusOn } from "./browser";
 import { IdeaSheet } from "./idea-sheet";
 import { NoteDialog } from "./note-dialog";
 
@@ -37,8 +37,9 @@ type Shown = {
 export function LibraryCards({ ads, change, ...shown }: { ads: LibraryAd[]; change: Change } & Shown) {
   return (
     <ul className="grid items-start gap-4 @4xl/main:grid-cols-2 @7xl/main:grid-cols-3">
-      {ads.map((ad) => (
-        <li key={ad.id} className="min-w-0">
+      {ads.map((ad, i) => (
+        // "Show more" leaves the focus on the first card after those that were there.
+        <li key={ad.id} id={cardId(i)} tabIndex={-1} className="min-w-0">
           <LibraryCard ad={ad} change={change} {...shown} />
         </li>
       ))}
