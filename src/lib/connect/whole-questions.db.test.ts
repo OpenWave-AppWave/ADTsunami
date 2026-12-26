@@ -159,12 +159,12 @@ describe("a question known only by its key", () => {
     expect((await told(row.id)).answers).toEqual(["[ID]", "[ID]", "[ID]", "[ID]", "35 lat"]);
   });
 
-  it.each(["text_1", "odpowiedz_1", "answer_2", "input_1", "open_question_1", "short_answer_1", "dodatkowe_pytanie", "pole_tekstowe", "Odpowiedź_2", "textfield1", "pytanie_nr_3", "question_a"])("hides the answer to %s", async (key) => {
+  it.each(["text_1", "odpowiedz_1", "answer_2", "input_1", "open_question_1", "short_answer_1", "dodatkowe_pytanie", "pole_tekstowe", "Odpowiedź_2", "Odpowiedź_2".normalize("NFD"), "Krótkie pytanie".normalize("NFD"), "textfield1", "pytanie_nr_3", "question_a"])("hides the answer to %s", async (key) => {
     expect((await told((await addLead([byKey(key, "ABC 123456")])).id)).answers).toEqual(["[ID]"]);
   });
 
   it("leaves the answers to short names that say what they ask readable", async () => {
-    const said = ["miasto", "budget", "wiek", "termin", "open_house", "nowa_strona", "długość_płotu", "pole_działki", "number_of_rooms", "text_or_call", "area"].map((key) => byKey(key, "35 lat"));
+    const said = ["miasto", "budget", "wiek", "termin", "open_house", "nowa_strona", "długość_płotu", "pole_działki", "number_of_rooms", "text_or_call", "area", "नाम", "ชื่อ", "שֵׁם"].map((key) => byKey(key, "35 lat"));
     expect((await told((await addLead(said)).id)).answers).toEqual(said.map((a) => a.answer));
   });
 

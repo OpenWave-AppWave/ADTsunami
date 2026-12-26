@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification, session } from "@/db/schema";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
@@ -12,7 +12,7 @@ import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
 import { db } from "@/lib/db";
 import { appsecretProof } from "@/lib/meta-graph";
 import { encryptSecret } from "@/lib/secrets";
-import { createMember, deactivateMember, stillSignedIn, type Tx } from "@/lib/team";
+import { createMember, deactivateMember, reactivateMember, stillSignedIn, type Tx } from "@/lib/team";
 import { sentText, storeVideo } from "@/test/own-video";
 import { signedIn } from "@/test/signed-in";
 
@@ -940,6 +940,36 @@ describe("an ad with the member's own video (feature 022)", () => {
     // The history of the publish says it too, and a colleague can delete what was made.
     expect((await publishForPage(key, memberId))?.steps.find((s) => s.step === (what === "the film" ? "video" : "adset"))).toMatchObject({ state: "failed", errorCode: "access_ended", id: null });
     expect(await deleteCreated(memberId, key)).toEqual({ ok: true });
+  });
+
+  it("is not deleted once the access of the member who asked ended meanwhile, and a sign-out stops nothing", async () => {
+    const { by, allowed, key, work } = await leftRunning();
+    await work();
+    const before = await publish(key);
+    const answered = globalThis.fetch;
+    /** `then` happens with the first live read after the deletion was recorded. */
+    const deletingWhile = async (then: () => Promise<unknown>) => {
+      let done = false;
+      vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+        if (!done && (await db.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.requestedBy, by.id), eq(adChange.field, "delete"), eq(adChange.state, "pending")))).length) {
+          done = true;
+          await then();
+        }
+        return answered(url, init);
+      });
+      writes = [];
+      return deleteCreated(by.id, key, allowed);
+    };
+    expect(await deletingWhile(() => deactivateMember(memberId, by.id))).toEqual({ ok: false, error: "access_ended" });
+    expect([writes, await publish(key)]).toEqual([[], { ...before, updatedAt: expect.any(Date) }]);
+    const [change] = await db.select().from(adChange).where(and(eq(adChange.requestedBy, by.id), eq(adChange.field, "delete")));
+    expect(change).toMatchObject({ state: "failed", errorCode: "access_ended" });
+    expect((await toldOf(change.id, NATIVE))[0]).toBeGreaterThan(0);
+
+    expect(await reactivateMember(memberId, by.id)).toEqual({ ok: true });
+    by.sessionId = (await signedIn(by.id)).sessionId;
+    expect(await deletingWhile(() => signOut(by.id))).toEqual({ ok: true });
+    expect((await publish(key)).state).toBe("deleted");
   });
 
   it("is neither started, continued nor deleted for a member who is not signed in any more", async () => {

@@ -564,6 +564,7 @@ describe("copying", () => {
     by.sessionId = (await signedIn(by.id)).sessionId;
     const part = await copyingWhile(() => deactivateMember(colleague.userId, by.id), copied);
     expect(part).toMatchObject({ result: { ok: false, error: "copy_incomplete", made: 1 }, writes: 1, row: { state: "failed", errorCode: "copy_incomplete" } });
+    expect((await db.select().from(notification).where(eq(notification.subjectId, part.row.id))).length).toBeGreaterThan(0);
 
     await reactivateMember(colleague.userId, by.id);
     by.sessionId = (await signedIn(by.id)).sessionId;

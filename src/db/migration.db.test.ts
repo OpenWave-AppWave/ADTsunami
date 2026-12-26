@@ -51,3 +51,16 @@ it("0048 waits for a sync that is writing instead of deadlocking with it, and kn
     await Promise.allSettled([migration.end(), sync.end(), watch.end()]);
   }
 }, 60_000);
+
+it("0057 reads on in parts the accounts whose days already ran out of time", async () => {
+  const migration = await connect(name);
+  try {
+    for (const file of files.filter((f) => f >= "0049" && f < "0057")) for (const statement of statements(file)) await migration.query(statement);
+    await migration.query("update ad_account set last_sync_error = case id when '1' then 'deadline' when '2' then 'timeout' end");
+    await migration.query("insert into ad_backfill (ad_account_id, status, error, requested_at) values ('1', 'done', null, now()), ('2', 'running', 'timeout', now()), ('3', 'running', 'deadline', now())");
+    for (const statement of statements(files.find((f) => f.startsWith("0057")) as string)) await migration.query(statement);
+    expect((await migration.query("select id, parts_from from ad_account order by id")).rows.map((r) => r.parts_from)).toEqual([0, null, 0, null]);
+  } finally {
+    await migration.end();
+  }
+}, 60_000);

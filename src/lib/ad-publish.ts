@@ -848,18 +848,27 @@ export async function deleteCreated(memberId: string, id: string, allowed: Allow
     requestedBy: memberId,
     idempotencyKey: randomUUID(),
   };
-  const change = await db.transaction(async (tx) => ((await allowed(tx)) ? ((await tx.insert(adChange).values(values).onConflictDoNothing().returning({ id: adChange.id }))[0] ?? null) : "ended"));
-  if (change === "ended") {
-    // The publish keeps its own reason: nothing was asked for.
+  // The publish keeps its own reason: nothing was done to it.
+  const ended = async (error: string): Promise<Result> => {
     await release(id, row.state, row.errorCode);
-    return { ok: false, error: "unauthorized" };
-  }
+    return { ok: false, error };
+  };
+  const { stands, change } = await db.transaction(async (tx) => {
+    const stands = await confirmed(tx, memberId, allowed);
+    const [change] = stands ? await tx.insert(adChange).values(values).onConflictDoNothing().returning({ id: adChange.id }) : [];
+    return { stands, change };
+  });
+  if (!stands) return ended("unauthorized");
   if (!change) return done(row.state, "change_in_progress");
   const still = await deletable(source, row, objects);
   const moved = "error" in still ? still.error : "id" in still && still.id === top.id ? null : "changed_meanwhile";
   if (moved) {
     await closeChange(change.id, { errorCode: moved });
     return done(row.state, moved);
+  }
+  if (!(await db.transaction(stands))) {
+    await closeChange(change.id, { errorCode: ACCESS_ENDED });
+    return ended(ACCESS_ENDED);
   }
   const result = await adsWrite(change.id, writeAuth(source));
   if (!result.ok || result.status < 200 || result.status >= 300) {

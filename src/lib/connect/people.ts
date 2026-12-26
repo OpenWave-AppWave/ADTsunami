@@ -7,9 +7,9 @@ import { pii, piiHmac, type Subject, text } from "@/lib/ocean/pii";
 // Whose data may stand in a lead's texts.
 
 // The words that name a kind of field, or say which one it is, and never what it asks; also written together ("textfield").
-const FIELD_WORD = /^(?:\p{L}|(?:custom|open|short|long|extra|additional|other|optional|new|single|multi|line|questions?|answers?|replies|reply|responses?|inputs?|fields?|forms?|text|textarea|box|select|choice|options?|number|num|nr|no|pytani[ea]|odpowied(?:[zź]|zi)|pol[ea]|tekst(?:ow[yae])?|formularz|opcj[ae]|numer|dodatkow[yae]|otwart[yae]|kr[oó]tk(?:i|a|ie)|d[lł]ug(?:i|a|ie)|w[lł]asn[yae]|inn[yae]|now[yae])+)$/iu;
+const FIELD_WORD = /^(?:\p{L}|(?:custom|open|short|long|extra|additional|other|optional|new|single|multi|line|questions?|answers?|replies|reply|responses?|inputs?|fields?|forms?|text|textarea|box|select|choice|options?|number|num|nr|no|pytani[ea]|odpowied(?:[zź]\p{M}?|zi)|pol[ea]|tekst(?:ow[yae])?|formularz|opcj[ae]|numer|dodatkow[yae]|otwart[yae]|kr[oó]\p{M}?tk(?:i|a|ie)|d[lł]ug(?:i|a|ie)|w[lł]asn[yae]|inn[yae]|now[yae])+)$/iu;
 /** "q1", "Pytanie 2", "short_answer_1": somebody named a field without saying what it asks. */
-const saysNothing = (name: string) => (name.match(/\p{L}+/gu) ?? []).every((word) => FIELD_WORD.test(word));
+const saysNothing = (name: string) => (name.match(/\p{L}[\p{L}\p{M}]*/gu) ?? []).every((word) => FIELD_WORD.test(word));
 /**
  * Whether we may not know what was asked: the question says nothing, or we know it only by a key as long as a cut one
  * (which may have lost a separator at either end). Nobody knows where Meta cuts the keys of forms made there.
