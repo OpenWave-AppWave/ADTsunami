@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { PARALLEL, PARTS } from "../../e2e/playwright.config";
 
-const specs = readdirSync("e2e").filter((file) => file.endsWith(".spec.ts"));
+// Whatever Playwright would take for a test, also in a folder or under another name.
+const specs = readdirSync("e2e", { recursive: true, encoding: "utf8" }).filter((file) => !file.startsWith("results") && /\.(spec|test)\.[cm]?[jt]sx?$/.test(file));
 
 it("runs every spec file exactly once, in one part or with the parallel ones", () => {
-  expect([...PARALLEL, ...PARTS.flat()].sort()).toEqual(specs);
+  expect([...PARALLEL, ...PARTS.flat()].sort()).toEqual(specs.sort());
 });
 
 // Another stack on the machine must never be talked to by mistake.

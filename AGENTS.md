@@ -476,13 +476,15 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - Chromium drops what it is loading (`net::ERR_NETWORK_CHANGED`) when Docker makes or removes a network on the machine, as
   with every stack that comes or goes, and a page that lost a script never answers. The gate's browsers run in a network of their own (`scripts/own-network.mjs`); for a
   run by hand start and stop no other stack meanwhile.
-- `scripts/gate.sh` checks the current commit: types, lint, unit and database tests, one image, then every part of the e2e
-  specs on a stack of its own, side by side. A red check ends it, except that every e2e part runs to its end, so that one run shows every red spec; so does a
-  change of the tree under it. `scripts/gate-check.mjs` compares what ran with
-  what is listed, so a test skipped, missing or tried again is red too. It prints the order in
-  which files ran; the database tests are shuffled by a seed taken from the commit
-  (`pnpm test:db --sequence.shuffle.files --sequence.seed=<seed>` repeats it). It holds `/run/lock/ocean-e2e.lock` and removes its
-  stacks (`adtgate-*`) however it ends.
+- `scripts/gate.sh` checks the current commit in a checkout of its own: types, lint, unit and database tests, one image, then
+  every part of the e2e specs on a stack of its own, side by side. A red check ends it, except that every e2e part runs to
+  its end, so that one run shows every red spec; so does a change of the tree under it. `scripts/gate-check.mjs` compares
+  what ran with what is listed: a test skipped, missing or tried again is red too. It prints the order in which files ran;
+  the database tests are shuffled by a seed taken from the commit (`pnpm test:db --sequence.shuffle.files
+  --sequence.seed=<seed>` repeats it). It holds `/run/lock/ocean-e2e.lock` and removes its stacks (`adtgate-*`) however it
+  ends. `src/test/gate.test.ts` runs it against stand-ins: a way to a false green found later gets a test there.
+- Every change of `scripts/gate*`, `scripts/own-network.mjs`, the number of retries, thresholds or excluded tests is read
+  separately by somebody else: a pull request is checked by its own copy of the gate and could loosen it.
 - Mail e2e runs against GreenMail from `compose.dev.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,
   SMTPS 3465; IMAPS on host port 3994, account = recipient address, password = address).
   `INSECURE_MAIL_TEST_HOSTS=greenmail` lets only that host skip address, port and certificate checks.

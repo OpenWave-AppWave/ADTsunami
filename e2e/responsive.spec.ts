@@ -116,6 +116,24 @@ test.beforeAll(async ({ browser }) => {
   await page.getByRole("button", { name: check.create }).click();
   await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/, { timeout: 60_000 });
   await expect(page.getByText(en.publish.result.states.created, { exact: true })).toBeVisible();
+  // Every kind of change the history words, with a name as long as Ads Manager takes; one failed, one nobody knows the end of.
+  const long = "Zima 2026 | Leady | Polska 25-45 | Automatyczne_nawadnianie_i_roboty_koszące_bez_spacji | kopia 3";
+  const changes = [
+    ["campaign", "9001", "status", "active", "paused", "applied", null],
+    ["campaign", "9001", "lifetime_budget", "", "123456789000", "failed", "change_unknown"],
+    ["adset", "8101", "daily_budget", "5000", "1250000000", "failed", "provider_limit"],
+    ["adset", "8101", "edit", JSON.stringify({ name: "Polska 25-45" }), JSON.stringify({ name: long }), "applied", null],
+    ["ad", "7101", "copy", JSON.stringify({ name: "Zima - karuzela" }), long, "applied", null],
+    ["ad", "7102", "delete", "paused", "archived", "applied", null],
+  ];
+  const text = (value: string | null) => (value === null ? "null" : `'${value}'`);
+  for (const [type, id, field, before, after, state, error] of changes) {
+    const key = `e2e-responsive-${Date.now()}-${field}-${type}`;
+    sql(`insert into ad_change (connection_id, source, ad_account_id, campaign_id, object_type, object_id, object_name, field, before, after, currency, requested_by, idempotency_key)
+        select id, 'native', '1001', '9001', '${type}', '${id}', '${long}', '${field}', '${before}', '${after}', 'PLN', (select id from "user" where email = '${member.email}'), '${key}' from meta_connection where kind = 'native';
+      update ad_change set state = '${state}', applied_at = ${state === "applied" ? "now()" : "null"}, error_code = ${text(error)} where idempotency_key = '${key}';`);
+  }
+  expect(value(`select count(*) from ad_change where idempotency_key like 'e2e-responsive-%' and requested_by = (select id from "user" where email = '${member.email}');`)).toBe(String(changes.length));
   await context.close();
 });
 
