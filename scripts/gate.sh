@@ -39,16 +39,24 @@ remove_stack() {
     if [ -n "$ids" ]; then timeout 60 docker "$kind" rm $ids || return; fi
   done
 }
-# Everything a gate makes besides its logs; fails when something stays.
+# The names of what a gate made and Docker still has, whatever its labels say; fails when Docker does not answer.
+left_over() {
+  timeout 60 docker ps -a --filter name=adtgate- --format 'container {{.Names}}' &&
+    timeout 60 docker volume ls --filter name=adtgate- --format 'volume {{.Name}}' &&
+    timeout 60 docker network ls --filter name=adtgate- --format 'network {{.Name}}' &&
+    timeout 60 docker images adtgate-app --format 'image {{.Repository}}:{{.Tag}}'
+}
+# Everything a gate makes besides its logs; fails when something stays. The stacks go first and nothing is written before:
+# a full disk must not keep them. `keep`: what red browsers saw goes to the logs.
 remove_all() {
-  local n images failed=0
+  local n images left
   # Twice: Docker may still be making a container for a client that is gone.
-  for n in {0..9}; do remove_stack "$n"; done
-  for n in {0..9}; do remove_stack "$n" || failed=1; done
-  images=$(timeout 60 docker images -q adtgate-app) || failed=1
-  if [ -n "$images" ]; then timeout 60 docker image rm -f $images || failed=1; fi
-  rm -rf "$GATE_WORK" || failed=1
-  return "$failed"
+  for n in {0..9} {0..9}; do remove_stack "$n" >/dev/null 2>&1; done
+  images=$(timeout 60 docker images -q adtgate-app 2>/dev/null)
+  if [ -n "$images" ]; then timeout 60 docker image rm -f $images >/dev/null 2>&1; fi
+  if [ "${1:-}" = keep ] && [ -d "$GATE_WORK/checkout/e2e/results" ]; then cp -r "$GATE_WORK/checkout/e2e/results" "$LOGS/" 2>/dev/null; fi
+  rm -rf "$GATE_WORK" 2>/dev/null
+  left=$(left_over 2>/dev/null) && [ -z "$left" ] && [ ! -e "$GATE_WORK" ]
 }
 end_jobs() {
   local job signal alive
@@ -64,19 +72,21 @@ end_jobs() {
 if [ "${1:-}" = --clean-up-after ]; then
   set +e
   trap '' INT TERM HUP PIPE
-  jobs=() low=$(available)
+  # Out of the checkout, which goes too.
+  cd /
+  jobs=() keep=keep low=$(available)
   while :; do
-    if read -r -t "$LOOK" job; then jobs+=("$job"); elif (($? <= 128)); then break; fi
+    if read -r -t "$LOOK" job; then
+      if [ "$job" = green ]; then keep=; else jobs+=("$job"); fi
+    elif (($? <= 128)); then
+      break
+    fi
     now=$(available)
     if ((now < low)); then low=$now; fi
   done
   end_jobs "${jobs[@]}"
-  log=$LOGS/clean-up.log
-  { : >>"$log"; } 2>/dev/null || log=/dev/null
-  remove_all >>"$log" 2>&1
-  failed=$?
-  echo "$low" 2>/dev/null >"$LOGS/memory"
-  exit "$failed"
+  if remove_all "$keep"; then echo "$low" 2>/dev/null >"$LOGS/clean"; fi
+  exit
 fi
 
 ONLY=
@@ -98,7 +108,7 @@ if [ -z "${GATE_COMMIT:-}" ]; then
   # The last few runs are enough.
   ls -dt "$(dirname "$LOGS")"/adtgate-[0-9][0-9][0-9][0-9]-* | tail -n +7 | xargs -r rm -rf
   # Left by a gate the machine went down with.
-  remove_all >"$LOGS/clean-up.log" 2>&1 || { echo "RED: cannot remove what an earlier gate left, see $LOGS/clean-up.log"; exit 1; }
+  remove_all || { echo "RED: an earlier gate left what cannot be removed:" $(left_over 2>&1); exit 1; }
 
   room() {
     local free
@@ -124,23 +134,32 @@ export POSTGRES_PASSWORD BETTER_AUTH_SECRET ENCRYPTION_KEYS
 : >.env
 
 groups=()
-exec 8> >(exec setsid "$PWD/scripts/gate.sh" --clean-up-after)
+mkfifo "$GATE_WORK/jobs"
+setsid "$PWD/scripts/gate.sh" --clean-up-after <"$GATE_WORK/jobs" &
 CLEANER=$!
+exec 8>"$GATE_WORK/jobs"
 VERDICT=
 finish() {
   local code=$?
+  # Nothing that fails here may keep the rest from being done.
+  set +e
   trap '' INT TERM HUP PIPE
-  # What a red browser saw goes with the logs.
-  if ((code)) && [ -d e2e/results ]; then cp -r e2e/results "$LOGS/" || true; fi
+  cd /
+  if ((code == 0)); then echo green >&8 || true; fi
   # Bash would name every job that is ended now.
   exec 8>&- 2>/dev/null
-  if ! wait "$CLEANER"; then
+  # Not with `wait`: Bash 5.2 sometimes waits for ever for a child that was killed while `wait -n` ran.
+  local until=$((SECONDS + 300))
+  while kill -0 "$CLEANER" 2>/dev/null && ((SECONDS < until)); do sleep 0.2; done
+  # Written last, once nothing is left.
+  if [ ! -e "$LOGS/clean" ]; then
     echo "RED: the clean-up failed or was stopped, trying once more"
     code=1
+    kill -KILL "$CLEANER" 2>/dev/null
     end_jobs "${groups[@]}"
-    remove_all >>"$LOGS/clean-up.log" 2>&1 || echo "RED: something of adtgate-* is left, see $LOGS/clean-up.log"
+    remove_all keep || echo "RED: still there:" $(left_over 2>&1) $(ls -d "$GATE_WORK" 2>/dev/null)
   fi
-  echo "$((SECONDS / 60)) min $((SECONDS % 60)) s, at least $(cat "$LOGS/memory" || echo '?') MB of memory stayed free, logs in $LOGS"
+  echo "$((SECONDS / 60)) min $((SECONDS % 60)) s, at least $(cat "$LOGS/clean" || echo '?') MB of memory stayed free, logs in $LOGS"
   if ((code == 0)); then echo "$VERDICT"; fi
   exit "$code"
 }
@@ -166,7 +185,7 @@ stack() {
   export BETTER_AUTH_URL=http://localhost:$WEB_PORT DATABASE_URL=postgres://adtsunami:$POSTGRES_PASSWORD@127.0.0.1:$DB_PORT/adtsunami
 }
 VITEST=(pnpm exec vitest list --config src/test/vitest.config.mts --no-static-parse)
-unit() { pnpm test --maxWorkers=8 --reporter=default --reporter=json --outputFile.json="$LOGS/unit.json"; }
+unit() { pnpm test --maxWorkers=8 --allowOnly=false --reporter=default --reporter=json --outputFile.json="$LOGS/unit.json"; }
 unit_check() {
   "${VITEST[@]}" --json="$LOGS/unit-listed.json"
   node scripts/gate-check.mjs vitest "$LOGS/unit-listed.json" "$LOGS/unit.json"
@@ -174,7 +193,7 @@ unit_check() {
 database() {
   stack 0
   docker compose up -d --wait db
-  pnpm test:db --sequence.shuffle.files --sequence.seed="$SEED" --reporter=default --reporter=json --outputFile.json="$LOGS/database.json"
+  pnpm test:db --allowOnly=false --sequence.shuffle.files --sequence.seed="$SEED" --reporter=default --reporter=json --outputFile.json="$LOGS/database.json"
   VITEST_DB=1 "${VITEST[@]}" --json="$LOGS/database-listed.json"
   node scripts/gate-check.mjs vitest "$LOGS/database-listed.json" "$LOGS/database.json"
   remove_stack 0

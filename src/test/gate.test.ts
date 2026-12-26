@@ -17,14 +17,16 @@ case "$1 $2 $*" in
   "compose ps"*) [ "$DO" != no-containers ] || exit 1; echo web worker;;
   "inspect "*) echo sha256:made; [ "$DO" = other-image ] && echo sha256:other || echo sha256:made;;
   "ps -aq"*) p="$*"; p=\${p##*=}; [ ! -e "$STATE/$p" ] || echo "$p";;
-  "rm -fv"*) [ "$DO" != stuck ] || exit 1; shift 2; for p; do rm -f "$STATE/$p"; done;;
+  "ps -a "*) ls "$STATE" | grep "^adtgate-" | sed "s/^/container /";;
+  "rm -fv"*) [ "$DO" != stuck ] || exit 1; [ "$DO" != stays ] || exit 0; shift 2; for p; do rm -f "$STATE/$p"; done;;
+  "images adtgate-app"*) [ ! -e "$STATE/image" ] || echo image adtgate-app:x;;
   "images -q"*) [ ! -e "$STATE/image" ] || echo made;;
   "image rm"*) rm -f "$STATE/image";;
 esac
 exit 0
 `;
 const PNPM = `#!/usr/bin/env node
-const { writeFileSync } = require("node:fs");
+const { mkdirSync, writeFileSync } = require("node:fs");
 const { execSync } = require("node:child_process");
 const [args, DO, part] = [process.argv.slice(2).join(" "), process.env.DO, process.env.E2E_PART];
 const to = (name) => new RegExp("--" + name + "=(\\\\S+)").exec(args)[1];
@@ -36,6 +38,7 @@ else if (args.startsWith("test:e2e")) {
   if (DO === "hang" && part === "3") execSync("sleep 60");
   const bad = DO === "part-" + part;
   writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME, JSON.stringify({ suites: DO === "missing" && part === "2" ? [] : [spec(part, [{ status: bad ? "failed" : "passed", startTime: "2026-12-26T09:00:00Z" }])] }));
+  mkdirSync("e2e/results/part-" + part, { recursive: true });
   if (bad) console.log("\\n  1) s" + part + " is broken\\n\\n  1 failed\\n  0 passed (1s)");
   process.exit(bad ? 1 : 0);
 } else if (args.startsWith("test ")) {
@@ -104,14 +107,17 @@ describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { tim
     ["no-containers", "RED: part-1"],
     ["other-image", "RED: part-1"],
     ["tree", "RED: the tree is not exactly"],
-    ["stuck", "RED: something of adtgate-* is left"],
+    ["stuck", "RED: still there: container adtgate-0"],
+    ["stays", "RED: still there: container adtgate-0 container adtgate-1"],
   ])("%s is red, and says so", async ([what, says], { expect }) => {
     const repo = repository(what);
     const { code, out } = await repo.start({ DO: what }).ended;
     expect(out).toContain(says);
     expect(out).not.toMatch(/^GREEN/m);
     expect(code).not.toBe(0);
-    if (what !== "stuck") expect(repo.left()).toEqual([]);
+    if (!what.startsWith("st")) expect(repo.left()).toEqual([]);
+    const [logs] = readdirSync(join(repo.at, "logs"));
+    if (what === "part-3") expect(existsSync(join(repo.at, "logs", logs, "results/part-3"))).toBe(true);
   });
 
   it("builds the commit, whatever happens to the tree meanwhile", async ({ expect }) => {
