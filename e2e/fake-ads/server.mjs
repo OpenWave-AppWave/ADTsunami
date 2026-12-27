@@ -1536,6 +1536,8 @@ async function zernioPublish(req, res, url, path) {
     // One of the two, and a video only with its cover and once it is in the library.
     if (Boolean(input.imageUrl) === Boolean(input.video)) return zernioError(res, 400, "missing_required_field");
     if (input.video && (!input.video.thumbnailUrl || !knownVideo(input.video.id))) return zernioError(res, 400, "invalid_field_value", "video");
+    // Parameters of the address (feature 035), as its reference has them: pairs of texts and nothing else.
+    if (input.tracking && !(Object.keys(input.tracking).join() === "urlTags" && input.tracking.urlTags.every((tag) => Object.keys(tag).sort().join() === "key,value" && tag.key))) return zernioError(res, 400, "invalid_field_value", "tracking");
     const into = input.adSetId && adsetOf(input.adSetId);
     if (input.adSetId) {
       // One ad for an ad set that is there already, which keeps its campaign, budget, audience and goal.
