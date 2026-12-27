@@ -72,7 +72,8 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
   const chosen = picked.period ?? (period ? PAGE : String(DEFAULT_DAYS));
   const question = draft.trim();
   const tooLong = question.length > MAX_QUESTION;
-  const cost = known?.conversations.find((c) => c.id === chatId)?.costUsd;
+  // Until an answer is settled the ledger holds the most it may cost.
+  const cost = last && last.costUsd !== null ? known?.conversations.find((c) => c.id === chatId)?.costUsd : undefined;
   const empty = turns?.length === 0;
   const remembered = `campaign-chat:${campaignId}`;
 
