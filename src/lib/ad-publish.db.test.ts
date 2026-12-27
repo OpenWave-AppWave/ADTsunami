@@ -1731,6 +1731,17 @@ describe("each state of a publish", () => {
       return ended;
     }
 
+    it("write nothing even when a step before the ad is missing", async () => {
+      for (const missing of ["image", "video"] as const) {
+        const id = await left({ ...lost, old: false }, true);
+        const { progress, plan } = await publish(id);
+        await db.update(adPublish).set(missing === "image" ? { progress: { ...progress, image: undefined } } : { plan: { ...plan, video: { id: randomUUID() } as never } }).where(eq(adPublish.id, id));
+        expect(await followJobs()).toBe(0);
+        expect(writes).toEqual([]);
+        expect(await publish(id)).toMatchObject({ state: "failed", errorCode: "publish_waiting", runningUntil: null });
+      }
+    });
+
     it("end a job after a day only when Zernio said three times in a row that it has none", async () => {
       const id = await left(lost, true);
       expect(await ask(id, ["gone", "gone", "running", "gone", "down", "gone", "limit"])).toEqual([0, 0, 0, 0, 0, 0, 0]);
@@ -1776,6 +1787,17 @@ describe("each state of a publish", () => {
       await expect(followJobs(AbortSignal.abort())).rejects.toThrow();
       await isOpen(id);
     });
+  });
+
+  it("ends five minutes before Zernio forgets the key, in a draft of one screen only", async () => {
+    const late = { state: "failed", lease: "none", ad: "unanswered", code: "zernio_unavailable", old: false } as const;
+    const since = (minutes: number) => sql`now() - interval '23 hours' - ${`${minutes} minutes`}::interval`;
+    for (const [minutes, single, ends] of [[53, true, false], [57, true, true], [57, false, false]] as const) {
+      const id = await left(late, single, since(minutes));
+      expect(await publishForPage(id, memberId)).toMatchObject({ continueRefused: ends ? OLD : null, madeBy: single && !ends ? id : null });
+      expect(said(await continuePublish(memberId, id))).toBe(ends ? OLD : "ok");
+      expect(ads()).toHaveLength(ends ? 0 : 1);
+    }
   });
 
   it("an ad whose request had no answer is brought by the same key, and holds its draft until then", async () => {
