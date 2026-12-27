@@ -22,6 +22,7 @@ import { dueAccounts, runPlan } from "@/lib/manager/plan";
 import { cleanUpOauth } from "@/lib/oauth-grants";
 import { pendingRecordings, processRecording, removeOrphans, sweepRecordings } from "@/lib/recordings";
 import { expireReports, makeReport, pendingReports } from "@/lib/reports";
+import { workChat } from "@/worker/chat";
 import { beat, beating, withTimeout } from "@/worker/job";
 import { notificationsRound } from "@/worker/notifications";
 import { safely } from "@/worker/safely";
@@ -135,6 +136,8 @@ await boss.work<{ id: string } | null>(WRITING_QUEUE, { localConcurrency: 5, bat
   }
   for (const id of await withoutQueryValues(waitingRuns())) await boss.send(WRITING_QUEUE, { id });
 }));
+// Questions about campaigns (feature 033), on a queue of their own like everything that takes long.
+await workChat(boss);
 // Members' own videos for ads (feature 022): checked one at a time, on a queue of their own, because a member waits for
 // it and a transcription may take a quarter of an hour. Lost jobs are sent again at start and hourly.
 await boss.createQueue(VIDEOS_QUEUE, { expireInSeconds: 5400, retryLimit: 1 });

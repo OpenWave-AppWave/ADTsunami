@@ -5,10 +5,10 @@ const DEFAULT_IDLE_MS = 60_000;
 
 /**
  * Reads a streamed answer (server-sent events, one JSON object per `data:` line, as Runware and OpenRouter send them)
- * and hands over each event. `whole` only when its closing `[DONE]` came: anything else was cut off (`cut`) or fell
- * silent (`timeout`; the providers send a comment while the model thinks).
+ * and hands over each event. `whole` only when its closing `[DONE]` came, or `onEvent` answered `"last"` for a format that
+ * ends another way: anything else was cut off (`cut`) or fell silent (`timeout`; the providers send a comment while the model thinks).
  */
-export async function readEvents(body: ReadableStream<Uint8Array> | null, onEvent: (event: unknown) => void, { max = DEFAULT_MAX, idleMs = DEFAULT_IDLE_MS } = {}): Promise<"whole" | "cut" | "timeout"> {
+export async function readEvents(body: ReadableStream<Uint8Array> | null, onEvent: (event: unknown) => unknown, { max = DEFAULT_MAX, idleMs = DEFAULT_IDLE_MS } = {}): Promise<"whole" | "cut" | "timeout"> {
   if (!body) return "cut";
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -32,7 +32,7 @@ export async function readEvents(body: ReadableStream<Uint8Array> | null, onEven
         if (!line.startsWith("data:")) continue;
         const data = line.slice(5).trim();
         if (data === "[DONE]") return "whole";
-        onEvent(JSON.parse(data));
+        if (onEvent(JSON.parse(data)) === "last") return "whole";
       }
     }
   } catch (error) {

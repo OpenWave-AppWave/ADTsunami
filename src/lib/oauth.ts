@@ -199,7 +199,7 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
       for (const name of ["dpop", "cookie", "authorization"]) headers.delete(name);
       // A refresh may name what the client asked for at the start. Without a scope it means "as before": one named with
       // less than was given would lose the refresh token.
-      if (sent.get("scope")?.includes("mcp")) {
+      if (sent.get("grant_type") === "refresh_token" && sent.get("scope")?.split(" ").includes("mcp")) {
         sent.delete("scope");
         body = sent.toString();
       }

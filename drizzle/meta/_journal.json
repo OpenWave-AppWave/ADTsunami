@@ -421,6 +421,13 @@
       "when": 1798295954944,
       "tag": "0059_writing_access_ends",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798383511058,
+      "tag": "0060_campaign_chat",
+      "breakpoints": true
     }
   ]
 }

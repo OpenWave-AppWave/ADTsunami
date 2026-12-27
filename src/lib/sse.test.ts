@@ -27,4 +27,11 @@ describe("a streamed answer", () => {
     expect(await readEvents(body, (event) => events.push(event))).toBe("whole");
     expect(events).toEqual([{ a: 1 }, { a: 2 }]);
   });
+
+  it("ends where the format says so, without waiting for a connection that stays open", async () => {
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode('data: {"a":1}\ndata: {"end":true}\ndata: {"a":2}\n')) });
+    const events: unknown[] = [];
+    expect(await readEvents(body, (event) => (events.push(event), (event as { end?: true }).end && "last"), { idleMs: 200 })).toBe("whole");
+    expect(events).toHaveLength(2);
+  });
 });

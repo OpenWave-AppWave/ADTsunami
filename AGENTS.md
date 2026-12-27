@@ -65,6 +65,10 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply);
   members' own videos (feature 022): `ad-videos.ts` (upload, checking, files, deletion), `ad-video-library.ts` (into an ad
   account's library) and `media-files.ts` (parts, ffmpeg and byte ranges, shared with call recordings).
+- A chat about one campaign (feature 033, "Ask AI" on `/campaigns/<id>` and in the analysis opened on one campaign):
+  `src/lib/campaign-chat/`: `view.ts` (what the page and the server share), `context.ts` (what the AI gets, from `adAnalysis`),
+  `hide.ts` (clients' data out of a question), `prompt.ts`, `answer.ts` (pure: the text to show and its suggestions), `price.ts`,
+  `chat.ts` (ask, answer in the worker, view, stop, remove). The panel: `chat-panel.tsx` beside the campaign's page.
 - Ads of other advertisers (feature 031, `/inspirations`): `ad-library.ts` (a member's search, followed Pages with their daily
   reading and news, saved ads, ideas, pictures, clean-up), `ad-library-rows.ts` (pure and client-safe: Zernio's rows, pasted
   links, days, orders), `ad-library-news.ts` (the news' texts), `copied-words.ts` (pure: 7 words in a row of another's ad).
@@ -459,6 +463,15 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   off already, read live (`stillCovered` in `adsProblem`). The waiting pause card says so before (`PlanRow.instead`), the
   history, the message and "done today" after (`INSTEAD_OF`). `changes-lost` in the worker closes changes interrupted over
   10 minutes ago, every minute. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+- The chat about a campaign (feature 033) only reads: the request carries no tools, the AI names an object by a short
+  reference the server gave it, and an unknown one is dropped. A suggestion is a button that opens the 014 dialog, with a
+  name from our database and no amount from the AI; no code may lead from an answer to `adsWrite`. An answer is a
+  stranger's text (names and texts of ads go in): `AnswerText` shows it as characters, never as a link, a picture or HTML. No
+  lead's data goes in: `withoutPeople` (`hide.ts`) runs before a question is stored and over the whole conversation before it
+  is sent, and `eraseLead` over all conversations (`eraseFromChats`). Questions and answers never go to the log, the API or MCP. One row of
+  `campaign_chat_turn` per question, with the id the browser made; the same id is the `task_uuid` of its cost, so a second
+  press pays nothing. An answer that broke off (`answer_cut`) says so and has no suggestions, and one whose worker died is never asked
+  again by itself. A new model needs its price in `price.ts`, its name in `CHAT_MODELS` and its text in the panel.
 - Maximum CPL of a campaign (feature 025): `campaign_goal`, only through `saveCampaignGoal` (`src/lib/campaign-goal.ts`),
   which keeps its `cpl_above` alert rule in step. It replaces the account's target for the campaign and what is in it, in
   every verdict (`ownBasis`, `src/lib/ad-verdict.ts`) and in the manager's engine (`basis: "campaign"`). Autopilot leaves

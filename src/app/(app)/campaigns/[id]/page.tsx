@@ -26,6 +26,7 @@ import { LiveControls, UnlessRemoved } from "../live-controls";
 import { MaxCplButton } from "../max-cpl-dialog";
 import { ObjectMenu } from "../object-menu";
 import { actionLabelsFrom, stickyActionCell, stickyActionHead } from "../sticky-actions";
+import { CampaignChat } from "./chat-panel";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -93,6 +94,7 @@ export default async function CampaignPage({ params }: Props) {
           description={t.rich("description", { id: found.id, code: (chunks) => <span className="font-mono">{chunks}</span> })}
           actions={
             <>
+              <CampaignChat campaignId={found.id} name={name} />
               <Link href={`/compare?kind=campaign&a=${found.id}`} className={buttonVariants({ variant: "secondary" })}>
                 {t("compareWith")}
               </Link>

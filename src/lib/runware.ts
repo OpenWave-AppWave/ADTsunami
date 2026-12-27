@@ -6,11 +6,13 @@ import { readEvents } from "@/lib/sse";
 import { providerCode } from "@/lib/storable";
 
 /**
- * The only way ADTsunami talks to Runware (feature 006): fixed host, an allow-list of task types, the key in the
- * Authorization header, bounded time and size. Test hook: RUNWARE_API_URL replaces the host only when its host is
+ * The only way ADTsunami talks to Runware (feature 006): fixed host, an allow-list of addresses and of task types, the key
+ * in the Authorization header, bounded time and size. Test hook: RUNWARE_API_URL replaces the host only when its host is
  * ADS_TEST_HOST (the fake server), like the Meta and Zernio hosts.
  */
 const DEFAULT_URL = "https://api.runware.ai/v1";
+/** Runware's own tasks, and Claude in Anthropic's format (feature 033). */
+const PATHS = { tasks: "", messages: "/messages" } as const;
 const TASKS = ["authentication", "textInference", "imageInference", "getResponse"] as const;
 type TaskType = (typeof TASKS)[number];
 const MAX_BODY = 5 * 1024 * 1024;
@@ -32,17 +34,16 @@ const envelope = z.object({ data: z.array(z.record(z.string(), z.unknown())).opt
 
 type Task = { taskType: TaskType; [k: string]: unknown };
 
-/** The only request to Runware: tasks of allowed types. */
-async function post(key: string, tasks: Task[], timeoutMs: number, signal?: AbortSignal): Promise<RunwareOutcome<Response>> {
-  for (const task of tasks) if (!TASKS.includes(task.taskType)) throw new Error(`Runware task ${task.taskType} is not allowed`);
+/** The only request to Runware, to one of its two addresses. */
+async function send(key: string, path: keyof typeof PATHS, body: object, timeoutMs: number, signal?: AbortSignal): Promise<RunwareOutcome<Response>> {
   // Given up before anything was sent: nothing ran.
   if (signal?.aborted) return { ok: false, error: { code: "runware_unavailable", retryable: false, free: true } };
   const timeout = AbortSignal.timeout(timeoutMs);
   try {
-    const response = await fetch(runwareUrl(), {
+    const response = await fetch(`${runwareUrl()}${PATHS[path]}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(tasks),
+      body: JSON.stringify(body),
       redirect: "error",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
@@ -50,6 +51,12 @@ async function post(key: string, tasks: Task[], timeoutMs: number, signal?: Abor
   } catch (error) {
     return { ok: false, error: { code: error instanceof DOMException && error.name === "TimeoutError" ? "runware_timeout" : "runware_unavailable", retryable: true } };
   }
+}
+
+/** Tasks of allowed types. */
+async function post(key: string, tasks: Task[], timeoutMs: number, signal?: AbortSignal): Promise<RunwareOutcome<Response>> {
+  for (const task of tasks) if (!TASKS.includes(task.taskType)) throw new Error(`Runware task ${task.taskType} is not allowed`);
+  return send(key, "tasks", tasks, timeoutMs, signal);
 }
 
 /** An error of Runware's as a code the app shows. */
@@ -184,6 +191,90 @@ export async function textInference(
     if (result) return result;
   }
   return { ok: false, error: { code: "runware_timeout", retryable: true } };
+}
+
+// ---- Claude in Anthropic's format (feature 033)
+
+type Cached = { cache_control?: { type: "ephemeral" } };
+export type MessageBlock = ({ type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } }) & Cached;
+export type Message = { role: "user" | "assistant"; content: MessageBlock[] };
+/** Tokens by what they are charged as. */
+export type Usage = { input: number; cacheWrite: number; cacheRead: number; output: number };
+export type MessageOutcome =
+  /** `usage`: null when the provider did not say all of it. */
+  | { ok: true; value: { text: string; stop: string | null; usage: Usage | null; cost: number | null } }
+  /** `usage`: what went in, once it had begun; nobody knows what came out. */
+  | { ok: false; error: RunwareError & { usage?: Omit<Usage, "output"> } };
+
+const count = z.number().int().nonnegative().max(1e9).nullish().catch(undefined);
+const messageUsage = z.object({ input_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count, output_tokens: count, cost: textItem.shape.cost }).nullish().catch(undefined);
+const messageError = z.object({ type: providerCode }).optional().catch(undefined);
+const messageEvent = z.object({
+  type: z.string(),
+  message: z.object({ usage: messageUsage }).optional().catch(undefined),
+  delta: z.object({ type: z.string().optional(), text: z.string().optional(), stop_reason: z.string().nullish() }).optional().catch(undefined),
+  usage: messageUsage,
+  error: messageError,
+});
+const messageRefusal = z.object({ error: messageError, errors: z.array(errorItem).optional().catch(undefined) });
+/** The HTTP status an error stands for that comes inside a stream. */
+const ERROR_STATUS: Record<string, number> = { authentication_error: 401, billing_error: 402, permission_error: 403, rate_limit_error: 429, api_error: 500, timeout_error: 504, overloaded_error: 529 };
+// "The API is temporarily overloaded" (platform.claude.com/docs/en/api/errors): turned away, so before an answer began nothing ran. Any other 5xx may have.
+const OVERLOADED = "overloaded_error";
+// It thinks without a word before it writes; the pings between are not promised.
+const MESSAGE_IDLE_MS = 2 * 60_000;
+
+/**
+ * One answer of a Claude model, streamed (platform.claude.com/docs/en/build-with-claude/streaming). It is given no tools,
+ * so all it can do is write. `onText`: called with everything written so far.
+ */
+export async function messages(key: string, input: { model: string; system: string; messages: Message[]; maxTokens: number }, { onText = () => {}, signal, waitMs = TEXT_WAIT_MS }: Pick<TextOptions, "onText" | "signal" | "waitMs"> = {}): Promise<MessageOutcome> {
+  const answer = await send(key, "messages", { model: input.model, max_tokens: input.maxTokens, stream: true, output_config: { effort: "medium" }, system: input.system, messages: input.messages }, waitMs, signal);
+  if (!answer.ok) return answer;
+  const response = answer.value;
+  if (!response.ok) {
+    const read = await readCapped(response, MAX_BODY);
+    let refusal: z.infer<typeof messageRefusal> = {};
+    try {
+      refusal = messageRefusal.parse(JSON.parse(read ? read.toString("utf8") : ""));
+    } catch {
+      // No JSON: the status says enough.
+    }
+    const { error } = refusalOf(response.status, refusal.errors?.[0] ?? (refusal.error?.type ? { code: refusal.error.type } : undefined), []);
+    return { ok: false, error: { ...error, ...((response.status === 529 || (response.status === 503 && refusal.error?.type === OVERLOADED)) && { free: true }) } };
+  }
+  let text = "";
+  let stop: string | null = null;
+  let begun = false;
+  let failed: string | undefined;
+  let cost: number | null = null;
+  let given = null as Omit<Usage, "output"> | null;
+  let output = null as number | null;
+  const end = await readEvents(
+    response.body,
+    (event) => {
+      const { type, message, delta, usage, error } = messageEvent.parse(event);
+      begun ||= type === "message_start";
+      // Counts are of the whole answer so far: a later one takes the place of the one before.
+      const said = message?.usage ?? usage;
+      const went = said?.input_tokens ?? given?.input;
+      if (went !== undefined) given = { input: went, cacheWrite: said?.cache_creation_input_tokens ?? given?.cacheWrite ?? 0, cacheRead: said?.cache_read_input_tokens ?? given?.cacheRead ?? 0 };
+      // What `message_start` says of the output is only its first token.
+      if (type === "message_delta") output = said?.output_tokens ?? output;
+      cost = said?.cost ?? cost;
+      stop = delta?.stop_reason ?? stop;
+      if (type === "error") failed = error?.type ?? "unknown";
+      if (type === "error" || type === "message_stop") return "last";
+      if (delta?.type !== "text_delta" || !delta.text) return;
+      text += delta.text;
+      if (text.length > MAX_TEXT) throw new Error("too long");
+      onText(text);
+    },
+    { idleMs: MESSAGE_IDLE_MS },
+  );
+  if (!failed && end === "whole") return { ok: true, value: { text, stop, usage: given && output !== null ? { ...given, output } : null, cost } };
+  const { free, ...error }: RunwareError = failed ? refusalOf(ERROR_STATUS[failed] ?? 400, { code: failed }, []).error : { code: end === "timeout" ? "runware_timeout" : "runware_unavailable", retryable: true };
+  return { ok: false, error: { ...error, ...((free || failed === OVERLOADED) && !begun && !text && { free: true }), ...(cost !== null && { cost }), ...(given && { usage: given }) } };
 }
 
 export type ImageRequest = { taskUUID: string; model: string; prompt: string; width: number; height: number; references: string[] };

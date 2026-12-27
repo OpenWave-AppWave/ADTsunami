@@ -7,7 +7,7 @@ import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as openrouter from "@/lib/openrouter";
 import { openRouterSetting } from "@/lib/recordings";
 import * as runware from "@/lib/runware";
-import type { Result } from "@/lib/team";
+import type { Result, Tx } from "@/lib/team";
 
 // The AI text layer of feature 019 (the manager, the offer audit and the builder) and of the form builder (022): one provider and model chosen by
 // the team, JSON answers validated with zod (one repair), every call reserved and settled in `generation_cost` against
@@ -84,6 +84,16 @@ async function provider(): Promise<{ name: AiProvider; model: string; budgetUsd:
 
 const usd = (value: number) => value.toFixed(6);
 
+/** Reserves `amount` for a call in the ledger, under the provider's budget lock; null when the month's budget has no room for it. */
+export async function reserveCost(tx: Tx, { name, budgetUsd }: { name: AiProvider; budgetUsd: number }, row: Pick<typeof generationCost.$inferInsert, "kind" | "memberId" | "taskUuid">, amount: number): Promise<string | null> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${name}_budget`}))`);
+  if ((await monthSpent(tx, name)) + amount > budgetUsd + 1e-9) return null;
+  const [reserved] = await tx.insert(generationCost).values({ ...row, provider: name, cost: usd(amount) }).returning({ id: generationCost.id });
+  return reserved.id;
+}
+/** Puts what a call was charged in the place of what was reserved for it. */
+export const settleCost = (id: string, cost: number) => db.update(generationCost).set({ cost: usd(cost) }).where(eq(generationCost.id, id));
+
 /** The JSON object in a model's text (a ```json fence tolerated), validated; null when it is not one. */
 export function parseJson<T>(text: string, schema: z.ZodType<T>): T | null {
   try {
@@ -95,7 +105,7 @@ export function parseJson<T>(text: string, schema: z.ZodType<T>): T | null {
 }
 
 export type AiJsonInput<T> = {
-  purpose: Exclude<(typeof GENERATION_KINDS)[number], "copy" | "image">;
+  purpose: Exclude<(typeof GENERATION_KINDS)[number], "copy" | "image" | "chat">;
   system: string;
   user: string;
   schema: z.ZodType<T>;
@@ -118,19 +128,11 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
   if (!p) return { ok: false, error: "ai_not_configured" };
   const call = deps.call ?? p.call;
   const reservation = reservationUsd(input.system, input.user, input.maxTokens);
-  const reserved = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${p.name}_budget`}))`);
-    if ((await monthSpent(tx, p.name)) + reservation > p.budgetUsd + 1e-9) return null;
-    const [row] = await tx
-      .insert(generationCost)
-      .values({ kind: input.purpose, provider: p.name, memberId: input.memberId, taskUuid: input.task, cost: usd(reservation) })
-      .returning({ id: generationCost.id });
-    return row.id;
-  });
+  const reserved = await db.transaction((tx) => reserveCost(tx, p, { kind: input.purpose, memberId: input.memberId, taskUuid: input.task }, reservation));
   if (!reserved) return { ok: false, error: "budget_reached" };
   let cost = 0;
   const settle = async <R>(result: R) => {
-    await db.update(generationCost).set({ cost: usd(cost) }).where(eq(generationCost.id, reserved));
+    await settleCost(reserved, cost);
     return result;
   };
   const ask = { model: p.model, system: input.system, maxTokens: input.maxTokens, maxPrice: MAX_PRICE };

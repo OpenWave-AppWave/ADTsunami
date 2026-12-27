@@ -73,6 +73,12 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   jako kopię albo zarchiwizujesz.
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
+- O kampanię zapytasz AI własnymi słowami: „Zapytaj AI” jest na stronie kampanii i w analizie otwartej na jednej kampanii.
+  Claude Opus 5.6 (albo inny model, który wybierzesz) dostaje wyniki z aplikacji za 7, 30 lub 90 dni, budżety, ostatnie zmiany,
+  teksty reklam i obrazy 4 reklam z największymi wydatkami. Odpowiedź powstaje dalej, gdy wyjdziesz ze strony. Pod nią
+  widać koszt, okres i godzinę danych.
+- AI niczego nie zmienia. Przycisk pod odpowiedzią (wstrzymanie, zmiana budżetu) otwiera zwykłe pytanie o potwierdzenie z
+  aktualnym podglądem. Rozmowy widzi cały zespół: można do nich wrócić albo je usunąć.
 - Reklamę, którą wstrzymuje też zestaw reklam albo kampania, włączysz jednym przyciskiem. Okno pokazuje budżety i inne
   reklamy, które przez to ruszą, a kampania włącza się na końcu.
 
@@ -288,10 +294,18 @@ poprosić o przerwę wcześniej.
 Otwórz **Konta reklamowe** i zaznacz konta, które mają się synchronizować. Tam też usuniesz konto, którego już nie
 potrzebujesz.
 
-### Runware (nowe reklamy)
+### Runware (nowe reklamy, pytania o kampanie)
 
 W **Integracje → Runware** zapisz klucz API Runware i miesięczny budżet w USD. Gdy budżet na dany miesiąc się
 wyczerpie, generowanie się zatrzymuje.
+
+Pytania o kampanię („Zapytaj AI”) idą przez ten sam klucz i liczą się do tego samego budżetu. Rozmowa kończy się na 2 USD,
+a jedna osoba może zadać 30 pytań na godzinę. Danych leadów nie wysyłamy: e-maile, telefony, adresy, numery PESEL i
+kont oraz imiona i nazwiska 5000 najnowszych leadów konta reklamowego zastępujemy w pytaniu, zanim zostanie zapisane i
+wysłane. Usuwamy to, co rozpoznamy, ale nie wszystko: nieznane nam nazwisko, zdrobnienie albo NIP zostanie, więc nie
+wpisuj danych klientów. Usunięcie danych leada usuwa je też z wcześniejszych rozmów. Runware nie uczy modeli na danych z API, ale jego tryb
+bez przechowywania nie obejmuje Claude: pytania, wyniki i obrazy reklam mogą tam przez pewien czas zostać. Rozmowy
+usuwamy 12 miesięcy po ostatnim pytaniu.
 
 ### OpenRouter (nagrania rozmów, teksty od AI)
 

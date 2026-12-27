@@ -4,6 +4,10 @@
 // POST /fake/zernio/emit and POST /fake/zernio/webhooks/:id/state. Leads (feature 004) are added through POST /fake/leads;
 // their ads' creative images are served from /assets/thumbnails/:adId.png on ASSET_URL, the test host the app may fetch.
 // Runware (feature 006): POST /runware answers task arrays; generated images are served from /runware-images/:uuid.jpg.
+// Claude through it (feature 033): POST /runware/messages streams an answer about a campaign in Anthropic's format, with a
+// suggestion for an ad that runs and one for an ad nobody showed it. A question with KROTKO is cut at its length limit, one
+// with MILCZ only thinks. The log keeps the question, never the pictures. /fake/ai sets its pace and how it fails, too
+// (`invalid`: a broken line of suggestions).
 // Slack (feature 009): POST /slack/services/:team/:channel/:secret stands in for hooks.slack.com (SLACK_TEST_URL); a
 // secret "gone" answers 404 like a deleted webhook; GET /fake/slack lists the messages received.
 // OpenRouter (feature 018): /openrouter/api/v1/key, /audio/transcriptions (two speakers when diarize is asked) and
@@ -1912,6 +1916,57 @@ async function runware(req, res) {
   return send(res, 200, { data });
 }
 
+/** Claude's Messages API as Runware serves it. The answer names the campaign and its first ad as the data has them. */
+async function claude(req, res) {
+  const refuse = (status, type) => send(res, status, { type: "error", error: { type, message: type } });
+  const entry = state.log.at(-1);
+  if (bearer(req) !== RUNWARE_KEY) return refuse(401, "authentication_error");
+  const input = await body(req);
+  const blocks = input.messages?.flatMap((m) => m.content) ?? [];
+  const question = blocks.at(-1)?.text ?? "";
+  Object.assign(entry, { body: { model: input.model, max_tokens: input.max_tokens, stream: input.stream, effort: input.output_config?.effort, tools: "tools" in input, turns: input.messages?.length ?? 0, pictures: blocks.filter((b) => b.type === "image").length, question } });
+  if (!input.stream || !input.max_tokens || !input.system) return refuse(400, "invalid_request_error");
+  if (streams.fail === "refuse") {
+    streams.fail = null;
+    return refuse(402, "billing_error");
+  }
+  const data = JSON.parse(blocks.find((b) => b.text?.startsWith("<campaign_data>")).text.replace(/<\/?campaign_data>/g, ""));
+  const running = data.ads.find((ad) => ad.switch === "on");
+  const { fail } = streams;
+  if (fail) streams.fail = null;
+  const wishes = [...(running ? [{ ref: running.ref, action: "pause" }] : []), { ref: "a999", action: "pause" }, { ref: "c", action: "budget" }];
+  const text = `Kampania „${data.campaign.name}” wydała ${data.campaign.spend} ${data.currency} w tym okresie.\n\n- Najwięcej wydała reklama „${data.ads[0]?.name ?? "?"}”.\n- Leadów jest za mało, żeby wyciągać wnioski.\n\nZobacz <b>więcej</b> na https://example.com/oferta.\n\n${question.match(/ACTIONS-\w+/)?.[0]}: ${fail === "invalid" ? "[{" : JSON.stringify(wishes)}`;
+  streams.started += 1;
+  let open = true;
+  res.on("close", () => {
+    open = false;
+    if (!res.writableEnded) streams.dropped += 1;
+  });
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+  const say = (event) => res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  const usage = { input_tokens: 40, cache_creation_input_tokens: 7000, cache_read_input_tokens: 0 };
+  say({ type: "message_start", message: { id: "msg_fake", type: "message", role: "assistant", content: [], model: input.model, stop_reason: null, usage: { ...usage, output_tokens: 1 } } });
+  say({ type: "ping" });
+  say({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } });
+  say({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "fake" } });
+  say({ type: "content_block_stop", index: 0 });
+  const pieces = question.includes("MILCZ") ? [] : text.match(/[^]{1,12}/g);
+  const until = question.includes("KROTKO") ? pieces.length / 2 : pieces.length;
+  say({ type: "content_block_start", index: 1, content_block: { type: "text", text: "" } });
+  for (const [i, piece] of pieces.slice(0, until).entries()) {
+    await new Promise((resolve) => setTimeout(resolve, streams.pace));
+    if (!open) return;
+    if (i > pieces.length / 2 && fail === "silent") return;
+    if (i > pieces.length / 2 && fail === "half") return res.destroy();
+    say({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: piece } });
+  }
+  say({ type: "content_block_stop", index: 1 });
+  const cut = until < pieces.length || !pieces.length;
+  say({ type: "message_delta", delta: { stop_reason: cut ? "max_tokens" : "end_turn", stop_sequence: null }, usage: { ...usage, output_tokens: cut ? input.max_tokens : 900 } });
+  say({ type: "message_stop" });
+  res.end();
+}
+
 // OpenRouter's one good key (a fake: real keys never appear in tests), the transcript and the summary every call returns.
 const OPENROUTER_KEY = "sk-or-v1-fake-good-key-0001";
 export const TRANSCRIPT_SEGMENTS = [
@@ -2162,6 +2217,7 @@ createServer(async (req, res) => {
     if (url.pathname.startsWith("/meta/")) return meta(req, res, url);
     if (url.pathname.startsWith("/zernio/")) return zernio(req, res, url);
     if (url.pathname === "/runware" && req.method === "POST") return runware(req, res);
+    if (url.pathname === "/runware/messages" && req.method === "POST") return claude(req, res);
     if (url.pathname.startsWith("/openrouter/api/v1/")) return openrouter(req, res, url);
     const slack = url.pathname.match(/^\/slack\/services\/\w+\/\w+\/(\w+)$/);
     if (slack && req.method === "POST") {
