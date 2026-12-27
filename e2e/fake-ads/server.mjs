@@ -18,6 +18,7 @@
 // The comparison (feature 016): campaigns and ad sets answer setup reads; reach comes per ad set too.
 // Figures of a whole period (feature 026): reach, unique outbound clicks, impressions and spend of every level and of the
 // account. Scenario `period_fails`: Meta answers these reads, and no others, with an error.
+// One ad into an ad set (feature 035): scenario `other_form` shows a creative that was made with another form than was sent.
 // The campaigns view (feature 022): an account's ad sets and ads as lists (Meta `/act_{id}/adsets|ads`, Zernio
 // `/ad-accounts/{id}/live-ad-sets|ads`), with every write made here.
 // Campaign control (feature 014): campaigns, ad sets and ads answer live reads (Meta `/{id}?fields=…`, Zernio
@@ -154,6 +155,7 @@ const adImageUrl = (adId) => (CREATIVES[adId] ? creativeImage(adId, 0) : thumbna
 function rawCreative(adId) {
   const id = creativeId(adId);
   const made = state.created.creatives.get(id);
+  if (made && state.scenario === "other_form") return JSON.parse(JSON.stringify(made).replaceAll(/"lead_gen_form_id":"\d+"/g, '"lead_gen_form_id":"6999"'));
   if (made) return made;
   const c = CREATIVES[adId];
   const image_hash = adImageHash(adId);
