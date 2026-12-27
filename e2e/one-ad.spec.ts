@@ -471,6 +471,8 @@ test("an ad Meta shows with another form than was confirmed is not switched on f
     await expect(back).toHaveCount(0);
     await expect(page.getByText(en.publish.result.mayExist)).toBeVisible();
   }
+  // The specs after this one expect no change on its way.
+  sql(`update ad_change set state = 'failed', error_code = 'outcome_unknown' where id = '${job}';`);
   const manager = page.getByRole("link", { name: new RegExp(`^${en.publish.result.openAdsManager}`) });
 
   // Nobody learned what became of it: where to look first, and the way back to the fields.
