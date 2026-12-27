@@ -479,11 +479,28 @@ test("a campaign gets its maximum cost per lead from three numbers, shown beside
   await expect(page.getByRole("main")).toContainText(name);
   await expect(page.getByRole("main")).toContainText("PLN 25.00");
 
-  // From the menu too; removing it takes the rule along.
+  // From the menu too; removing it asks first, as it takes the rule and its alerts along, or only turns the rule off.
+  sql("insert into alert (rule_id, subject_type, subject_id, value, threshold, resolved_at) select id, 'campaign', scope_campaign_id, 30, 25, now() from alert_rule where kind = 'cpl_above'");
   await page.goto("/campaigns");
   await menu(name, t.actions.maxCpl);
   await expect(dialog().getByLabel(m.fields.closeRate)).toHaveValue("2.5");
+  const question = page.getByRole("alertdialog", { name: m.removeTitle.replace("{name}", name) });
   await dialog().getByRole("button", { name: m.remove, exact: true }).click();
+  await expect(question.getByRole("button", { name: en.common.cancel, exact: true })).toBeFocused();
+  await expect(question).toContainText("1 alert.");
+  await question.getByRole("button", { name: en.common.cancel, exact: true }).click();
+  await expect(dialog().getByRole("button", { name: m.remove, exact: true })).toBeFocused();
+  await dialog().getByRole("button", { name: m.remove, exact: true }).click();
+  await question.getByRole("button", { name: m.switchOff, exact: true }).click();
+  await expect(dialog()).toBeHidden();
+  await expect(set).toBeVisible();
+  expect(value("select active || ' ' || (select count(*) from alert a where a.rule_id = r.id) from alert_rule r where kind = 'cpl_above'")).toBe("false 1");
+  await menu(name, t.actions.maxCpl);
+  await expect(dialog().getByLabel(m.notify)).not.toBeChecked();
+  await dialog().getByRole("button", { name: m.remove, exact: true }).click();
+  await expect(question).toContainText("1 alert.");
+  await expect(question.getByRole("button", { name: m.switchOff, exact: true })).toHaveCount(0);
+  await question.getByRole("button", { name: m.remove, exact: true }).click();
   await expect(dialog()).toBeHidden();
   await expect(row(name).getByRole("button", { name: new RegExp(`^${m.set}.*${name}`) })).toBeVisible();
   expect(value("select count(*) from alert_rule where kind = 'cpl_above'")).toBe("0");

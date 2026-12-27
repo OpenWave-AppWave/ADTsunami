@@ -50,6 +50,10 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
     return r.currency ? format.number(r.threshold, { style: "currency", currency: r.currency }) : t("rules.inAccountCurrency", { value: format.number(r.threshold, { maximumFractionDigits: 2 }) });
   };
   const ruleScope = (r: RuleRow) => (r.campaignName ? t("scope.campaign", { name: r.campaignName }) : r.accountName ? t("scope.account", { name: r.accountName }) : t("scope.all"));
+  const ruleWindow = (r: RuleRow) => (r.kind === "budget_ending" ? t("rules.currentBudget") : t("windowValue", { days: r.windowDays }));
+  const ruleChannels = (r: RuleRow) => r.channels.map((c) => t(`channels.${c}`)).join(", ");
+  // Everything two rules can differ in.
+  const ruleInWords = (r: RuleRow) => [ruleName(r), ruleThreshold(r), ruleScope(r), ruleWindow(r), ruleChannels(r), !r.active && t("rules.off")].filter(Boolean).join(", ");
   const editing = typeof params.edit === "string" ? rules.find((r) => r.id === params.edit) : undefined;
   const edited: RuleValues | undefined = editing && {
     id: editing.id,
@@ -258,8 +262,14 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
               {rules.map((r) => (
                 <TableRow key={r.id} aria-current={r.id === editing?.id ? "true" : undefined} data-state={r.id === editing?.id ? "selected" : undefined}>
                   <TableCell className="font-medium">
-                    <span className="block max-w-[min(16rem,100cqw_-_12rem)] min-w-16 truncate">{ruleName(r)}</span>
-                    {/* Where the column of the status has no room. */}
+                    <span className="block max-w-[min(16rem,100cqw_-_12rem)] min-w-16 whitespace-normal">{ruleName(r)}</span>
+                    {/* What the columns say that have no room. */}
+                    <span className="grid max-w-[min(16rem,100cqw_-_12rem)] text-xs font-normal [overflow-wrap:anywhere] whitespace-normal text-text-secondary">
+                      <span className="tabular-nums @md:hidden">{ruleThreshold(r)}</span>
+                      <span className="@xl:hidden">{ruleScope(r)}</span>
+                      <span className="@2xl:hidden">{ruleWindow(r)}</span>
+                      <span className="@3xl:hidden">{ruleChannels(r)}</span>
+                    </span>
                     {!r.active && (
                       <span className="mt-1 block @sm:hidden">
                         <Badge variant="neutral">{t("rules.off")}</Badge>
@@ -268,15 +278,15 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                   </TableCell>
                   <TableCell className="hidden @xl:table-cell">{ruleScope(r)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums @md:table-cell">{ruleThreshold(r)}</TableCell>
-                  <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{r.kind === "budget_ending" ? t("rules.currentBudget") : t("windowValue", { days: r.windowDays })}</TableCell>
-                  <TableCell className="hidden @3xl:table-cell">{r.channels.map((c) => t(`channels.${c}`)).join(", ")}</TableCell>
+                  <TableCell className="hidden whitespace-nowrap @2xl:table-cell">{ruleWindow(r)}</TableCell>
+                  <TableCell className="hidden @3xl:table-cell">{ruleChannels(r)}</TableCell>
                   <TableCell className="hidden @sm:table-cell">{r.active ? <Badge variant="success">{t("rules.on")}</Badge> : <Badge variant="neutral">{t("rules.off")}</Badge>}</TableCell>
                   <TableCell>
                     <span className="flex justify-end gap-1">
-                      <Link href={`/alerts?edit=${r.id}#rule-form`} aria-label={t("rules.editLabel", { rule: ruleName(r) })} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                      <Link href={`/alerts?edit=${r.id}#rule-form`} aria-label={t("rules.editLabel", { rule: ruleInWords(r) })} className={buttonVariants({ variant: "ghost", size: "sm" })}>
                         {t("rules.edit")}
                       </Link>
-                      <DeleteRuleButton id={r.id} label={t("rules.deleteLabel", { rule: ruleName(r) })} />
+                      <DeleteRuleButton id={r.id} rule={ruleInWords(r)} active={r.active} seen={r.seen} />
                     </span>
                   </TableCell>
                 </TableRow>

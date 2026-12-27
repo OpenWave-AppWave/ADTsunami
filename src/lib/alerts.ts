@@ -1,4 +1,5 @@
 import { and, type AnyColumn, arrayContained, arrayContains, asc, desc, eq, gt, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
 import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, alertRule, type AlertSubjectType, appSetting, campaign, notification, user } from "@/db/schema";
 import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
@@ -56,11 +57,18 @@ export type RuleRow = {
   windowDays: number;
   channels: AlertChannel[];
   active: boolean;
+  seen: RuleSeen;
 };
+
+/** What a member saw of a rule when asked about deleting it: as it was last changed, and the alerts that go with it. */
+export const ruleSeen = z.object({ at: z.number(), alerts: z.number() });
+export type RuleSeen = z.infer<typeof ruleSeen>;
+/** All its alerts, open and resolved; for a query over `alert_rule`. */
+export const alertCount = sql<number>`(select count(*)::int from alert a where a.rule_id = alert_rule.id)`;
 
 /** Every rule with the names of what it watches. */
 export async function listRules(): Promise<RuleRow[]> {
-  return db
+  const rows = await db
     .select({
       id: alertRule.id,
       kind: alertRule.kind,
@@ -73,11 +81,14 @@ export async function listRules(): Promise<RuleRow[]> {
       windowDays: alertRule.windowDays,
       channels: alertRule.channels,
       active: alertRule.active,
+      updatedAt: alertRule.updatedAt,
+      alerts: alertCount,
     })
     .from(alertRule)
     .leftJoin(adAccount, eq(adAccount.id, alertRule.scopeAccountId))
     .leftJoin(campaign, eq(campaign.id, alertRule.scopeCampaignId))
     .orderBy(asc(alertRule.createdAt));
+  return rows.map(({ updatedAt, alerts, ...r }) => ({ ...r, seen: { at: updatedAt.getTime(), alerts } }));
 }
 
 const ruleDetail = (r: Pick<Rule, "kind" | "threshold" | "windowDays" | "scopeAccountId" | "scopeCampaignId" | "channels" | "active">) =>
@@ -137,12 +148,34 @@ export async function saveRule(memberId: string, id: string | null, input: unkno
   });
 }
 
-/** Deletes a rule with its alerts (history stays in the audit log). */
-export async function deleteRule(memberId: string, id: string): Promise<Result> {
+/** A rule as it is now, which nobody changes and which gets no alert until the transaction ends. */
+export async function lockRule(tx: Tx, where: SQL | undefined): Promise<{ rule: Rule; seen: RuleSeen } | null> {
+  await lockRules(tx);
+  const [rule] = await tx.select().from(alertRule).where(where).for("update");
+  return rule ? { rule, seen: { at: rule.updatedAt.getTime(), alerts: await tx.$count(alert, eq(alert.ruleId, rule.id)) } } : null;
+}
+
+/** Deletes a rule with its alerts (that it was deleted stays in the audit log); with `seen` only while that still holds. */
+export async function deleteRule(memberId: string, id: string, seen?: RuleSeen): Promise<Result> {
   return db.transaction(async (tx) => {
-    const [removed] = await tx.delete(alertRule).where(eq(alertRule.id, id)).returning();
-    if (!removed) return { ok: false, error: "not_found" };
-    await tx.insert(accountEvent).values({ type: "alert_rule_deleted", actorId: memberId, detail: ruleDetail(removed) });
+    const found = await lockRule(tx, eq(alertRule.id, id));
+    if (!found) return { ok: false, error: "not_found" };
+    if (seen && (found.seen.at !== seen.at || found.seen.alerts !== seen.alerts)) return { ok: false, error: "alert_rule_changed" };
+    await tx.delete(alertRule).where(eq(alertRule.id, id));
+    await tx.insert(accountEvent).values({ type: "alert_rule_deleted", actorId: memberId, detail: ruleDetail(found.rule) });
+    return { ok: true };
+  });
+}
+
+/** Switches a rule off, which keeps its alerts; said again it stays off. Refused when it was changed after `at`. */
+export async function switchRuleOff(memberId: string, id: string, at: number): Promise<Result> {
+  return db.transaction(async (tx) => {
+    const found = await lockRule(tx, eq(alertRule.id, id));
+    if (!found) return { ok: false, error: "not_found" };
+    if (!found.rule.active) return { ok: true };
+    if (found.seen.at !== at) return { ok: false, error: "alert_rule_changed" };
+    await tx.update(alertRule).set({ active: false, updatedById: memberId, updatedAt: new Date() }).where(eq(alertRule.id, id));
+    await tx.insert(accountEvent).values({ type: "alert_rule_updated", actorId: memberId, detail: ruleDetail({ ...found.rule, active: false }) });
     return { ok: true };
   });
 }

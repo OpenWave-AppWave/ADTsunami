@@ -1513,6 +1513,8 @@
     "alert_channels_required": "Choose at least one channel.",
     "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page.",
     "alert_rule_exists": "The same rule is already on the list and switched on.",
+    "alert_rule_changed": "This rule was changed meanwhile or got more alerts, so nothing was done. Check it and try again.",
+    "max_cpl_limit_changed": "The limit, its rule or the rule's alerts changed meanwhile, so nothing was removed. Check them and try again.",
     "write_not_allowed": "This connection is read-only. Generate a token with the ads_management permission and save it in Integrations.",
     "no_write_permission": "No permission to make changes. Ask for advertiser access to this ad account at Meta.",
     "change_in_progress": "This is being changed right now. Wait a moment and check the result.",
@@ -3940,7 +3942,14 @@
       "save": "Save limit",
       "remove": "Remove limit",
       "saved": "Max CPL saved: {name}",
-      "removed": "Max CPL removed: {name}"
+      "removed": "Max CPL removed: {name}",
+      "removeTitle": "Remove the max CPL of {name}?",
+      "removeBody": "The campaign is judged by the account's target again.",
+      "removeHistory": "The history of its notifications goes with it: {count, plural, one {# alert} other {# alerts}}.",
+      "removeByHand": "The rule added in Alerts stays and goes on notifying.",
+      "switchOffInstead": "Instead of removing it you can turn its notifications off: {count, plural, =0 {the limit stays} other {the limit and the history stay}}.",
+      "switchOff": "Turn notifications off",
+      "switchedOff": "Notifications of the max CPL turned off: {name}"
     },
     "period": {
       "loading": "Reading reach and unique clicks from Meta. They will show up in a moment.",
@@ -4146,7 +4155,10 @@
       "delete": "Delete",
       "deleteLabel": "Delete rule: {rule}",
       "deleteTitle": "Delete this rule?",
-      "deleteBody": "Its open and resolved alerts are deleted with it. The change is kept in the history.",
+      "deleteHistory": "Its history goes with it: {count, plural, one {# alert} other {# alerts}}.",
+      "switchOffInstead": "Instead of deleting it you can turn it off: it stops notifying {count, plural, =0 {but stays on the list} other {and its history stays}}.",
+      "switchOff": "Turn rule off",
+      "switchedOff": "Rule turned off.",
       "deleted": "Rule deleted.",
       "inAccountCurrency": "{value} in the account's currency"
     },

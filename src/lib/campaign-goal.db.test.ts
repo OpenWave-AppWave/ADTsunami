@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { accountEvent, adAccount, adDay, alert, alertRule, campaign, campaignGoal, lead } from "@/db/schema";
-import { deleteRule, evaluateAlerts, listRules, saveRule } from "@/lib/alerts";
+import { deleteRule, evaluateAlerts, listRules, saveRule, switchRuleOff } from "@/lib/alerts";
 import { campaignGoalForm, campaignGoalOf, saveCampaignGoal } from "@/lib/campaign-goal";
 import { db } from "@/lib/db";
 import { createMember } from "@/lib/team";
@@ -41,7 +41,7 @@ afterAll(async () => {
 
 it("keeps the three numbers, their product and an event; changes and removes them", async () => {
   expect(await saveCampaignGoal(member, "251", input)).toEqual({ ok: true });
-  expect(await campaignGoalOf("251")).toEqual({ ...input, maxCpl: 100, ruleId: expect.any(String) });
+  expect(await campaignGoalOf("251")).toEqual({ ...input, maxCpl: 100, at: expect.any(Number), rule: { id: expect.any(String), at: expect.any(Number), alerts: 0 } });
   expect(await saveCampaignGoal(member, "251", { ...input, closeRate: 5 })).toEqual({ ok: true });
   expect(await campaignGoalOf("251")).toMatchObject({ closeRate: 5, maxCpl: 50 });
   expect(await saveCampaignGoal(member, "251", null)).toEqual({ ok: true });
@@ -179,6 +179,36 @@ it("keeps the alerts of its own rule while a standard one made by hand watches, 
   await saveCampaignGoal(member, "251", null);
   expect((await rules()).map((r) => r.id)).toEqual([theirs.id]);
   expect(await db.select().from(alert)).toEqual([]);
+});
+
+it("is removed only as the question told it, with its own rule and that rule's alerts", async () => {
+  const told = async () => {
+    const goal = (await campaignGoalOf("251"))!;
+    return { at: goal.at, rule: goal.rule && { at: goal.rule.at, alerts: goal.rule.alerts } };
+  };
+  const refused = { ok: false, error: "max_cpl_limit_changed" };
+  await saveCampaignGoal(member, "251", input);
+  const [own] = await rules();
+  const none = await told();
+  expect(none.rule?.alerts).toBe(0);
+  await db.insert(alert).values({ ruleId: own.id, subjectType: "campaign", subjectId: "251", value: "120", threshold: "100" });
+  expect(await saveCampaignGoal(member, "251", null, none)).toEqual(refused);
+  const one = await told();
+  expect(one.rule?.alerts).toBe(1);
+
+  // Only its notifications off: the limit and the alerts stay.
+  expect(await switchRuleOff(member, own.id, one.rule!.at)).toEqual({ ok: true });
+  expect(await campaignGoalOf("251")).toMatchObject({ maxCpl: 100, notify: false, rule: { id: own.id, alerts: 1 } });
+  expect(await saveCampaignGoal(member, "251", null, one)).toEqual(refused);
+
+  // A rule a member made into something else is not the limit's: nothing is told of it, and it stays.
+  await db.update(alertRule).set({ threshold: "80" });
+  const without = await told();
+  expect(without.rule).toBeNull();
+  expect(await saveCampaignGoal(member, "251", null, without)).toEqual({ ok: true });
+  expect(await saveCampaignGoal(member, "251", null, without)).toEqual({ ok: true });
+  expect(await rules()).toHaveLength(1);
+  expect(await db.$count(alert)).toBe(1);
 });
 
 it("waits for a rule somebody is just adding by hand, and then makes none of its own", async () => {

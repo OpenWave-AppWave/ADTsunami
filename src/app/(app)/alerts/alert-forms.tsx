@@ -17,7 +17,9 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 // Types only: the schema module (drizzle) stays out of the browser bundle; the page passes the values.
 import type { AlertChannel, AlertKind } from "@/db/schema";
-import { deleteRuleAction, saveRuleAction, snoozeAlertAction } from "./actions";
+import type { RuleSeen } from "@/lib/alerts";
+import type { Result } from "@/lib/team";
+import { deleteRuleAction, saveRuleAction, snoozeAlertAction, switchRuleOffAction } from "./actions";
 
 // A checkbox row: the label around the box is the hit area (40 px on a fine pointer, 44 px on touch).
 const CHECK_ROW = "flex min-h-10 w-fit cursor-pointer items-center gap-2 text-sm pointer-coarse:min-h-11";
@@ -219,25 +221,34 @@ export function SnoozeButton({ id, label }: { id: string; label: string }) {
   );
 }
 
-/** Delete with a confirmation; the rule's alerts go with it. */
-export function DeleteRuleButton({ id, label }: { id: string; label: string }) {
+/** Deletes `rule` (what it watches, in words) after a question that says what goes with it, or only switches it off. */
+export function DeleteRuleButton({ id, rule, active, seen }: { id: string; rule: string; active: boolean; seen: RuleSeen }) {
   const t = useTranslations("alerts.rules");
   const errorText = useErrorText();
   const toast = useToast();
   const router = useRouter();
+  const told = async (action: Promise<Result>, done: string) => {
+    const result = await action.catch(() => ({ ok: false as const, error: "network" }));
+    toast(result.ok ? { title: done } : { title: errorText(result.error), variant: "error" });
+    // A form open on the rule would save it as it was.
+    router.replace("/alerts");
+  };
   return (
     <ConfirmRemove
       label={t("delete")}
-      ariaLabel={label}
+      ariaLabel={t("deleteLabel", { rule })}
       size="sm"
       title={t("deleteTitle")}
-      body={t("deleteBody")}
+      body={
+        <span className="grid gap-2">
+          <span className="font-medium [overflow-wrap:anywhere] text-foreground">{rule}</span>
+          {seen.alerts > 0 && <span>{t("deleteHistory", { count: seen.alerts })}</span>}
+          {active && <span>{t("switchOffInstead", { count: seen.alerts })}</span>}
+        </span>
+      }
       confirm={t("delete")}
-      onConfirm={async () => {
-        const result = await deleteRuleAction(id);
-        toast(result.ok ? { title: t("deleted") } : { title: errorText(result.error), variant: "error" });
-        router.replace("/alerts");
-      }}
+      instead={active ? { label: t("switchOff"), onPress: () => told(switchRuleOffAction(id, seen.at), t("switchedOff")) } : undefined}
+      onConfirm={() => told(deleteRuleAction(id, seen), t("deleted"))}
     />
   );
 }
