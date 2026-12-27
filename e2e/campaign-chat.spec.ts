@@ -52,6 +52,21 @@ async function pick(label: string, option: string | RegExp) {
 }
 const ready = (question: string, on = page) => expect(turn(question, on)).toContainText("Cost:", { timeout: 40_000 });
 
+/** From now on every frame's text of the newest answer, as it is on the screen. */
+const watch = () =>
+  page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const look = () => {
+      const text = document.querySelector<HTMLElement>("[role=dialog] ol > li:last-child h4 + div")?.innerText ?? "";
+      if (text !== (seen.at(-1) ?? "")) seen.push(text);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+const watched = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+const words = (text: string) => text.split(/\s+/).filter(Boolean);
+
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   sql(
@@ -152,6 +167,86 @@ test("closing the panel and a reload stop nothing, and typed words outlive the p
   await ready(question);
   expect(states(question)).toBe("done");
   expect(paid(question)).toBe("1");
+});
+
+test("an answer flows in word by word between two readings, and cost and suggestions wait for its last word", async () => {
+  await fake("/fake/ai", { pace: 1_000 });
+  await open();
+  await button(t.new).click();
+  const question = "Does it flow?";
+  await ask(question);
+  await expect(panel().getByText(t.thinking, { exact: true })).toBeVisible();
+  let reads = 0;
+  page.on("request", (request) => request.url().includes("/api/campaigns/9001/chat") && (reads += 1));
+  await watch();
+  await fake("/fake/ai", { pace: 150 });
+  await expect(turn(question)).toContainText("Cost:", { timeout: 40_000 });
+  await expect(turn(question).getByRole("button")).not.toHaveCount(0);
+  page.removeAllListeners("request");
+  const seen = (await watched()).map(words);
+  const all = seen.at(-1)!;
+  expect(all.join(" ")).toContain(HOSTILE);
+  for (const now of seen) expect(now).toEqual(all.slice(0, now.length));
+  // More steps than answers from the server, and none of them a jump.
+  expect(seen.length).toBeGreaterThan(reads * 2);
+  expect(Math.max(...seen.slice(1).map((now, i) => now.length - seen[i].length))).toBeLessThan(8);
+});
+
+test("after a reload in the middle, what is written stands at once and flows on", async () => {
+  await fake("/fake/ai", { pace: SLOW });
+  const question = "And after a reload?";
+  await ask(question);
+  await expect(turn(question)).toContainText("Najwięcej", { timeout: 20_000 });
+  await page.reload();
+  const before = words(value(`select answer from campaign_chat_turn where question = '${question}';`).replaceAll("- ", ""));
+  await watch();
+  await page.getByRole("button", { name: t.open, exact: true }).click();
+  await ready(question);
+  const seen = (await watched()).map(words);
+  // The last word may have been a half one.
+  expect(seen[0].length).toBeGreaterThanOrEqual(before.length - 1);
+  expect(seen.length).toBeGreaterThan(3);
+  expect(states(question)).toBe("done");
+  await panel().getByRole("button", { name: /^Conversations/ }).click();
+  await panel().getByRole("button", { name: t.removeNamed.replace("{title}", "Does it flow?") }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: t.removeConfirm }).click();
+  await panel().getByRole("button", { name: new RegExp(`^${FIRST.replace("?", "\\?")}`) }).click();
+  await expect(turn(FIRST)).toBeVisible();
+});
+
+test("the panel opens over the campaigns too: from a row's menu, as table and as cards, and above its ad sets and ads", async () => {
+  const menu = page.getByRole("button", { name: en.campaigns.actions.menu.replace("{name}", "Zimowa wyprzedaż") });
+  for (const view of ["table", "cards"]) {
+    await page.goto(`/campaigns?account=1001&view=${view}&period=7d`);
+    const address = page.url();
+    await menu.click();
+    await page.getByRole("menuitem", { name: t.open, exact: true }).click();
+    await expect(panel().getByRole("heading", { name: "Ask AI: Zimowa wyprzedaż" })).toBeVisible();
+    await expect(turn(FIRST)).toBeVisible();
+    await expect(panel().getByRole("combobox", { name: t.period })).not.toHaveText(/^Last/);
+    await field().fill("For later");
+    await page.keyboard.press("Escape");
+    await expect(panel()).toHaveCount(0);
+    await expect(menu).toBeFocused();
+    expect(page.url()).toBe(address);
+    await menu.click();
+    await page.getByRole("menuitem", { name: t.open, exact: true }).click();
+    await expect(field()).toHaveValue("For later");
+    await page.keyboard.press("Escape");
+  }
+  const above = page.getByRole("button", { name: t.open, exact: true });
+  await expect(above).toHaveCount(0);
+  for (const path of ["level=adset&campaign=9001", "level=ad&adset=8101"]) {
+    await page.goto(`/campaigns?account=1001&view=table&${path}`);
+    await above.click();
+    await expect(panel().getByRole("heading", { name: "Ask AI: Zimowa wyprzedaż" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(above).toBeFocused();
+  }
+  await page.getByRole("button", { name: en.campaigns.actions.menu.replace("{name}", "Zima - wideo") }).click();
+  await expect(page.getByRole("menuitem", { name: en.campaigns.actions.details })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: t.open, exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 });
 
 test("a question whose answer got lost keeps its words, and sent again it is the same one", async () => {
@@ -345,6 +440,11 @@ test("the panel passes axe and fits, empty, written and listed, at 390 and 1440 
     await audit();
     await button(/^Conversations/).click();
     await audit();
+    await open(page, "/campaigns?account=1001&level=adset&campaign=9001");
+    await audit();
+    await page.keyboard.press("Escape");
+    await expect(panel()).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 });
 

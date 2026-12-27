@@ -68,10 +68,11 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   archive it.
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
-- Ask the AI about one campaign, in your own words: "Ask AI" on the campaign's page and in the analysis opened on one
-  campaign. Claude Opus 5.6 (or another model you pick) gets the figures the app shows for 7, 30 or 90 days, budgets,
-  the last changes, the texts of the ads and the pictures of the 4 that spent most. The answer goes on being written when
-  you leave. Under it: what it cost, its period and the time of its data.
+- Ask the AI about one campaign, in your own words: "Ask AI" on the campaign's page, in the ⋯ menu of its row under
+  **Campaigns**, above its ad sets and ads there, and in the analysis opened on one campaign. Claude Opus 5.6 (or another
+  model you pick) gets the figures the app shows for 7, 30 or 90 days, budgets, the last changes, the texts of the ads and
+  the pictures of the 4 that spent most. The answer appears word by word and goes on being written when you leave. Under
+  it: what it cost, its period and the time of its data.
 - The AI changes nothing. A button under an answer (pause, change a budget) opens the usual question with the live
   preview. The team sees every conversation, can go on with one or remove it.
 - Turn on an ad together with the ad set and campaign that hold it back, with one button. The dialog names every budget

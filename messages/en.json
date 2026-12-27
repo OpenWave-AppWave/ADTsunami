@@ -4034,6 +4034,7 @@
     "keys": "Enter sends, Shift+Enter starts a new line",
     "ask": "Ask",
     "tooLong": "The question has {count} characters and can have {max} at most. Make it shorter.",
+    "thinking": "The AI is reading the data and thinking",
     "writing": "The AI is writing an answer",
     "goesOn": "You can close this panel, the answer will be written all the same.",
     "finished": "The answer is ready",

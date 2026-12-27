@@ -36,6 +36,7 @@ import { statsScopes } from "@/lib/stats";
 import { needsPeriod, parseStats, STATS_COOKIE, VIEW_COOKIE } from "@/lib/tree-stats";
 import { RefreshButton } from "../accounts/account-controls";
 import { overviewHref, periodQuery } from "../analysis/links";
+import { CampaignChat } from "./[id]/chat-panel";
 import { CampaignList } from "./campaign-list";
 import { ChangeNotice } from "./change-controls";
 import { MainChange } from "./row-parts";
@@ -130,6 +131,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                 {t("export")}
               </a>
             )}
+            {f.level !== "campaign" && tree.campaign && <CampaignChat key={tree.campaign.id} campaignId={tree.campaign.id} name={tree.campaign.name} period={f.period} />}
             {access === "ok" && (
               <Link href={newAdLink({ account: account.id, ...(f.level !== "campaign" && { campaign: tree.campaign?.id, adset: f.level === "ad" ? tree.adset?.id : null }) })} className={buttonVariants()}>
                 {t(`actions.${f.level === "campaign" ? "addCampaign" : f.level === "adset" && tree.campaign ? "addAdset" : "addAd"}`)}
@@ -311,6 +313,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             total={tree.total}
             listed={tree.listed}
             changeable={access === "ok"}
+            period={f.period}
             maxBulk={BULK_MAX}
             here={href({}, f.page)}
             scope={{ campaign: tree.campaign !== null, adset: tree.adset !== null }}

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatView, Turn } from "@/lib/campaign-chat/view";
 
-const BUSY_MS = 1_000;
+const BUSY_MS = 500;
 // Somebody else may ask in the same conversation.
 const IDLE_MS = 10_000;
 const ANSWER_MS = 5_000;
@@ -14,16 +14,18 @@ const UNANSWERED = 5;
 export const isActive = (turn: Turn | undefined) => turn?.state === "waiting" || turn?.state === "writing";
 
 /**
- * A conversation about a campaign while the panel is open, asked for again every second while an answer is written.
+ * A conversation about a campaign while the panel is open, asked for again twice a second while an answer is written.
  * `known` is what the server said last, `turns` those of this conversation (null: not read yet). `lost`: the server does
- * not answer, so what is shown of an answer being written may be long over. `load` reads at once.
+ * not answer, so what is shown of an answer being written may be long over. `load` reads at once. `level`: the first
+ * reading after the panel opened or the tab came back, whose text stands at once instead of flowing in.
  */
 export function useChat(campaignId: string, chatId: string | null, open: boolean) {
   const router = useRouter();
-  const [read, setRead] = useState<{ chatId: string; view: ChatView } | null>(null);
+  const [read, setRead] = useState<{ chatId: string; view: ChatView; level: boolean } | null>(null);
   const [lost, setLost] = useState(false);
   const missed = useRef(0);
   const newest = useRef(0);
+  const away = useRef(true);
   const shown = useRef(chatId);
   useEffect(() => {
     shown.current = chatId;
@@ -46,17 +48,26 @@ export function useChat(campaignId: string, chatId: string | null, open: boolean
     if (response?.status === 404) router.refresh();
     missed.current = view ? 0 : missed.current + 1;
     setLost(missed.current >= UNANSWERED);
-    if (view) setRead({ chatId, view });
+    if (view) {
+      setRead({ chatId, view, level: away.current });
+      away.current = false;
+    }
     return view;
   }, [campaignId, chatId, router]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      away.current = true;
+      return;
+    }
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const turn = async () => {
       clearTimeout(timer);
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") {
+        away.current = true;
+        return;
+      }
       await load();
       clearTimeout(timer);
       if (!stopped) timer = setTimeout(turn, soon ? BUSY_MS : IDLE_MS);
@@ -70,5 +81,5 @@ export function useChat(campaignId: string, chatId: string | null, open: boolean
     };
   }, [open, soon, load]);
 
-  return { known: read?.view ?? null, turns, busy, lost, load };
+  return { known: read?.view ?? null, turns, busy, level: read?.level ?? false, lost, load };
 }

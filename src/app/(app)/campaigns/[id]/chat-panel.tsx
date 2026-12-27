@@ -11,7 +11,7 @@ import { TideProgress } from "@/components/tide-progress";
 import { useToast } from "@/components/toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ProgressWave } from "@/components/wave-mark";
 import { ANSWER_CUT, CHAT_DAYS, CHAT_MODELS, type ChatModel, type ChatPeriod, type Conversation, DEFAULT_DAYS, MAX_QUESTION, type Suggestion, type Turn } from "@/lib/campaign-chat/view";
 import { useErrorText } from "@/lib/error-text";
@@ -19,6 +19,7 @@ import { useLongTask } from "@/lib/use-long-task";
 import { useSendingKey } from "@/lib/use-sending-key";
 import { ConfirmRemove } from "../../integrations/meta-form";
 import { ChangeControls } from "../change-controls";
+import { flowTo, wholeWords } from "./answer-flow";
 import { AnswerText } from "./answer-text";
 import { askCampaignAction, removeChatAction, stopAnswerAction } from "./chat-actions";
 import { isActive, useChat } from "./use-chat";
@@ -29,7 +30,7 @@ const STARTERS = ["works", "cost", "next"] as const;
 /** The period of the page the panel was opened from. */
 const PAGE = "page";
 
-type Range = { since: string; until: string };
+export type Range = { since: string; until: string };
 
 /** With a mouse the field takes the focus; on a phone that would open the keyboard over the conversation. */
 const hasMouse = () => matchMedia("(pointer: fine)").matches;
@@ -44,8 +45,25 @@ function useWords() {
   };
 }
 
-/** "Ask AI" about one campaign (feature 033) and its panel. What was typed, and the conversation, outlive the panel. */
-export function CampaignChat({ campaignId, name, period }: { campaignId: string; name: string; period?: Range }) {
+type ChatProps = { campaignId: string; name: string; /** The page's own, offered first. */ period?: Range };
+
+/** "Ask AI" about one campaign (feature 033): the button and its panel. */
+export function CampaignChat(props: ChatProps) {
+  const t = useTranslations("campaignChat");
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button ref={setButton} type="button" variant="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {t("open")}
+      </Button>
+      <ChatPanel {...props} open={open} onOpenChange={setOpen} opener={button} />
+    </>
+  );
+}
+
+/** The panel. Kept mounted while it is closed: what was typed, and the conversation, outlive it. The focus returns to `opener`. */
+export function ChatPanel({ campaignId, name, period, open, onOpenChange, opener }: ChatProps & { open: boolean; onOpenChange: (open: boolean) => void; opener: HTMLElement | null }) {
   const t = useTranslations("campaignChat");
   const errorText = useErrorText("campaignChat");
   const words = useWords();
@@ -53,7 +71,6 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
   const toast = useToast();
   const sending = useSendingKey();
   const field = useRef<HTMLTextAreaElement>(null);
-  const [open, setOpen] = useState(false);
   const [listed, setListed] = useState(false);
   const [chatId, setChatId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -64,7 +81,7 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
   const [awaited, setAwaited] = useState<string | null>(null);
   const [pending, start] = useLongTask();
   const [stopping, startStopping] = useLongTask();
-  const { known, turns, busy, lost, load } = useChat(campaignId, chatId, open);
+  const { known, turns, busy, level, lost, load } = useChat(campaignId, chatId, open);
 
   const last = turns?.at(-1);
   if (last && busy && awaited !== last.id) setAwaited(last.id);
@@ -125,21 +142,15 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
   const announced = !last || last.id !== awaited ? "" : busy ? t("writing") : last.error ? errorText(last.error) : t(last.state === "cancelled" ? "stopped" : "finished");
 
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        if (next && !chatId) go(sessionStorage.getItem(remembered) ?? undefined);
-        setOpen(next);
-      }}
-    >
-      <SheetTrigger asChild>
-        <Button type="button" variant="secondary">
-          {t("open")}
-        </Button>
-      </SheetTrigger>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         className="w-full gap-0 overflow-y-auto sm:max-w-xl"
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          opener?.focus();
+        }}
         onOpenAutoFocus={(e) => {
+          if (!chatId) go(sessionStorage.getItem(remembered) ?? undefined);
           if (!field.current || !hasMouse()) return;
           e.preventDefault();
           field.current.focus();
@@ -235,6 +246,7 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
                     <TurnItem
                       key={turn.id}
                       turn={turn}
+                      level={level}
                       currency={known?.currency ?? ""}
                       canChange={Boolean(known?.canChange)}
                       onChanged={() => {
@@ -274,7 +286,7 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
                   <div className="flex min-w-0 items-start gap-2">
                     <ProgressWave className="mt-1.5 shrink-0 text-brand-ink" />
                     <div className="grid gap-0.5">
-                      <p className="text-sm">{t("writing")}</p>
+                      <p className="text-sm">{t(last.answer ? "writing" : "thinking")}</p>
                       <p className="text-xs text-muted-foreground">{t("goesOn")}</p>
                     </div>
                   </div>
@@ -338,6 +350,17 @@ function Thread({ turns, children }: { turns: Turn[] | null; children: ReactNode
     shown.current = newest;
     if (box.current && atEnd.current) box.current.scrollTop = box.current.scrollHeight;
   }, [turns]);
+  // An answer flows in between two readings.
+  useEffect(() => {
+    const el = box.current;
+    if (!el?.firstElementChild) return;
+    const grown = new ResizeObserver(() => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+    });
+    grown.observe(el);
+    grown.observe(el.firstElementChild);
+    return () => grown.disconnect();
+  }, []);
   return (
     <div
       ref={box}
@@ -349,15 +372,45 @@ function Thread({ turns, children }: { turns: Turn[] | null; children: ReactNode
         atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
       }}
     >
-      {children}
+      <div>{children}</div>
     </div>
   );
 }
 
-function TurnItem({ turn, currency, canChange, onChanged, retry }: { turn: Turn; currency: string; canChange: boolean; onChanged: () => void; retry: ReactNode }) {
+/**
+ * The part of an answer that is on the screen: what was there when it appeared stands at once, and so does what `level`
+ * brings; the rest flows in word by word. A hidden tab draws no frames, and the first one after it is level again.
+ */
+function useFlow(text: string, over: boolean, level: boolean) {
+  const [shown, setShown] = useState(() => wholeWords(text, over));
+  const stands = useRef(shown);
+  useEffect(() => {
+    const still = level || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let since = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const next = still ? wholeWords(text, over) : flowTo(text, stands.current, Math.max(0, now - since), over);
+      if (next !== stands.current) {
+        stands.current = next;
+        since = now;
+        setShown(next);
+      }
+      if (next < wholeWords(text, over)) frame = requestAnimationFrame(step);
+    };
+    if (stands.current !== wholeWords(text, over)) frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [text, over, level]);
+  return text.slice(0, shown);
+}
+
+function TurnItem({ turn, level, currency, canChange, onChanged, retry }: { turn: Turn; level: boolean; currency: string; canChange: boolean; onChanged: () => void; retry: ReactNode }) {
   const t = useTranslations("campaignChat");
   const errorText = useErrorText("campaignChat");
   const words = useWords();
+  const over = !isActive(turn);
+  const answer = useFlow(turn.answer, over, level);
+  // What belongs under an answer waits for its last word.
+  const whole = over && answer.length === turn.answer.length;
   return (
     <li className="grid gap-4">
       <div className="grid gap-1.5">
@@ -370,10 +423,10 @@ function TurnItem({ turn, currency, canChange, onChanged, retry }: { turn: Turn;
       </div>
       <div className="grid gap-3">
         <h4 className="text-xs font-medium text-text-secondary">{t(`models.${MODEL_TEXT[turn.model]}`)}</h4>
-        {turn.answer && <AnswerText text={turn.answer} />}
-        {turn.state === "cancelled" && <p className="text-sm text-text-secondary">{t("stopped")}</p>}
-        {turn.error && <p className={cn("text-sm", turn.state === "failed" ? "text-destructive" : "text-warning")}>{errorText(turn.error)}</p>}
-        {canChange && turn.error !== ANSWER_CUT && turn.suggestions.length > 0 && (
+        {answer && <AnswerText text={answer} />}
+        {whole && turn.state === "cancelled" && <p className="text-sm text-text-secondary">{t("stopped")}</p>}
+        {whole && turn.error && <p className={cn("text-sm", turn.state === "failed" ? "text-destructive" : "text-warning")}>{errorText(turn.error)}</p>}
+        {whole && canChange && turn.error !== ANSWER_CUT && turn.suggestions.length > 0 && (
           <ul aria-label={t("suggestions")} className="grid justify-items-start gap-3">
             {turn.suggestions.map((s) => (
               <li key={`${s.action}:${s.type}:${s.id}`} className="max-w-full">
@@ -384,11 +437,11 @@ function TurnItem({ turn, currency, canChange, onChanged, retry }: { turn: Turn;
         )}
         {/* Of this answer alone: the period can be another one for the next question. */}
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          {!isActive(turn) && turn.costUsd !== null && <span>{t(turn.costKnown ? "cost" : "costAbout", { cost: words.usd(turn.costUsd) })}</span>}
+          {whole && turn.costUsd !== null && <span>{t(turn.costKnown ? "cost" : "costAbout", { cost: words.usd(turn.costUsd) })}</span>}
           <span>{t("ofPeriod", { range: words.range(turn.period) })}</span>
           {turn.dataAt && <span>{t("dataAt", { time: words.time(turn.dataAt) })}</span>}
         </p>
-        {retry}
+        {whole && retry}
       </div>
     </li>
   );

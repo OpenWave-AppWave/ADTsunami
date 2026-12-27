@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 // Types only: the server modules stay out of the browser bundle.
 import type { AdObject } from "@/db/schema";
+import { ChatPanel, type Range } from "./[id]/chat-panel";
 import type { ChangeMode, ShowChange } from "./change-controls";
 import { CopyDialog } from "./copy-dialog";
 import { MaxCplDialog } from "./max-cpl-dialog";
@@ -30,20 +31,25 @@ type Props = ObjectRef & {
   change?: { show: ShowChange; budget: boolean; active: boolean };
   /** An ad whose ad set or campaign is off: it can be switched on with them (feature 032). */
   switchOn?: boolean;
+  /** The period of the list, for the questions to the AI about its campaign. */
+  period?: Range;
   /** In the header of the object's own page, not in a table row. */
   ownPage?: boolean;
 };
 
 /** Everything to do with one campaign, ad set or ad, behind one button: in its row and on its own page. */
-export function ObjectMenu({ editable, details, edit, add, compare, change, switchOn, ownPage = false, ...object }: Props) {
+export function ObjectMenu({ editable, details, edit, add, compare, change, switchOn, period, ownPage = false, ...object }: Props) {
   const t = useTranslations("campaigns.actions");
   const page = useTranslations("campaignPage");
   const controls = useTranslations("changes.controls");
+  const chat = useTranslations("campaignChat");
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   // A dialog opens once the menu is gone, so the two never fight over the focus, which later returns to this button.
-  const next = useRef<ChangeMode | "copy" | "remove" | "maxCpl" | "switchOn" | null>(null);
+  const next = useRef<ChangeMode | "copy" | "remove" | "maxCpl" | "switchOn" | "chat" | null>(null);
   // `run` makes each opening a new dialog; the last one stays mounted while it fades out.
   const [dialog, setDialog] = useState<{ kind: "copy" | "remove" | "maxCpl" | "switchOn"; run: number; open: boolean } | null>(null);
+  // Null: never opened. Apart from the others, because the words typed there stay.
+  const [asking, setAsking] = useState<boolean | null>(null);
   const label = t("menu", { name: object.name });
   const dialogProps = dialog && { ...object, open: dialog.open, onClose: () => setDialog({ ...dialog, open: false }), opener: trigger };
   const link = (href: string | undefined, text: string) =>
@@ -74,10 +80,13 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, swit
             next.current = null;
             e.preventDefault();
             if (chosen === "copy" || chosen === "remove" || chosen === "maxCpl" || chosen === "switchOn") setDialog({ kind: chosen, run: (dialog?.run ?? 0) + 1, open: true });
+            else if (chosen === "chat") setAsking(true);
             else change?.show(chosen, trigger);
           }}
         >
           {link(details, t("details"))}
+          {/* On its own page the button stands beside this menu. */}
+          {object.type === "campaign" && !ownPage && <DropdownMenuItem onSelect={() => void (next.current = "chat")}>{chat("open")}</DropdownMenuItem>}
           {editable && link(add, t(object.type === "campaign" ? "addAdset" : "addAd"))}
           {editable && link(edit, t("edit"))}
           {editable && <DropdownMenuItem onSelect={() => void (next.current = "copy")}>{t("copy")}</DropdownMenuItem>}
@@ -93,6 +102,7 @@ export function ObjectMenu({ editable, details, edit, add, compare, change, swit
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {asking !== null && <ChatPanel campaignId={object.id} name={object.name} period={period} open={asking} onOpenChange={setAsking} opener={trigger} />}
       {dialog?.kind === "copy" && dialogProps && <CopyDialog key={dialog.run} {...dialogProps} />}
       {dialog?.kind === "maxCpl" && dialogProps && <MaxCplDialog key={dialog.run} {...dialogProps} />}
       {dialog?.kind === "switchOn" && dialogProps && <SwitchOnDialog key={dialog.run} {...dialogProps} />}
