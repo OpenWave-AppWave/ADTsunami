@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
+import { buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishActs, publishSteps, publishWork, zernioBody, zonedMidnight } from "./ad-publish-plan";
 import { adsManagerUrl } from "./ads-manager-url";
 import { assertWriteAllowed, writeRequest } from "./ads-http";
 
@@ -429,5 +429,115 @@ describe("an ad in an existing ad set", () => {
       expect(() => sent("zernio", { ...body, ...extra }), JSON.stringify(extra)).toThrow(/not an allowed change/);
     }
     expect(() => sent("native", { ...nativeBody("ad", plan(place, ctx), made), status: "ACTIVE" })).toThrow(/not an allowed change/);
+  });
+
+  describe("with parameters of its address (feature 035)", () => {
+    const urlTags = [{ key: "utm_source", value: "{{site_source_name}}" }, { key: "utm_campaign", value: "wiosna%20{{campaign.name}}+2" }];
+    const site = { ...place, goal: "traffic" as const, cta: "LEARN_MORE" as const, form: undefined };
+    const pairs = [{ key: "utm_source", value: "{{site_source_name}}" }, { key: "utm_campaign", value: "wiosna {{campaign.name}} 2" }];
+    const creative = (body: object) => {
+      const request = writeRequest({ ...change("native", body), objectType: "creative" as const }, { appsecretProof: "a".repeat(64) });
+      assertWriteAllowed(request);
+      return request.body;
+    };
+    const both = (over: Partial<PublishInput>) => ({ native: nativeBody("creative", plan({ ...site, ...over }, ctx), made), zernio: zernioBody("ad", plan({ ...site, ...over }, { ...ctx, source: "zernio" }), made) });
+
+    it("sends them beside a body that is otherwise the same to the letter, as one text natively and as pairs through Zernio", () => {
+      const [without, none, tagged] = [both({}), both({ urlTags: [] }), both({ urlTags })];
+      const story = '{"page_id":"5001","link_data":{"image_hash":"ab12cd34ef56ab12","link":"https://ogrody.example/oferta","message":"Chcesz zielony trawnik?","name":"Ogród bez pracy","call_to_action":{"type":"LEARN_MORE","value":{"link":"https://ogrody.example/oferta"}}}}';
+      expect(JSON.stringify(without.native)).toBe(JSON.stringify({ name: "Leady · Ogród bez pracy", object_story_spec: story }));
+      expect(JSON.stringify(none)).toBe(JSON.stringify(without));
+      expect(tagged.native).toEqual({ ...without.native, url_tags: "utm_source={{site_source_name}}&utm_campaign=wiosna%20{{campaign.name}}+2" });
+      expect(tagged.zernio).toEqual({ ...without.zernio, tracking: { urlTags: pairs } });
+      expect(creative(tagged.native)).toMatchObject(tagged.native);
+      expect(sent("zernio", tagged.zernio).body).toEqual(tagged.zernio);
+      const video = nativeBody("creative", plan({ ...site, urlTags }, { ...ctx, video: { id: "8d2e3f4a-5b6c-4d7e-9f8a-0b1c2d3e4f55", durationMs: 12_000 } }), { ...made, video: { id: "9901" } });
+      expect(creative(video)).toMatchObject({ url_tags: tagged.native.url_tags });
+    });
+
+    it("adds none the address has already, whatever its letters", () => {
+      const over = { websiteUrl: "https://ogrody.example/oferta?UTM_source=www", urlTags };
+      expect(plan({ ...site, ...over }, ctx).urlTags).toEqual([urlTags[1]]);
+      expect(plan({ ...site, ...over, urlTags: [urlTags[0]] }, ctx)).not.toHaveProperty("urlTags");
+    });
+
+    it("are refused for a form and a chat, in the plan and on the write list", () => {
+      const chat = { ...place, goal: "messages" as const, cta: "MESSAGE_PAGE" as const, form: undefined, chat: { app: "messenger" as const, greeting: "", questions: [] } };
+      for (const over of [place, chat]) {
+        expect(buildPlan({ ...input, ...over, urlTags }, { ...context, ...ctx })).toEqual({ ok: false, error: "invalid" });
+        for (const video of [null, { id: "8d2e3f4a-5b6c-4d7e-9f8a-0b1c2d3e4f55", durationMs: 12_000 }]) {
+          const body = nativeBody("creative", plan(over, { ...ctx, video }), { ...made, video: { id: "9901" } });
+          expect(() => creative(body)).not.toThrow();
+          expect(() => creative({ ...body, url_tags: "utm_source=meta" })).toThrow();
+        }
+        const body = zernioBody("ad", plan(over, { ...ctx, source: "zernio" }), made);
+        expect(() => sent("zernio", { ...body, tracking: { urlTags: pairs } })).toThrow(/not an allowed change/);
+      }
+    });
+
+    it("widen the write list by nothing else", () => {
+      const { native, zernio } = both({ urlTags });
+      for (const url_tags of ["", "utm_source", "=meta", "utm_source=a b", "utm_source=a#b", "utm_source=a&utm_source=b", "utm_source={{lead.email}}", "utm_source=https://zly.example", "utm_source=https%3A%2F%2Fzly.example", `utm_source=${"a".repeat(490)}`]) {
+        expect(() => creative({ ...native, url_tags }), url_tags).toThrow();
+      }
+      for (const extra of [{ asset_feed_spec: "{}" }, { degrees_of_freedom_spec: "{}" }, { url_tags: { utm_source: "a" } }, { object_story_spec: "{" }]) expect(() => creative({ ...native, ...extra }), JSON.stringify(extra)).toThrow();
+      for (const extra of [{ tracking: {} }, { tracking: { urlTags: [] } }, { tracking: { urlTags: pairs, pixelId: "777" } }, { tracking: { urlTags: [pairs[0], pairs[0]] } }, { tracking: { urlTags: [{ key: "a b", value: "c" }] } }, { tracking: { urlTags: [{ key: "a", value: "{{lead.email}}" }] } }, { bodies: ["a", "b"] }, { headlines: ["a", "b"] }]) {
+        expect(() => sent("zernio", { ...zernio, ...extra }), JSON.stringify(extra)).toThrow(/not an allowed change/);
+      }
+    });
+  });
+
+  it("carries the name a member gave it", () => {
+    expect(plan({ ...place, adName: "Wiosna, trawnik" }, ctx).adName).toBe("Wiosna, trawnik");
+  });
+});
+
+it.each([
+  ["running", "2026-12-27T12:10:00Z", "making"],
+  ["failed", "2026-12-27T12:10:00Z", "working"],
+  ["created", "2026-12-27T12:10:00Z", "working"],
+  ["deleted", "2026-12-27T12:10:00Z", null],
+  ["running", "2026-12-27T11:59:59Z", null],
+  ["failed", null, null],
+] as const)("a %s publish with its lease until %s: %s", (state, until, work) => expect(publishWork({ state, runningUntil: until && new Date(until) }, new Date("2026-12-27T12:00:00Z"))).toBe(work));
+
+describe("publishActs", () => {
+  type Publish = Parameters<typeof publishActs>[0];
+  // state, code, work, holds the draft, refused, something made | what stands on the page
+  const rows: [Publish["state"], string | null, Publish["work"], boolean, string | null, boolean, string][] = [
+    ["running", null, "making", true, null, false, ""],
+    ["running", null, null, false, null, false, "continue fields"],
+    ["running", null, null, false, "publish_too_old", false, "fields"],
+    ["running", null, null, true, null, false, "continue next check"],
+    ["running", null, null, true, null, true, "continue delete next"],
+    ["running", null, null, true, "publish_too_old", true, "delete next"],
+    ["failed", null, null, false, null, false, "continue fields"],
+    ["failed", "video_processing", null, false, null, false, "continue fields"],
+    ["failed", "video_processing", null, false, "publish_too_old", false, "fields"],
+    ["failed", "publish_waiting", null, true, null, false, "continue next check"],
+    ["failed", "zernio_unavailable", null, true, null, false, "continue next check"],
+    ["failed", "zernio_unavailable", null, false, "publish_too_old", false, "fields check"],
+    ["failed", "zernio_unavailable", null, true, "publish_not_yours", false, "next check"],
+    ["failed", "outcome_unknown", null, false, null, false, "fields check"],
+    ["failed", "publish_parts_left", null, false, null, false, "fields check"],
+    ["failed", "adset_changed", null, false, null, false, "fields"],
+    ["failed", null, null, true, null, true, "continue delete next"],
+    ["failed", "change_unknown", null, true, "publish_too_old", true, "delete next"],
+    ["failed", null, "working", true, null, true, ""],
+    ["created", null, null, true, null, true, "delete next"],
+    ["created", "creative_differs", null, true, "publish_too_old", true, "delete next"],
+    ["created", null, "working", true, null, true, ""],
+    ["deleted", null, null, false, null, false, "fields"],
+    ["deleted", "objects_missing", null, false, "publish_too_old", true, "fields"],
+  ];
+  it.each(rows)("%s, %s, work %s, holds %s, %s, made %s: %s", (state, errorCode, work, holds, continueRefused, made, expected) => {
+    const { canContinue, canDelete, fields, next, mayExist } = publishActs({ id: "p", state, errorCode, work, madeBy: holds ? "p" : null, replacedBy: null, continueRefused, objects: made ? [{ type: "ad" }] : [] });
+    expect([canContinue && "continue", canDelete && "delete", fields && "fields", next && "next", mayExist && "check"].filter(Boolean).join(" ")).toBe(expected);
+  });
+  it("another publish holds the draft: neither its fields nor a second ad", () => {
+    expect(publishActs({ id: "p", state: "failed", errorCode: null, work: null, madeBy: "other", replacedBy: null, continueRefused: null, objects: [] })).toMatchObject({ canContinue: false, fields: false, next: false, finished: "other", mayExist: false });
+  });
+  it("a later try made its ad, and the draft moved on: that ad, and the fields of the next one", () => {
+    expect(publishActs({ id: "p", state: "failed", errorCode: null, work: null, madeBy: null, replacedBy: "later", continueRefused: "already_made", objects: [] })).toMatchObject({ canContinue: false, fields: true, next: false, finished: "later" });
   });
 });

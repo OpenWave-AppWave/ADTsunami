@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adAccount, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, libraryAd, user } from "@/db/schema";
+import { accountEvent, ad, adAccount, adBrief, adCopyVersion, adImage, adPublish, adVideo, adWriting, type AiProvider, appSetting, generationCost, libraryAd, user } from "@/db/schema";
 import { dayRead } from "@/lib/ad-backfill";
 import { GOALS } from "@/lib/ad-goals";
 import { ideaFor } from "@/lib/ad-library";
@@ -21,9 +21,10 @@ import { decryptSecret, encryptSecret, readable } from "@/lib/secrets";
 import { todayIn } from "@/lib/stats";
 import { type Result, type SignedIn, stillSignedIn, type Tx } from "@/lib/team";
 import { COPY_ESTIMATE_USD, DEFAULT_BUDGET_USD, FORMATS, type Format, IMAGE_MODELS, MAX_PHOTO, MAX_PHOTO_PIXELS, MAX_PHOTO_SIDE, MIN_PHOTO_SIDE, TEXT_MODEL, UPLOAD } from "./constants";
-import { enforceLimits, type Flag } from "./enforce";
+import { cut, enforceLimits, type Flag } from "./enforce";
 import { imagePrompt, parseCopy, systemPrompt, type Taken, userMessage } from "./prompt";
 import { type Brief, briefSchema, type CopyPackage } from "./schema";
+import { type OneAdOrder, pictureTask } from "./parts";
 import { autoName, briefOf, type Flow, flowSchema, joinShape, mergeOffer, NO_FLOW, type Offer, type OfferKey, pickShape, placeAfter } from "./steps";
 import { targetFor } from "./target";
 
@@ -88,8 +89,8 @@ export async function askedBefore(taskUuids: string[], on: Tx | typeof db = db):
  * Reserves the estimate of `tasks` in the ledger when the budget (and, for images, the member's hourly limit) allows it.
  * Serialised by a lock, so two generations started at once cannot both pass the checks. Returns the reserved rows.
  */
-async function reserve(kind: "copy" | "image", tasks: { taskUuid: string; estimate: number }[], budgetUsd: number, memberId: string | null): Promise<Result<{ ids: string[] }>> {
-  return db.transaction(async (tx) => {
+export async function reserve(kind: "copy" | "image", tasks: { taskUuid: string; estimate: number }[], budgetUsd: number, memberId: string | null, on: Tx | typeof db = db): Promise<Result<{ ids: string[] }>> {
+  return on.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('runware_budget'))`);
     // Before the budget: theirs is in it already.
     const asked = kind === "image" ? await askedBefore(tasks.map((t) => t.taskUuid), tx) : null;
@@ -112,8 +113,24 @@ async function reserve(kind: "copy" | "image", tasks: { taskUuid: string; estima
 }
 
 /** Settles a reserved task with what Runware charged (0 for refusals and tasks that never ran). */
-const settleCost = (where: { id: string } | { taskUuid: string }, cost: number) =>
-  db.update(generationCost).set({ cost: usd(cost) }).where("id" in where ? eq(generationCost.id, where.id) : eq(generationCost.taskUuid, where.taskUuid));
+const settleCost = (where: { id: string } | { taskUuid: string }, cost: number, on: Tx | typeof db = db) =>
+  on.update(generationCost).set({ cost: usd(cost) }).where("id" in where ? eq(generationCost.id, where.id) : eq(generationCost.taskUuid, where.taskUuid));
+
+/** What a member reserves for a set of texts: two calls at most, the answer and a repair. */
+export const reserveTexts = (taskUuid: string, budgetUsd: number, memberId: string | null, on?: Tx) => reserve("copy", [{ taskUuid, estimate: 2 * COPY_ESTIMATE_USD }], budgetUsd, memberId, on);
+/** The ledger's row of texts that were reserved with their press (`OneAdOrder`), for whoever writes them now. */
+export async function prepaidRow(taskUuid: string, provider: AiProvider): Promise<string> {
+  const [row] = await db.update(generationCost).set({ provider }).where(eq(generationCost.taskUuid, taskUuid)).returning({ id: generationCost.id });
+  if (!row) throw new Error("nothing was reserved for this run");
+  return row.id;
+}
+/** Gives back what a press reserved and will not use: the picture, unless it is ordered, and the texts nobody began to write. */
+export async function giveBack(on: Tx | typeof db, runs: { id: string; order?: OneAdOrder; begun: boolean }[]) {
+  for (const { id, order, begun } of runs) {
+    if (order?.picture) await settleCost({ taskUuid: pictureTask(id) }, 0, on);
+    if (order && !begun) await settleCost({ taskUuid: id }, 0, on);
+  }
+}
 
 /** Verifies the key with Runware, then stores it encrypted with the monthly budget. */
 export async function saveRunwareKey(key: string, budgetUsd: number = DEFAULT_BUDGET_USD, by: SignedIn, verify = runware.verifyKey): Promise<Result> {
@@ -409,7 +426,12 @@ export async function duplicateBrief(id: string, copyOf: (name: string) => strin
 export async function deleteBrief(id: string): Promise<Result> {
   if (!isId(id)) return invalid;
   const videos = await db.select({ id: adVideo.id }).from(adVideo).where(eq(adVideo.briefId, id));
-  const [row] = await db.delete(adBrief).where(eq(adBrief.id, id)).returning({ id: adBrief.id });
+  const row = await db.transaction(async (tx) => {
+    await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, id)).for("update");
+    const runs = await tx.select({ id: adWriting.id, parts: adWriting.parts, beatAt: adWriting.beatAt }).from(adWriting).where(and(eq(adWriting.briefId, id), inArray(adWriting.state, ["waiting", "writing", "done"])));
+    await giveBack(tx, runs.map((run) => ({ id: run.id, order: run.parts.order, begun: run.beatAt !== null })));
+    return (await tx.delete(adBrief).where(eq(adBrief.id, id)).returning({ id: adBrief.id }))[0];
+  });
   if (row) await removeVideoFiles(videos.map((v) => v.id));
   return row ? { ok: true } : notFound;
 }
@@ -436,7 +458,19 @@ export async function setUploadReference(id: string, upload: { bytes: Buffer; ty
 }
 
 /** What an ad's texts are written from: the image as a data URI, and one value that stands for all of it (`source`). */
-export type CopySource = { brief: Brief; goal: Flow["goal"]; hint: string | null; image: string | null; reference: { copy: string | null; hasImage: boolean } | null; taken: Taken | null; source: string };
+export type CopySource = { brief: Brief; goal: Flow["goal"]; hint: string | null; image: string | null; reference: { copy: string | null; hasImage: boolean } | null; taken: Taken | null; /** Texts of the ads that run in the ad set the ad is for (feature 035): what the offer is, and ours, so no words copied. */ running: string[]; source: string };
+
+const RUNNING_ADS = 5;
+/** What the newest ads that run in an ad set say. */
+async function runningTexts(adsetId: string): Promise<string[]> {
+  const rows = await db
+    .select({ creative: ad.creative })
+    .from(ad)
+    .where(and(eq(ad.adsetId, adsetId), eq(ad.effectiveStatus, "ACTIVE"), sql`coalesce(${ad.creative}->>'body', ${ad.creative}->>'title') is not null`))
+    .orderBy(sql`length(${ad.id}) desc, ${ad.id} desc`)
+    .limit(RUNNING_ADS);
+  return rows.map(({ creative }) => cut([creative?.title, creative?.body].filter(Boolean).join("\n"), 1000));
+}
 
 /** The brief with its goal and its reference as the prompt needs it. */
 export async function referenceFor(briefId: string): Promise<CopySource | null> {
@@ -468,7 +502,7 @@ export async function referenceFor(briefId: string): Promise<CopySource | null> 
   const reference = row.referenceAdId || image || copy ? { copy, hasImage: Boolean(image) } : null;
   const flow = await flowOf(row);
   const brief = briefSchema.parse(row.brief);
-  return { brief: briefOf(brief, flow), goal: flow.goal, hint: flow.hint, image, reference, taken: row.foreignRuns ? { idea: row.idea } : null, source: sourceOf({ brief, referenceAdId: row.referenceAdId, referenceCopy: row.copy, inspirationId: row.inspirationId, flow }) };
+  return { brief: briefOf(brief, flow), goal: flow.goal, hint: flow.hint, image, reference, taken: row.foreignRuns ? { idea: row.idea } : null, running: flow.single ? await runningTexts(flow.single.adsetId) : [], source: sourceOf({ brief, referenceAdId: row.referenceAdId, referenceCopy: row.copy, inspirationId: row.inspirationId, flow }) };
 }
 
 /**
@@ -550,22 +584,22 @@ export async function insertVersion(briefId: string, values: { content: CopyPack
 
 export const copiesLeft = (memberId: string) => allow(`generator-copy:${memberId}`, COPY_PER_HOUR, HOUR);
 
-/** A run of the AI (`ad_writing`): who asked, where its text goes while it is written, and what stops it. */
-export type WritingRun = { id: string; memberId: string | null; onText: (text: string) => void; signal: AbortSignal };
+/** A run of the AI (`ad_writing`): who asked, where its text goes while it is written, and what stops it; `prepaid`: its cost was reserved with the press. */
+export type WritingRun = { id: string; memberId: string | null; prepaid?: boolean; onText: (text: string) => void; signal: AbortSignal };
 /** A whole set of texts, validated and within Meta's limits. */
 export type WrittenTexts = { pkg: CopyPackage; flags: Flag[]; model: string; cost: number };
 
 /** One copy package from Runware, which also sees the reference picture. Paid once per run: its id is the ledger's `task_uuid`. */
-export async function generateCopy(source: CopySource, focus: string | null, { id, memberId, onText, signal }: WritingRun, infer: typeof runware.textInference = runware.textInference): Promise<Result<WrittenTexts>> {
+export async function generateCopy(source: CopySource, focus: string | null, { id, memberId, prepaid, onText, signal }: WritingRun, infer: typeof runware.textInference = runware.textInference): Promise<Result<WrittenTexts>> {
   const setting = await runwareSetting();
   if (!setting) return { ok: false, error: "runware_not_configured" };
-  // Two calls at most (answer and repair): both are reserved, the ledger then holds what was charged.
-  const reserved = await reserve("copy", [{ taskUuid: id, estimate: 2 * COPY_ESTIMATE_USD }], setting.budgetUsd, memberId);
+  // The ledger then holds what was charged.
+  const reserved = prepaid ? { ok: true as const, ids: [await prepaidRow(id, "runware")] } : await reserveTexts(id, setting.budgetUsd, memberId);
   if (!reserved.ok) return reserved;
   const ledger = { id: reserved.ids[0] };
 
   const system = systemPrompt(source.goal);
-  const message = userMessage(source.brief, source.reference, focus || undefined, source.taken);
+  const message = userMessage(source.brief, source.reference, focus || undefined, source.taken, source.running);
   let cost = 0;
   const done = async <T>(result: T) => (await settleCost(ledger, cost), result);
   const first = await infer(setting.key, { model: TEXT_MODEL, system, user: message, maxTokens: MAX_TOKENS, ...(source.image && { images: [source.image] }) }, { onText, signal });
@@ -629,7 +663,29 @@ export async function exportMarkdown(versionId: string): Promise<string | null> 
 export type BriefDetail = NonNullable<Awaited<ReturnType<typeof getBrief>>>;
 export type BriefImage = BriefDetail["images"][number];
 
-type ImageDeps = { start?: typeof runware.startImage; result?: typeof runware.imageResult; download?: typeof runware.downloadImage };
+export type ImageDeps = { start?: typeof runware.startImage; result?: typeof runware.imageResult; download?: typeof runware.downloadImage };
+
+type PlacedImage = Pick<typeof adImage.$inferSelect, "id" | "taskUuid" | "model" | "prompt" | "width" | "height">;
+/** The row of a picture to be drawn for a text (`ad`: its idea), before anything is sent. */
+export async function placeImage(on: Tx | typeof db, { ad, model, format, ...place }: { briefId: string; copyVersionId: string; adIndex: number; ad: CopyPackage["ads"][number]; model: (typeof IMAGE_MODELS)[number]; format: Format; taskUuid: string; createdById: string }): Promise<PlacedImage> {
+  const values = { ...place, model: model.id, format, ...FORMATS[format], prompt: imagePrompt(ad, format) };
+  const [{ id }] = await on.insert(adImage).values({ ...values, cost: usd(model.priceUsd), checkedAt: new Date(Date.now() + SENDING_MS) }).returning({ id: adImage.id });
+  return { id, ...values };
+}
+
+/** Sends a placed picture to Runware (async); why not when Runware refused it, which costs nothing. */
+export async function sendImage(key: string, { id, taskUuid, model, prompt, width, height }: PlacedImage, references: string[], { start = runware.startImage }: ImageDeps = {}): Promise<string | null> {
+  const started = await start(key, { taskUUID: taskUuid, model, prompt, width, height, references });
+  // Sent, or nobody knows: from now on it is asked for, and what it cost is counted either way.
+  if (started.ok || !(started.error.free || started.error.code === "runware_content_refused")) {
+    await db.update(adImage).set({ checkedAt: null }).where(eq(adImage.id, id));
+    return null;
+  }
+  const { code } = started.error;
+  await db.update(adImage).set({ status: code === "runware_content_refused" ? "refused" : "failed", error: code, cost: "0", doneAt: new Date() }).where(eq(adImage.id, id));
+  await settleCost({ taskUuid }, 0);
+  return code;
+}
 
 /** Queues `count` images of one ad at Runware (async); each row holds its own taskUUID before the task is sent. */
 export async function startImages(versionId: string, adIndex: number, modelId: string, format: Format, count: number, memberId: string, deps: ImageDeps = {}, /** Their ids at Runware, one per picture: each is paid once. */ tasks?: string[]): Promise<Result<{ imageIds: string[] }>> {
@@ -647,31 +703,15 @@ export async function startImages(versionId: string, adIndex: number, modelId: s
 
   const image = (await referenceFor(version.briefId))?.image;
   const references = image && model.maxRefs > 0 ? [image] : [];
-  const prompt = imagePrompt(adCopy, format);
-  const { width, height } = FORMATS[format];
-  const start = deps.start ?? runware.startImage;
   const imageIds: string[] = [];
-  let failed: string | null = null;
-  let failures = 0;
+  const failures: string[] = [];
   for (const taskUuid of taskUuids) {
-    const [row] = await db
-      .insert(adImage)
-      .values({ briefId: version.briefId, copyVersionId: versionId, adIndex, model: model.id, format, width, height, prompt, taskUuid, cost: usd(model.priceUsd), createdById: memberId, checkedAt: new Date(Date.now() + SENDING_MS) })
-      .returning({ id: adImage.id });
-    imageIds.push(row.id);
-    const started = await start(setting.key, { taskUUID: taskUuid, model: model.id, prompt, width, height, references });
-    // Sent, or nobody knows: from now on it is asked for, and what it cost is counted either way.
-    if (started.ok || !(started.error.free || started.error.code === "runware_content_refused")) {
-      await db.update(adImage).set({ checkedAt: null }).where(eq(adImage.id, row.id));
-      continue;
-    }
-    failed ??= started.error.code;
-    failures += 1;
-    const status = started.error.code === "runware_content_refused" ? "refused" : "failed";
-    await db.update(adImage).set({ status, error: started.error.code, cost: "0", doneAt: new Date() }).where(eq(adImage.id, row.id));
-    await settleCost({ taskUuid }, 0);
+    const placed = await placeImage(db, { briefId: version.briefId, copyVersionId: versionId, adIndex, ad: adCopy, model, format, taskUuid, createdById: memberId });
+    imageIds.push(placed.id);
+    const failed = await sendImage(setting.key, placed, references, deps);
+    if (failed) failures.push(failed);
   }
-  return failed && failures === count ? { ok: false, error: failed } : { ok: true, imageIds };
+  return failures.length === count ? { ok: false, error: failures[0] } : { ok: true, imageIds };
 }
 
 type ImageState = { status: (typeof adImage.$inferSelect)["status"]; error: string | null };

@@ -1,3 +1,6 @@
-/** Where a new ad starts, with the campaign and the ad set it should go into when they are known. */
-export const newAdLink = (to: { account: string; campaign?: string | null; adset?: string | null }) =>
-  `/generator/new?${new URLSearchParams(Object.entries(to).filter((entry): entry is [string, string] => Boolean(entry[1])))}`;
+/** The screen of one ad into an ad set (feature 035), or of one draft in it. */
+export const oneAdLink = (adsetId: string, draft?: string) => `/campaigns/new-ad/${adsetId}${draft ? `?ad=${draft}` : ""}`;
+
+/** Where a new ad starts: on one screen when its ad set is known, else in the five steps, with its campaign if there is one. */
+export const newAdLink = ({ account, campaign, adset }: { account: string; campaign?: string | null; adset?: string | null }) =>
+  adset ? oneAdLink(adset) : `/generator/new?${new URLSearchParams({ account, ...(campaign && { campaign }) })}`;

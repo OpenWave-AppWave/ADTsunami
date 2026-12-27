@@ -63,7 +63,8 @@ export const adValues = z.strictObject({
 });
 export const adEditRequest = z.strictObject({ key: z.uuid(), id: z.string().regex(/^\d{1,32}$/) });
 
-const readLive = (source: Source, id: string): Promise<Outcome<EditableAd>> => (source.kind === "native" ? graph.readEditableAd(source.credentials, id) : zernio.readEditableAd(source.key, source.accountId, id));
+/** An ad with its whole creative, read now. */
+export const readLive = (source: Source, id: string): Promise<Outcome<EditableAd>> => (source.kind === "native" ? graph.readEditableAd(source.credentials, id) : zernio.readEditableAd(source.key, source.accountId, id));
 
 /** The ad read now, on the account it should be on and with a switch (an archived one keeps its creative). */
 async function open(id: string) {

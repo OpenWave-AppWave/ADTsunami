@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, type AiProvider, AI_PROVIDERS, appSetting, type GENERATION_KINDS, generationCost } from "@/db/schema";
-import { monthSpent, runwareSetting, TEXT_MODEL } from "@/lib/ad-generator/service";
+import { monthSpent, prepaidRow, runwareSetting, TEXT_MODEL } from "@/lib/ad-generator/service";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import * as openrouter from "@/lib/openrouter";
@@ -113,6 +113,8 @@ export type AiJsonInput<T> = {
   maxTokens: number;
   /** The run it is for (`ad_writing`): a second reservation for it fails. */
   task?: string;
+  /** Its cost was reserved with the press that asked for it, under `task`. */
+  prepaid?: boolean;
   /** Called with the first answer as it is written; a repair only shows once it is whole. */
   onText?: (text: string) => void;
   signal?: AbortSignal;
@@ -128,7 +130,7 @@ export async function aiJson<T>(input: AiJsonInput<T>, deps: { call?: Caller } =
   if (!p) return { ok: false, error: "ai_not_configured" };
   const call = deps.call ?? p.call;
   const reservation = reservationUsd(input.system, input.user, input.maxTokens);
-  const reserved = await db.transaction((tx) => reserveCost(tx, p, { kind: input.purpose, memberId: input.memberId, taskUuid: input.task }, reservation));
+  const reserved = input.prepaid && input.task ? await prepaidRow(input.task, p.name) : await db.transaction((tx) => reserveCost(tx, p, { kind: input.purpose, memberId: input.memberId, taskUuid: input.task }, reservation));
   if (!reserved) return { ok: false, error: "budget_reached" };
   let cost = 0;
   const settle = async <R>(result: R) => {

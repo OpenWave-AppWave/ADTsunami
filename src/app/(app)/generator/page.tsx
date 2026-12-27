@@ -13,6 +13,7 @@ import { runwareStatus } from "@/lib/ad-generator/service";
 import { STEPS } from "@/lib/ad-generator/steps";
 import { writingStates } from "@/lib/ad-generator/writing";
 import { withoutQueryValues } from "@/lib/db";
+import { oneAdLink } from "@/lib/new-ad-link";
 import { requireMember } from "@/lib/session";
 import { AdMenu } from "./ad-menu";
 
@@ -42,7 +43,7 @@ export default async function NewAdsPage() {
               <div className="grid min-w-0 flex-1 gap-0.5 pl-2 @xl/main:grid-cols-[minmax(0,1fr)_12rem_9rem] @xl/main:items-center @xl/main:gap-x-6">
                 <div className="grid min-w-0 gap-0.5">
                   {/* The link covers the row; the menu stands above it. */}
-                  <Link href={ad.publish ? `/generator/publish/${ad.publish.id}` : `/generator/${ad.id}`} className="truncate text-sm font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">
+                  <Link href={ad.publish ? `/generator/publish/${ad.publish.id}` : ad.adsetId ? oneAdLink(ad.adsetId, ad.id) : `/generator/${ad.id}`} className="truncate text-sm font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">
                     {ad.name}
                   </Link>
                   <p className="truncate text-xs text-muted-foreground">{ad.offer}</p>
@@ -54,6 +55,8 @@ export default async function NewAdsPage() {
                     <Badge variant="success">{t("list.ready")}</Badge>
                   ) : ad.publish ? (
                     <Badge variant={ad.publish.state === "created" ? "success" : ad.publish.state === "failed" ? "danger" : "neutral"}>{t(`list.states.${ad.publish.state}`)}</Badge>
+                  ) : ad.adsetId ? (
+                    t("list.oneScreen")
                   ) : (
                     t("list.step", { n: STEPS.indexOf(ad.step) + 1, of: STEPS.length, step: t(`steps.${ad.step}.short`) })
                   )}
@@ -63,7 +66,7 @@ export default async function NewAdsPage() {
                 </time>
               </div>
               <div className="relative shrink-0 pr-1">
-                <AdMenu id={ad.id} name={ad.name} />
+                <AdMenu id={ad.id} name={ad.name} copies={ad.adsetId === null} />
               </div>
             </li>
           ))}

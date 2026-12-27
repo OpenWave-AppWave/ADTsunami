@@ -1,11 +1,14 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { setTimeout as sleep } from "node:timers/promises";
+import { and, eq, inArray, like, ne, type SQL, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification, session } from "@/db/schema";
+import { EMPTY_FIELDS, nextOneAd } from "@/lib/ad-generator/one-ad";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
+import { NO_FLOW } from "@/lib/ad-generator/steps";
 import { applyChange, previewChange } from "@/lib/ad-changes";
-import { continuePublish, deleteCreated, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
-import type { PublishInput } from "@/lib/ad-publish-plan";
+import { continuePublish, deleteCreated, followJobs, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
+import { type PublishInput, storySpec } from "@/lib/ad-publish-plan";
 import { remember } from "@/lib/ad-copy";
 import { removeVideoFiles } from "@/lib/ad-videos";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
@@ -44,6 +47,8 @@ let zernioCurrency: string | null;
 /** Why Zernio's ad job failed, instead of what it made. */
 let jobError: string | null;
 let jobDetails: unknown;
+/** Another answer about the ad job: it still runs, there is none, or none about the job at all. */
+let jobAnswer: "running" | "gone" | "down" | "limit" | null;
 /** Whether the Page has a WhatsApp number an ad can open a chat with. */
 let hasWhatsapp: boolean;
 /** The Page's Instagram account, the Pages the native account may promote, whether the accounts say whom their ads are for, and a read that fails. */
@@ -74,6 +79,8 @@ const joinedNow = (account: string) => ({
   campaign: { id: JOINED[account].campaign, objective: "OUTCOME_LEADS", status: "ACTIVE" },
   ...joinable,
 });
+/** The creative of the ad that was made, as it is read back; null: it cannot be read. */
+let shown: Record<string, unknown> | null;
 /** What Meta (or Zernio's job) says of a video sent to the account's library. */
 let videoAnswer: "processing" | "ready" | "error";
 /** The address Zernio gives for a video's file, and what happens while Meta takes a part of one. */
@@ -98,7 +105,7 @@ function meta(method: string, path: string, body: string) {
     const id = path.slice(1);
     if (id === JOINED[NATIVE].adset) return json(joinedNow(NATIVE));
     const held = { data: (children.get(id) ?? []).map((c) => ({ id: c })) };
-    return json({ id, name: "Obiekt", account_id: NATIVE, status: switches.get(id) ?? "PAUSED", effective_status: switches.get(id) ?? "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: held, ads: held });
+    return json({ id, name: "Obiekt", account_id: NATIVE, status: switches.get(id) ?? "PAUSED", effective_status: switches.get(id) ?? "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: held, ads: held, ...(shown && { creative: { id: "99001", ...shown } }) });
   }
   const edge = path.split("/").at(-1) as string;
   const fields = new URLSearchParams(body);
@@ -137,6 +144,10 @@ function zernio(method: string, path: string) {
   if (method === "POST" && path.endsWith("/videos")) return json({ id: "vjob_1", type: "ad_video_upload", status: "queued" }, 202);
   if (path === "/jobs/vjob_1") return json({ id: "vjob_1", status: { processing: "running", ready: "succeeded", error: "failed" }[videoAnswer], result: videoAnswer === "ready" ? { platformVideoId: "9902", thumbnailUrl: null } : null });
   if (path.endsWith("/videos/9902")) return json({ status: videoAnswer });
+  if (path === "/jobs/job_1" && jobAnswer) {
+    const [status, code] = { running: [200, ""], gone: [404, "resource_not_found"], down: [503, "temporarily_unavailable"], limit: [429, "rate_limited"] }[jobAnswer] as [number, string];
+    return json(code ? { error: { code } } : { id: "job_1", status: "running", result: null, errors: [] }, status);
+  }
   if (path === "/jobs/job_1" && jobError) return json({ id: "job_1", status: "failed", result: null, errors: [{ code: jobError, details: jobDetails }] });
   if (path === "/jobs/job_1") return json({ id: "job_1", status: "succeeded", result: { ads: [{ adId: "zad_1", platformAdId: "88003" }], campaignId: null, platformCampaignId: "88001", adSetId: null, platformAdSetId: "88002" }, errors: [] });
   if (method === "DELETE") {
@@ -145,6 +156,9 @@ function zernio(method: string, path: string) {
   }
   if (path.endsWith("/live-status")) return json({ configuredStatus: switches.get(path.split("/")[2]) ?? "PAUSED", platformStatus: switches.get(path.split("/")[2]) ?? "PAUSED", statusReadAt: new Date().toISOString() });
   if (path === `/ad-accounts/act_${ZERNIO}`) return json({ id: "za_1", platformAdAccountId: `act_${ZERNIO}`, currency: zernioCurrency });
+  if (shown && path === "/ads/88003") return json({ platformAdId: "88003", name: "Reklama", platformAdAccountId: `act_${ZERNIO}`, platformAdSetId: "88002", platformCampaignId: "88001" });
+  if (shown && path === "/ads/88003/media") return json({ media: [], creative: { id: "99001" } });
+  if (shown && path === "/creatives/99001") return json(shown);
   const id = path.split("/").at(-1) as string;
   if (id === JOINED[ZERNIO].adset) return json({ platformFields: { ...joinedNow(ZERNIO), ads: { data: (children.get(id) ?? []).map((ad) => ({ id: ad, adset_id: id, status: "PAUSED" })) } } });
   if (id === JOINED[ZERNIO].campaign) {
@@ -271,6 +285,7 @@ beforeEach(() => {
   zernioCurrency = "PLN";
   jobError = null;
   jobDetails = undefined;
+  jobAnswer = null;
   hasWhatsapp = true;
   instagram = null;
   promotable = [PAGE];
@@ -278,6 +293,7 @@ beforeEach(() => {
   unread = null;
   hidden = new Set();
   accountRead = true;
+  shown = null;
   videoAnswer = "ready";
   storage = "https://z.r2.cloudflarestorage.com/temp/a.mp4?sig=1";
   meanwhile = null;
@@ -588,6 +604,54 @@ describe("an ad for another goal (feature 022)", () => {
       const messages = await publishTargets(account, "messages");
       expect(messages.ok && messages.pages).toEqual([expect.objectContaining({ id: PAGE, whatsapp: true, forms: [] })]);
     }
+  });
+});
+
+describe.each([["natively", NATIVE], ["through Zernio", ZERNIO]] as const)("an ad read back after it was made (feature 035), %s", (_, account) => {
+  const chat = { goal: "messages", cta: "MESSAGE_PAGE", form: undefined, chat: { app: "messenger", greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] } } satisfies Partial<PublishInput>;
+  const site = { goal: "traffic", cta: "LEARN_MORE", form: undefined, urlTags: [{ key: "utm_source", value: "meta" }] } satisfies Partial<PublishInput>;
+  type Post = { link?: string; call_to_action?: { type: string; value: Record<string, unknown> } };
+  /** How a publish ends when its creative reads back as it was sent, but for what `change` does to its post. */
+  async function ends(over: Partial<PublishInput>, change: (post: Post) => Post = (post) => post, rest: Record<string, unknown> = {}) {
+    const request = { ...input(account), ...over };
+    // The form is the first object with a number that this publish makes.
+    const { link_data, ...page } = storySpec(request, { imageHash: "0123456789abcdef", formId: String(next) }) as unknown as { link_data: Post };
+    shown = { object_story_spec: { ...page, link_data: change(link_data) }, ...(over.urlTags && { url_tags: "utm_source=meta" }), ...rest };
+    await published(request);
+    const { state, errorCode } = await publish(request.key);
+    return [state, errorCode];
+  }
+  const button = (type: string) => (post: Post): Post => ({ ...post, call_to_action: { value: {}, ...post.call_to_action, type } });
+  const without = (...keys: (keyof Post)[]) => (post: Post): Post => Object.fromEntries(Object.entries(post).filter(([key]) => !keys.includes(key as keyof Post)));
+  const [same, differs, unread] = [null, "creative_differs", "creative_unread"].map((code) => ["created", code]);
+
+  it("says nothing of a chat, a form or a site that is as it was sent, and says when it is not", async () => {
+    expect(await ends(chat)).toEqual(same);
+    expect(await ends({})).toEqual(same);
+    expect(await ends(site)).toEqual(same);
+    expect(await ends(chat, button("LEARN_MORE"))).toEqual(differs);
+    expect(await ends({}, (post) => ({ ...post, call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: "6999" } } }))).toEqual(differs);
+    expect(await ends(site, (post) => ({ ...post, link: "https://inne.example" }))).toEqual(differs);
+    expect(await ends(site, undefined, { url_tags: "utm_source=inne" })).toEqual(differs);
+  });
+
+  it("does not take a part that is not there yet for another one: nobody knows", async () => {
+    for (const over of [chat, {}, site] as Partial<PublishInput>[]) expect(await ends(over, without("call_to_action")), over.goal).toEqual(unread);
+    expect(await ends(site, without("link", "call_to_action"))).toEqual(unread);
+    expect(await ends(site, without("link"))).toEqual(unread);
+    expect(await ends(site, undefined, { url_tags: undefined })).toEqual(account === NATIVE ? differs : unread);
+    expect(await ends(site, without("link"), { url_tags: undefined })).toEqual(unread);
+    expect(await ends({ ...site, urlTags: undefined })).toEqual(same);
+    // One part that is there and another settles it.
+    expect(await ends(site, (post) => ({ link: "https://inne.example", ...without("call_to_action", "link")(post) }))).toEqual(differs);
+    const request = input(account);
+    shown = null;
+    await published(request);
+    expect((await publish(request.key)).errorCode).toBe("creative_unread");
+  });
+
+  it("but not the form of a lead ad that has its button", async () => {
+    expect(await ends({}, (post) => ({ ...post, call_to_action: { type: "SIGN_UP", value: {} } }))).toEqual(differs);
   });
 });
 
@@ -912,7 +976,7 @@ describe("an ad with the member's own video (feature 022)", () => {
     const { by, key, work } = await leftRunning();
     await signOut(by.id);
     await work();
-    expect(await publish(key)).toMatchObject({ state: "created", errorCode: null });
+    expect(await publish(key)).toMatchObject({ state: "created" });
   });
 
   it.each(["the film", "the campaign"])("sends nothing more once the member's access ended after a part of %s went", async (what) => {
@@ -1301,6 +1365,75 @@ describe("publishing through Zernio", () => {
     }
   });
 
+  describe("of a draft of one screen", () => {
+    const brief = async () => (await db.select({ id: adBrief.id, flow: adBrief.flow }).from(adBrief).innerJoin(adCopyVersion, eq(adCopyVersion.briefId, adBrief.id)).where(eq(adCopyVersion.id, versionId)))[0];
+    let before: Awaited<ReturnType<typeof brief>>;
+    beforeEach(async () => {
+      before = await brief();
+      // Whatever the other tests published of it is behind it.
+      const passed = (await db.select({ id: adPublish.id }).from(adPublish).where(eq(adPublish.briefId, before.id))).map(({ id }) => id);
+      const single = { ...EMPTY_FIELDS, media: undefined, adsetId: JOINED[ZERNIO].adset, ai: {}, home: versionId, origin: null, closed: false, passed, own: { texts: [], headlines: [] } };
+      await db.update(adBrief).set({ flow: { ...NO_FLOW, single } }).where(eq(adBrief.id, before.id));
+    });
+    afterEach(() => db.update(adBrief).set({ flow: before.flow }).where(eq(adBrief.id, before.id)));
+    const sentAds = () => writes.filter((w) => /ads$/.test(w.path)).length;
+    /** Zernio took the ad, and then did not say what became of it. */
+    async function unheard() {
+      const request = input(ZERNIO);
+      unread = "/jobs/job_1";
+      await published(request);
+      unread = null;
+      expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "zernio_unavailable", progress: { ad: { job: "job_1" } } });
+      return request.key;
+    }
+
+    it("makes no second ad while Zernio may still make the first, whose job anybody may ask about", async () => {
+      const first = await unheard();
+      expect(await published(input(ZERNIO))).toEqual({ ok: false, error: "already_made", publish: first });
+      const other = await createMember(`publish.job.${randomBytes(3).toString("hex")}@db-test.example`, "Next Publisher", "db-test-password-1234");
+      if (!other.ok) throw new Error("member");
+      await db.update(adPublish).set({ createdAt: sql`now() - interval '3 days'` }).where(eq(adPublish.id, first));
+      expect(await publishForPage(first, other.userId)).toMatchObject({ continueRefused: null });
+      expect(await continuePublish(other.userId, first)).toEqual({ ok: true, running: false });
+      expect(await publish(first)).toMatchObject({ state: "created", progress: { ad: { id: "88003" } } });
+      expect(await published(input(ZERNIO))).toEqual({ ok: false, error: "already_made", publish: first });
+      expect(sentAds()).toBe(1);
+    });
+
+    it("lets go of a job that ended, also when the server stopped before the publish said so", async () => {
+      const first = await unheard();
+      await db.update(adChange).set({ state: "failed", errorCode: "publish_refused" }).where(eq(adChange.id, (await publish(first)).progress.ad?.change ?? ""));
+      await db.update(adPublish).set({ state: "running", errorCode: null, runningUntil: sql`now() - interval '1 day'`, updatedAt: sql`now() - interval '2 days'` }).where(eq(adPublish.id, first));
+      const next = input(ZERNIO);
+      expect(await published(next)).toEqual({ ok: true, id: next.key });
+    });
+
+    it("sends nothing anew for somebody who asks as another run closes the job", async () => {
+      const first = await unheard();
+      const other = await createMember(`publish.closed.${randomBytes(3).toString("hex")}@db-test.example`, "Next Publisher", "db-test-password-1234");
+      if (!other.ok) throw new Error("member");
+      const { progress } = await publish(first);
+      const change = progress.ad?.change ?? "";
+      const going = await db.transaction(async (tx) => {
+        await tx.update(adPublish).set({ errorCode: "publish_refused", progress: { ...progress, ad: { change, emptied: 1 } } }).where(eq(adPublish.id, first));
+        const asked = continuePublish(other.userId, first);
+        await sleep(300);
+        await tx.update(adChange).set({ state: "failed", errorCode: "publish_refused" }).where(eq(adChange.id, change));
+        // Inside an object: a promise returned from here would be waited for before the lock goes.
+        return { asked };
+      });
+      expect(await going.asked).toEqual({ ok: false, error: "publish_not_yours" });
+      expect(sentAds()).toBe(1);
+    });
+
+    it("is not being made while what a broken-off publish left is deleted", async () => {
+      const first = await unheard();
+      await db.update(adPublish).set({ state: "running", errorCode: null, runningUntil: sql`now() - interval '1 day'` }).where(eq(adPublish.id, first));
+      expect(await deleteCreated(memberId, first)).toEqual({ ok: false, error: "publish_waiting" });
+      expect(await publish(first)).toMatchObject({ state: "failed", runningUntil: null });
+    });
+  });
+
   it("does not say deleted while the ad is still being made", async () => {
     const request = input(ZERNIO);
     failing = { edge: "ads", how: "refuse" };
@@ -1387,5 +1520,274 @@ describe("publishing through Zernio", () => {
     zernioCurrency = "PLN";
     expect((await change()).ok).toBe(true);
     expect(writes.map((w) => `${w.method} ${w.path} ${w.body}`)).toEqual([`PATCH /campaigns/${BUDGETED} {"budget":{"amount":60,"type":"daily"}}`]);
+  });
+});
+
+// Every state a publish can be left in, and what each way on answers there. What cannot be: "running" without a lease (the
+// row is made with one, and letting go names another state), "created" without its ad, "deleted" with a lease, a job or a
+// job, "video_processing" with any ad (the film comes first).
+describe("each state of a publish", () => {
+  /** Natively an ad has no key: `nativeOpen`, its server died while it was made; `nativeLost`, the answer never came. `limited`: no answer, and the next try was refused for its rate. */
+  type Ad = "none" | "open" | "unanswered" | "limited" | "lost" | "parts" | "refused" | "known" | "nativeOpen" | "nativeLost";
+  type Case = { state: "running" | "failed" | "created" | "deleted"; lease: "future" | "over" | "none"; ad: Ad; code: string | null; old: boolean };
+  /** `go`, `other`: "Spróbuj dalej" by its member and by another one; `create`: a new creation from a draft of one screen (the five steps always may). */
+  type Answers = { holds: boolean; work: "making" | "working" | null; refused: string | null; go: string; other: string; del: string };
+  const [OLD, OTHERS, BUSY] = ["publish_too_old", "publish_not_yours", "publish_busy"];
+  const rows: [Case["state"], Case["lease"], Ad, string | null, "fresh" | "old", ...([boolean, Answers["work"], string | null, string, string, string])][] = [
+    // state, lease, ad, code, age | holds the draft, work, continueRefused, go, other, delete
+    ["running", "future", "none", null, "fresh", true, "making", null, BUSY, OTHERS, BUSY],
+    ["running", "future", "open", null, "fresh", true, "making", null, BUSY, OTHERS, BUSY],
+    ["running", "future", "open", null, "old", true, "making", null, OLD, OTHERS, BUSY],
+    ["running", "over", "none", null, "fresh", false, null, null, "ok", OTHERS, "ok"],
+    ["running", "over", "none", null, "old", false, null, OLD, OLD, OTHERS, "ok"],
+    ["running", "over", "open", null, "fresh", true, null, null, "ok", "ok", "publish_waiting"],
+    ["running", "over", "open", null, "old", true, null, null, "ok", "ok", "publish_waiting"],
+    ["running", "over", "unanswered", null, "fresh", true, null, null, "ok", OTHERS, "delete_unknown"],
+    ["running", "over", "limited", null, "fresh", true, null, null, "ok", OTHERS, "ok"],
+    ["running", "over", "nativeOpen", null, "fresh", false, null, null, "outcome_unknown", OTHERS, "delete_unknown"],
+    ["running", "over", "nativeOpen", null, "old", false, null, OLD, OLD, OTHERS, "delete_unknown"],
+    ["running", "over", "nativeLost", null, "fresh", false, null, null, "outcome_unknown", OTHERS, "delete_unknown"],
+    ["running", "over", "unanswered", null, "old", false, null, OLD, OLD, OTHERS, "delete_unknown"],
+    ["running", "over", "lost", null, "fresh", false, null, null, "outcome_unknown", OTHERS, "delete_unknown"],
+    ["running", "over", "parts", null, "fresh", false, null, null, "publish_parts_left", OTHERS, "delete_unknown"],
+    ["running", "over", "refused", null, "fresh", false, null, null, "ok", OTHERS, "ok"],
+    ["running", "over", "known", null, "fresh", true, null, null, "ok", OTHERS, "ok"],
+    ["running", "over", "known", null, "old", true, null, OLD, OLD, OTHERS, "ok"],
+    ["failed", "none", "none", null, "fresh", false, null, null, "ok", OTHERS, "ok"],
+    ["failed", "none", "none", "video_processing", "fresh", false, null, null, "ok", OTHERS, "ok"],
+    ["failed", "none", "none", "video_processing", "old", false, null, OLD, OLD, OTHERS, "ok"],
+    ["failed", "none", "open", "publish_waiting", "fresh", true, null, null, "ok", "ok", "publish_waiting"],
+    ["failed", "none", "open", "publish_waiting", "old", true, null, null, "ok", "ok", "publish_waiting"],
+    ["failed", "none", "open", "zernio_unavailable", "fresh", true, null, null, "ok", "ok", "publish_waiting"],
+    ["failed", "none", "open", "zernio_unavailable", "old", true, null, null, "ok", "ok", "publish_waiting"],
+    ["failed", "none", "open", null, "fresh", true, null, null, "ok", "ok", "publish_waiting"],
+    ["failed", "none", "limited", "provider_limit", "fresh", true, null, null, "ok", OTHERS, "ok"],
+    ["failed", "none", "limited", "provider_limit", "old", false, null, OLD, OLD, OTHERS, "ok"],
+    ["failed", "none", "nativeLost", "outcome_unknown", "fresh", false, null, null, "outcome_unknown", OTHERS, "delete_unknown"],
+    ["failed", "none", "nativeLost", "outcome_unknown", "old", false, null, OLD, OLD, OTHERS, "delete_unknown"],
+    ["failed", "none", "unanswered", "zernio_unavailable", "fresh", true, null, null, "ok", OTHERS, "delete_unknown"],
+    ["failed", "none", "unanswered", "zernio_unavailable", "old", false, null, OLD, OLD, OTHERS, "delete_unknown"],
+    ["failed", "none", "lost", "outcome_unknown", "fresh", false, null, null, "outcome_unknown", OTHERS, "delete_unknown"],
+    ["failed", "none", "lost", "outcome_unknown", "old", false, null, OLD, OLD, OTHERS, "delete_unknown"],
+    ["failed", "none", "parts", "publish_parts_left", "fresh", false, null, null, "publish_parts_left", OTHERS, "delete_unknown"],
+    ["failed", "none", "parts", "publish_parts_left", "old", false, null, OLD, OLD, OTHERS, "delete_unknown"],
+    ["failed", "none", "refused", "publish_refused", "fresh", false, null, null, "ok", OTHERS, "ok"],
+    ["failed", "none", "refused", "publish_refused", "old", false, null, OLD, OLD, OTHERS, "ok"],
+    ["failed", "none", "known", null, "fresh", true, null, null, "ok", OTHERS, "ok"],
+    ["failed", "none", "known", "reconnect_required", "fresh", true, null, null, "ok", OTHERS, "ok"],
+    ["failed", "none", "known", "change_unknown", "old", true, null, OLD, OLD, OTHERS, "ok"],
+    // A deletion works on it, or its server stopped.
+    ["failed", "future", "none", "video_processing", "fresh", true, "working", null, BUSY, OTHERS, BUSY],
+    ["failed", "future", "known", null, "fresh", true, "working", null, BUSY, OTHERS, BUSY],
+    ["failed", "over", "none", null, "fresh", false, null, null, "ok", OTHERS, "ok"],
+    ["failed", "over", "open", "publish_waiting", "old", true, null, null, "ok", "ok", "publish_waiting"],
+    ["failed", "over", "known", null, "fresh", true, null, null, "ok", OTHERS, "ok"],
+    ["created", "none", "known", null, "fresh", true, null, null, BUSY, OTHERS, "ok"],
+    ["created", "none", "known", "creative_differs", "old", true, null, OLD, OLD, OTHERS, "ok"],
+    ["created", "none", "known", "change_unknown", "fresh", true, null, null, BUSY, OTHERS, "ok"],
+    ["created", "future", "known", null, "fresh", true, "working", null, BUSY, OTHERS, BUSY],
+    ["created", "over", "known", null, "fresh", true, null, null, BUSY, OTHERS, "ok"],
+    ["deleted", "none", "none", null, "fresh", false, null, null, BUSY, OTHERS, BUSY],
+    ["deleted", "none", "known", null, "fresh", false, null, null, BUSY, OTHERS, BUSY],
+    ["deleted", "none", "known", "objects_missing", "old", false, null, OLD, OLD, OTHERS, BUSY],
+  ];
+
+  const [HASH, AT] = ["0123456789abcdef0123456789abcdef", { future: "10 minutes", over: "-1 minutes" }];
+  const accountOf = (how: Ad) => (how.startsWith("native") ? NATIVE : ZERNIO);
+  let otherId: string;
+  let base: typeof adPublish.$inferSelect;
+  let flow: (typeof adBrief.$inferSelect)["flow"];
+  beforeAll(async () => {
+    const other = await createMember(`publish.states.${randomBytes(3).toString("hex")}@db-test.example`, "Inna Osoba", "db-test-password-1234");
+    if (!other.ok) throw new Error("member");
+    otherId = other.userId;
+  });
+  beforeEach(async () => {
+    base = await madeOn(ZERNIO);
+    [{ flow }] = await db.select({ flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, base.briefId ?? ""));
+  });
+  afterEach(() => db.update(adBrief).set({ flow }).where(eq(adBrief.id, base.briefId ?? "")));
+
+  async function madeOn(account: string) {
+    const request = input(account);
+    await published(request);
+    return publish(request.key);
+  }
+
+  /** A publish left like that, the only one its draft has not moved on from. */
+  async function left({ state, lease, ad: how, code, old }: Case, single: boolean, since?: SQL) {
+    const account = accountOf(how);
+    if (base.adAccountId !== account) base = await madeOn(account);
+    await db.delete(adPublish).where(and(eq(adPublish.briefId, base.briefId ?? ""), ne(adPublish.id, base.id)));
+    [switches, children, writes, unread] = [new Map(), new Map(), [], null];
+    const id = randomUUID();
+    const age = since ?? (old ? sql`now() - interval '25 hours'` : sql`now() - interval '20 minutes'`);
+    const outcome = { none: null, open: null, unanswered: code ? "change_unknown" : null, limited: "provider_limit", nativeOpen: null, nativeLost: "outcome_unknown", lost: "outcome_unknown", parts: "publish_parts_left", refused: "zernio_job_failed", known: null }[how];
+    let change = "";
+    if (how !== "none") {
+      const row = { connectionId: base.connectionId, source: base.source, adAccountId: account, objectType: "ad", objectId: `${id}:ad`, objectName: "Reklama", field: "create", before: "", after: "{}", requestedBy: memberId, idempotencyKey: randomUUID(), requestedAt: age } as const;
+      if (how === "limited") {
+        const [first] = await db.insert(adChange).values({ ...row, idempotencyKey: randomUUID() }).returning({ id: adChange.id });
+        await db.update(adChange).set({ state: "failed", errorCode: "change_unknown" }).where(eq(adChange.id, first.id));
+      }
+      [{ id: change }] = await db.insert(adChange).values(row).returning({ id: adChange.id });
+      if (outcome || how === "known") await db.update(adChange).set(outcome ? { state: "failed", errorCode: outcome } : { state: "applied", readBack: "88003", appliedAt: sql`now()` }).where(eq(adChange.id, change));
+    }
+    const made = { none: null, unanswered: {}, limited: {}, nativeOpen: {}, nativeLost: {}, refused: { emptied: 1 }, open: { job: "job_1" }, lost: { job: "job_1" }, parts: { job: "job_1" }, known: { job: "job_1", id: "88003" } }[how];
+    const progress = { image: { id: HASH, hash: HASH, url: "https://scontent.example.fbcdn.net/z.jpg" }, form: { id: "70001" }, ...(account === NATIVE && { campaign: { id: "88001" }, adset: { id: "88002" }, creative: { id: "88004" } }), ...(made && { ad: { change, ...made } }), ...(how === "known" && { campaign: { id: "88001" }, adset: { id: "88002" } }) };
+    await db.insert(adPublish).values({ ...base, id, state, errorCode: code, progress, createdAt: age, updatedAt: age, runningUntil: lease === "none" ? null : sql`now() + ${AT[lease]}::interval` });
+    const draft = { ...EMPTY_FIELDS, media: undefined, adsetId: JOINED[ZERNIO].adset, ai: {}, home: versionId, origin: null, closed: false, passed: [base.id], own: { texts: [], headlines: [] } };
+    await db.update(adBrief).set({ flow: single ? { ...NO_FLOW, single: draft } : flow }).where(eq(adBrief.id, base.briefId ?? ""));
+    return id;
+  }
+  const said = (result: { ok: true } | { ok: false; error: string }) => (result.ok ? "ok" : result.error);
+  const ads = () => writes.filter((w) => w.method === "POST" && /ads$/.test(w.path));
+
+  describe.each([["a draft of one screen", true], ["the five steps", false]])("%s", (_, single) => {
+    it.each(rows)("%s, lease %s, ad %s, %s, %s", async (state, lease, how, code, age, holds, work, refused, go, other, del) => {
+      const row = { state, lease, ad: how, code, old: age === "old" };
+      let id = await left(row, single);
+      expect(await publishForPage(id, memberId)).toMatchObject({ work, continueRefused: refused, madeBy: single && holds ? id : null });
+
+      expect(said(await continuePublish(memberId, id))).toBe(go);
+      // An ad Zernio took, or was asked for and did not answer about, is asked for under the same key.
+      expect(ads().map((w) => w.key)).toEqual(go === "ok" && ["none", "unanswered", "limited", "refused"].includes(how) ? [expect.any(String)] : []);
+      if (go === "ok") {
+        expect(await publish(id)).toMatchObject({ state: "created", progress: { ad: { id: "88003" } } });
+        if (single) expect(await published(input(accountOf(how)))).toEqual({ ok: false, error: "already_made", publish: id });
+      }
+
+      // The worker makes and continues nothing, whatever it finds.
+      id = await left(row, single);
+      await followJobs();
+      expect(writes).toEqual([]);
+
+      id = await left(row, single);
+      expect(said(await continuePublish(otherId, id))).toBe(other);
+      expect(ads()).toEqual([]);
+
+      id = await left(row, single);
+      expect(said(await deleteCreated(memberId, id))).toBe(del);
+      if (del === "ok") expect((await publish(id)).state).toBe("deleted");
+
+      id = await left(row, single);
+      const next = input(accountOf(how));
+      expect(await published(next)).toEqual(single && holds ? { ok: false, error: "already_made", publish: id } : { ok: true, id: next.key });
+      if (!single) return;
+      if (!holds) {
+        // The old one makes no second ad.
+        await continuePublish(memberId, id);
+        expect(ads()).toHaveLength(1);
+        return;
+      }
+      expect(ads()).toEqual([]);
+      expect((await nextOneAd(base.briefId ?? "", id, memberId)).ok).toBe(true);
+      expect(await published(next)).toEqual({ ok: true, id: next.key });
+    });
+  });
+
+  describe("the worker's questions about open jobs", () => {
+    const lost = { state: "failed", lease: "none", ad: "open", code: "zernio_unavailable", old: true } as const;
+    const change = async (id: string) => (await db.select({ state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(eq(adChange.objectId, `${id}:ad`)))[0];
+    const waited = (id: string) => db.update(adPublish).set({ updatedAt: sql`now() - interval '11 minutes'` }).where(eq(adPublish.id, id));
+    const isOpen = async (id: string) => expect(await change(id)).toEqual({ state: "pending", errorCode: null });
+    async function isLetGo(id: string) {
+      expect(await publish(id)).toMatchObject({ state: "failed", errorCode: "outcome_unknown", runningUntil: null });
+      expect(await change(id)).toEqual({ state: "failed", errorCode: "outcome_unknown" });
+      expect(ads()).toEqual([]);
+      jobAnswer = null;
+      const next = input(ZERNIO);
+      expect(await published(next)).toEqual({ ok: true, id: next.key });
+      expect(await followJobs()).toBe(0);
+    }
+
+    it.each([false, true])("find what was made, or refused, without anybody pressing (a day old: %s)", async (old) => {
+      const made = await left({ ...lost, old }, true);
+      expect(await followJobs()).toBe(0);
+      expect(await publish(made)).toMatchObject({ state: "created", progress: { ad: { id: "88003" } } });
+      const refused = await left({ ...lost, old }, true);
+      [jobError, jobDetails] = ["invalid_request", { cleanup: "complete" }];
+      expect(await followJobs()).toBe(0);
+      expect(await publish(refused)).toMatchObject({ state: "failed", errorCode: "publish_parts_left", runningUntil: null });
+      expect(ads()).toEqual([]);
+    });
+
+    it("send nothing for a publish without an open job", async () => {
+      const id = await left({ ...lost, ad: "none", old: false }, true);
+      const as = await publish(id);
+      expect(await continuePublish(memberId, id, { follow: true })).toEqual({ ok: false, error: "publish_busy" });
+      expect(await publish(id)).toEqual(as);
+      expect(writes).toEqual([]);
+    });
+
+    /** Asked `answers.length` times, ten minutes apart: each answer of Zernio, and how many ended. */
+    async function ask(id: string, answers: ("gone" | "running" | "down" | "limit")[]) {
+      const ended = [];
+      for (const answer of answers) {
+        await waited(id);
+        jobAnswer = answer;
+        ended.push(await followJobs());
+      }
+      return ended;
+    }
+
+    it("end a job after a day only when Zernio said three times in a row that it has none", async () => {
+      const id = await left(lost, true);
+      expect(await ask(id, ["gone", "gone", "running", "gone", "down", "gone", "limit"])).toEqual([0, 0, 0, 0, 0, 0, 0]);
+      await isOpen(id);
+      // Asked just now.
+      jobAnswer = "gone";
+      expect(await followJobs()).toBe(0);
+      expect(await publish(id)).toMatchObject({ state: "failed", runningUntil: null, progress: { ad: { gone: 2 } } });
+      expect(await ask(id, ["gone"])).toEqual([1]);
+      await isLetGo(id);
+    });
+
+    it("end none within the day, nor for want of an answer", async () => {
+      const young = await left({ ...lost, old: false }, true);
+      expect(await ask(young, ["gone", "gone", "gone", "gone"])).toEqual([0, 0, 0, 0]);
+      await isOpen(young);
+      const old = await left(lost, true);
+      expect(await ask(old, ["down", "limit", "down", "limit", "down", "running"])).toEqual([0, 0, 0, 0, 0, 0]);
+      await isOpen(old);
+    });
+
+    it.each(["down", "running"] as const)("end any after the three days Zernio keeps it (%s)", async (answer) => {
+      const id = await left(lost, true, sql`now() - interval '73 hours'`);
+      expect(await ask(id, [answer])).toEqual([1]);
+      await isLetGo(id);
+    });
+
+    it("end a request without an answer after a day", async () => {
+      const id = await left({ ...lost, state: "running", lease: "over", code: null, ad: "unanswered" }, true);
+      expect(await followJobs()).toBe(1);
+      await isLetGo(id);
+    });
+
+    it("leave alone what somebody works on and the five steps, and stop with their worker", async () => {
+      for (const [row, single] of [[{ ...lost, state: "running", lease: "future" }, true], [lost, false]] as const) {
+        const id = await left(row, single);
+        const as = await publish(id);
+        expect(await followJobs()).toBe(0);
+        expect(await publish(id)).toEqual(as);
+        await isOpen(id);
+      }
+      const id = await left(lost, true);
+      await expect(followJobs(AbortSignal.abort())).rejects.toThrow();
+      await isOpen(id);
+    });
+  });
+
+  it("an ad whose request had no answer is brought by the same key, and holds its draft until then", async () => {
+    await left({ state: "deleted", lease: "none", ad: "none", code: null, old: false }, true);
+    const first = input(ZERNIO);
+    failing = { edge: "ads", how: "lost" };
+    await published(first);
+    failing = null;
+    expect(await publish(first.key)).toMatchObject({ state: "failed", errorCode: "zernio_unavailable" });
+    expect(await published(input(ZERNIO))).toEqual({ ok: false, error: "already_made", publish: first.key });
+    expect(await publishForPage(first.key, otherId)).toMatchObject({ madeBy: first.key, continueRefused: OTHERS });
+    expect(await continuePublish(memberId, first.key)).toEqual({ ok: true, running: false });
+    expect(new Set(ads().map((w) => w.key)).size).toBe(1);
   });
 });

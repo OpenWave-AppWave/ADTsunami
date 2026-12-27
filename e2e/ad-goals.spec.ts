@@ -50,6 +50,8 @@ test.afterAll(() => {
 /** axe on the page as it is now, then no sideways scrolling at 390 px. */
 async function audit(label: string) {
   await page.waitForLoadState("networkidle");
+  // After a move inside the app the title arrives a moment behind the page.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG_21_AA).analyze();
   expect(violations, `${label}: ${violations.map((v) => `${v.id} (${v.nodes.length})`).join(", ")}`).toEqual([]);
   for (const width of [390, 1280]) {
@@ -84,6 +86,10 @@ async function create() {
   await expect(summary).toBeVisible();
   for (const note of await summary.getByRole("checkbox").all()) await note.check();
   await page.getByRole("button", { name: n.check.create }).click();
+  return result();
+}
+/** What a publish sent, from its own page. */
+async function result() {
   await expect(page).toHaveURL(/\/generator\/publish\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   await expect(page.getByText(t.states.created, { exact: true })).toBeVisible();
   const all = adWrites(await fake("/__log"));
@@ -176,33 +182,67 @@ test("visits through Zernio: one image and one paused ad job, with the address r
   expect(writes[1].body).not.toHaveProperty("leadGenFormId");
 });
 
-/** In the campaigns view: "Add ad" in the menu of the ad set a publish made, to the summary of an ad for it. */
+/** The parameters most teams add, as Meta takes them natively. */
+const TAGS = "utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}";
+/** In the campaigns view: "Add ad" in the menu of the ad set a publish made, and the ad on its one screen (feature 035) with parameters of its address, by the AI. */
 async function intoAdset(account: string, { campaign, adset }: { campaign: { id: string }; adset: { id: string } }) {
+  const one = en.oneAd;
   await page.goto(`/campaigns?account=${account}&level=adset&campaign=${campaign.id}&delivery=all`);
   await expect(page.getByRole("link", { name: en.campaigns.actions.addAdset, exact: true })).toHaveAttribute("href", `/generator/new?account=${account}&campaign=${campaign.id}`);
   await audit(`campaigns-${account}`);
   await page.getByRole("button", { name: /^Actions: / }).first().click();
   await page.getByRole("menuitem", { name: en.campaigns.actions.addAd }).click();
-  await expect(page).toHaveURL(`/generator/new?account=${account}&campaign=${campaign.id}&adset=${adset.id}`);
-  // Its campaign has the account and the goal already.
-  await expect(page.getByRole("button", { name: n.target.elsewhere })).toBeVisible();
-  await expect(goalOption("traffic")).toHaveCount(0);
-  await audit(`join-offer-${account}`);
-  await page.getByLabel(n.offer.label, { exact: true }).fill("Automatyczne nawadnianie z montażem w jeden dzień.");
-  await nextStep(page, "text", n.offer.write);
-  await expect(page.getByRole("radio").first()).toBeChecked({ timeout: 60_000 });
-  await nextStep(page, "image");
-  await page.getByRole("button", { name: "Generate a picture" }).click();
-  await expect(page.getByRole("radio", { name: n.image.generated.replace("{n}", "1") })).toBeChecked({ timeout: 90_000 });
-  await nextStep(page, "place");
-  await expect(page.getByRole("heading", { name: n.place.adsetHas })).toBeVisible();
-  await expect(posted(page, "ad-adset")).toHaveValue(adset.id);
-  await expect(page.locator("#ad-budget")).toHaveCount(0);
-  await page.getByLabel(n.place.site.label).fill(WEBSITE);
-  await audit(`join-place-${account}`);
-  await nextStep(page, "check");
-  await expect(page.getByText(n.check.sharesBudget)).toBeVisible();
-  await audit(`join-check-${account}`);
+  await expect(page).toHaveURL(`/campaigns/new-ad/${adset.id}`);
+  await page.getByLabel(one.fields.description, { exact: true }).fill("Automatyczne nawadnianie z montażem w jeden dzień.");
+  await page.getByRole("button", { name: one.ai.prepare, exact: true }).click();
+  await expect(page.getByAltText(one.media.chosen)).toBeVisible({ timeout: 90_000 });
+  await page.getByLabel(one.fields.websiteUrl, { exact: true }).fill(`${WEBSITE}?utm_medium=wlasne`);
+  await page.locator("summary", { hasText: one.tags.title }).click();
+  await expect(page.getByText(one.tags.taken.replace("{names}", "utm_medium"))).toBeVisible();
+  await page.getByLabel(one.fields.websiteUrl, { exact: true }).fill(WEBSITE);
+  await page.getByRole("button", { name: one.tags.usual, exact: true }).click();
+  await expect(page.getByText(`${WEBSITE}?${TAGS}`, { exact: true })).toBeVisible();
+  await audit(`join-${account}`);
+  await page.getByRole("button", { name: one.create.open, exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(`${WEBSITE}?${TAGS}`);
+  // A window that still fades in has weaker colours.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => null))));
+  await audit(`join-summary-${account}`);
+  for (const note of await dialog.getByRole("checkbox").all()) await note.check();
+  await dialog.getByRole("button", { name: one.create.confirm, exact: true }).click();
+  await expect(page.getByRole("heading", { name: one.result.states.created })).toBeVisible({ timeout: 30_000 });
+  await audit(`join-result-${account}`);
+  await page.getByRole("link", { name: one.result.details, exact: true }).click();
+  return result();
+}
+/** One more ad for an ad set of chats on its one screen: with the greeting and the questions of the newest one, which the dialog shows before anything is made. */
+async function anotherChat(adsetId: string) {
+  const one = en.oneAd;
+  await page.goto(`/campaigns/new-ad/${adsetId}`);
+  await expect(page.getByText(one.opens.chat.replace("{app}", n.place.chat.apps.instagram), { exact: true })).toBeVisible();
+  await expect(page.getByLabel(one.fields.greeting, { exact: true })).toHaveValue("Dzień dobry!");
+  await page.getByLabel(one.fields.greeting, { exact: true }).fill("Dzień dobry, w czym pomóc?");
+  await page.locator("summary", { hasText: one.fields.questions }).click();
+  await expect(page.getByLabel(n.place.chat.question.replace("{n}", "1"), { exact: true })).toHaveValue("Ile kosztuje montaż w Poznaniu?");
+  await page.getByLabel(one.fields.description, { exact: true }).fill("Automatyczne nawadnianie z montażem w jeden dzień.");
+  await page.getByRole("button", { name: one.ai.prepare, exact: true }).click();
+  await expect(page.getByAltText(one.media.chosen)).toBeVisible({ timeout: 90_000 });
+  await audit("chat");
+  await page.getByRole("button", { name: one.create.open, exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Dzień dobry, w czym pomóc?");
+  await expect(dialog).toContainText("Ile kosztuje montaż w Poznaniu?");
+  for (const note of await dialog.getByRole("checkbox").all()) await note.check();
+  await dialog.getByRole("button", { name: one.create.confirm, exact: true }).click();
+  await expect(page.getByRole("heading", { name: one.result.states.created })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: one.result.details, exact: true }).click();
+  const { writes, bodies } = await result();
+  expect(paths(writes)).toEqual(["adimages", "adcreatives", "ads"].map((edge) => `POST /meta/act_1001/${edge}`));
+  expect(bodies[2]).toMatchObject({ adset_id: adsetId, status: "PAUSED" });
+  const { link_data: post } = JSON.parse(bodies[1].object_story_spec);
+  expect(post.call_to_action).toEqual({ type: "INSTAGRAM_MESSAGE", value: { app_destination: "INSTAGRAM_DIRECT" } });
+  expect(JSON.parse(post.page_welcome_message).text_format.message).toEqual({ text: "Dzień dobry, w czym pomóc?", ice_breakers: [{ title: "Ile kosztuje montaż w Poznaniu?" }] });
 }
 /** "Delete created": what it sends. */
 async function deleted() {
@@ -221,9 +261,9 @@ const lastPublish = (account: string) => JSON.parse(value(`select progress from 
 test("an ad for an ad set that is there already: only the picture, the creative and the ad, and only the ad is deleted", async () => {
   test.setTimeout(240_000);
   const made = lastPublish("1001");
-  await intoAdset("1001", made);
-  const { writes, bodies, progress } = await create();
+  const { writes, bodies, progress } = await intoAdset("1001", made);
   expect(paths(writes)).toEqual(["adimages", "adcreatives", "ads"].map((edge) => `POST /meta/act_1001/${edge}`));
+  expect(bodies[1].url_tags).toBe(TAGS);
   expect(bodies[2]).toMatchObject({ adset_id: made.adset.id, status: "PAUSED" });
   expect(progress).not.toHaveProperty("adset");
   await expect(page.getByText(t.existingAdset.split("{name}")[0], { exact: false })).toBeVisible();
@@ -234,8 +274,7 @@ test("an ad for an ad set that is there already: only the picture, the creative 
 test("an ad for an existing ad set through Zernio names only the ad set", async () => {
   test.setTimeout(240_000);
   const made = lastPublish("2001");
-  await intoAdset("2001", made);
-  const { writes, progress } = await create();
+  const { writes, progress } = await intoAdset("2001", made);
   expect(paths(writes)).toEqual(viaZernio("ads"));
   expect(writes[1].body).toMatchObject({ adSetId: made.adset.id, status: "PAUSED", linkUrl: WEBSITE });
   for (const key of ["goal", "budgetAmount", "countries", "adSetName", "existingCampaignId"]) expect(writes[1].body).not.toHaveProperty(key);
@@ -297,6 +336,7 @@ test("messages: opens a chat in the chosen app with a greeting and ready questio
   const post = JSON.parse(native.bodies[3].object_story_spec);
   expect(post).toMatchObject({ page_id: "5001", instagram_user_id: "17841400000000001", link_data: { call_to_action: { type: "INSTAGRAM_MESSAGE", value: { app_destination: "INSTAGRAM_DIRECT" } } } });
   expect(JSON.parse(post.link_data.page_welcome_message).text_format.message).toEqual({ text: "Dzień dobry!", ice_breakers: [{ title: "Ile kosztuje montaż w Poznaniu?" }] });
+  await anotherChat(native.progress.adset.id);
 
   await toPlace("messages", "2001");
   await page.getByLabel(n.place.budget.replace("{currency}", "EUR")).fill("40");

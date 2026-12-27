@@ -1,4 +1,5 @@
 import { type JobWithMetadata, PgBoss } from "pg-boss";
+import { followJobs } from "@/lib/ad-publish";
 import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/service";
 import { runWriting, waitingRuns } from "@/lib/ad-generator/writing";
 import { closeInterrupted } from "@/lib/ad-changes";
@@ -94,6 +95,14 @@ await boss.schedule("changes-lost", "* * * * *", null, { tz: "UTC" });
 await boss.work("changes-lost", beating(async () => {
   const closed = await withoutQueryValues(closeInterrupted());
   if (closed) console.log(`changes-lost: ${closed} interrupted changes closed`);
+}));
+// Every minute, up to 3 ads of one screen that Zernio may still be making, each asked about every 10 minutes (reads only). On a queue of its
+// own: a finished ad is also read back, which with a slow Zernio takes longer than the minute above allows.
+await boss.createQueue("ads-open", { policy: "stately", expireInSeconds: 600 });
+await boss.schedule("ads-open", "* * * * *", null, { tz: "UTC" });
+await boss.work("ads-open", beating(async (signal) => {
+  const ended = await withoutQueryValues(followJobs(signal));
+  if (ended) console.log(`ads-open: ${ended} ads nobody learned the outcome of`);
 }));
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });

@@ -13,7 +13,7 @@ import { useLongTask } from "@/lib/use-long-task";
 import { deleteBriefAction, duplicateBriefAction } from "./actions";
 
 /** What can be done with an ad in the list: the same offer once more, or away with its texts and pictures (what it made in Meta stays). */
-export function AdMenu({ id, name }: { id: string; name: string }) {
+export function AdMenu({ id, name, copies }: { id: string; name: string; /** Its offer can start another ad: one filled on one screen has "Add another" instead. */ copies: boolean }) {
   const t = useTranslations("newAd.menu");
   const common = useTranslations("common");
   const errorText = useErrorText();
@@ -55,7 +55,7 @@ export function AdMenu({ id, name }: { id: string; name: string }) {
             setDeleting(true);
           }}
         >
-          <DropdownMenuItem onSelect={duplicate}>{t("duplicate")}</DropdownMenuItem>
+          {copies && <DropdownMenuItem onSelect={duplicate}>{t("duplicate")}</DropdownMenuItem>}
           <DropdownMenuItem variant="destructive" onSelect={() => void (asked.current = true)}>
             {t("delete")}
           </DropdownMenuItem>

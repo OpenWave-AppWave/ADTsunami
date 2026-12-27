@@ -767,7 +767,7 @@ describe("a person erased in one of the apps", () => {
     // Whatever a request says: Hydrophone would only refuse.
     for (const erasedThere of [null, await at()]) expect(await sendLeads(memberId, { ...input, leads: [{ ...input.leads[0], erasedThere }] })).toEqual({ ok: false, error: "erased_here" });
     expect(await sendRecording(memberId, r.id)).toEqual({ ok: false, error: "person_erased" });
-    await db.insert(oceanOutbox).values({ connectionId, type: "recording.send", subjectType: "recording", subjectId: r.id, params: { leadId: l.id } });
+    await db.insert(oceanOutbox).values({ connectionId, type: "recording.send", subjectType: "recording", subjectId: r.id, params: { leadId: l.id }, nextAttemptAt: new Date(0) });
     got.length = 0;
     await runOutbox();
     expect(got).toEqual([]);

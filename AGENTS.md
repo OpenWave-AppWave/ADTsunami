@@ -61,7 +61,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `parts.ts` (pure: what can be shown of an unfinished answer),
   `ad-generator/target.ts` with `ad-join.ts` (the campaign and ad set a link asks for, and whether an ad set can take the ad),
   `manager/builder.ts` (the suggested budget, less what running lead campaigns have), `ad-goals.ts` (pure: what an ad is
-  for, with each goal's campaign objectives and buttons); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
+  for, with each goal's campaign objectives and buttons); one ad for an ad set on one screen (feature 035)
+  `/campaigns/new-ad/<ad set>`: `ad-generator/one-ad.ts` (its draft, the order to the AI, preview and creation),
+  `one-ad-view.ts` (what the page and the server share) and `src/lib/url-tags.ts` (pure: the parameters of an address); publishing it (feature 015): `ad-publish.ts` (runs the steps) and `ad-publish-plan.ts` (pure: the plan and every request body); editing what an ad shows (feature
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply);
   members' own videos (feature 022): `ad-videos.ts` (upload, checking, files, deletion), `ad-video-library.ts` (into an ad
   account's library) and `media-files.ts` (parts, ffmpeg and byte ranges, shared with call recordings).
@@ -116,7 +118,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `ocean_proposal` and `erasure_request`; what deletes or closes their rows, and the copy in `queueErasures`, goes with the tables in a later release.
 - `src/worker`: pg-boss worker (`ads-refresh` and `ad-writing` at once after a member's click, `ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
-  `notifications` tick).
+  `notifications` tick; `ads-open` asks Zernio about the ad jobs still open of one-screen drafts, reads only, each about every
+  10 minutes).
   Every handler runs through `safely()` (`beating` does it): pg-boss keeps the errors of failed jobs in its own tables,
   so only the kind of error, its code and the places in our code get there, and into the log with the queue's name.
   `erasure.db.test.ts` scans every schema. Every 30 seconds the worker writes `worker_beat`; after 5 minutes without it
@@ -291,6 +294,16 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   of `keepText`; `sent`: what it sent last and had no answer for): only what the member changed is saved, and a field somebody
   else changed meanwhile is a conflict they decide. An account, campaign, Page or form that is only out of reach is never
   saved as given up (`offerToKeep`, `pageGone`, `formsError`). Corrections typed within 10 minutes replace their own version while nothing was made from it.
+- An ad for an ad set has one screen (feature 035): `oneAdLink` opens it, also for a draft in the list (`flow.single`; `/generator/<id>`
+  redirects there), while a copy for another place and a new ad set keep the steps. Only looking makes no draft: the first change,
+  upload or order does (`keep` in `one-ad-form.tsx`; `PhotoUpload` and `VideoUpload` take a function for their place). The
+  form keeps what is typed and what it started from, and only the difference is saved; the AI's words show in a field nobody has
+  touched since. The AI fills what is empty or its own (`aiMayFill`); anything else only when ticked. A free button never
+  becomes a paid one in the same place (`other-version.tsx`). Words of the member's own are saved (`single.own`, 5 of a kind)
+  before a version goes over them. The dialog shows the ad from the plan, never from the fields. A draft makes one ad until "Add
+  another" moves it on (`already_made`, `single.passed`); the page then goes to that ad. What goes on with a publish is
+  `publishWork` (by its lease, whatever its state), and `publishActs` says for both result pages what can be done then: a link to the fields only while nothing holds the draft (`madeBy`). The result is the same address with `?made=<publish id>`. An ad that
+  reads back unlike it was sent is `created` with `creative_differs`, and the result pages then offer no switch.
 - The goal of a new ad (feature 022, `ad-goals.ts`): leads, traffic, sales or messages, kept in `ad_brief.flow.goal` (none
   kept: leads). It picks the prompt, the buttons, what step 4 asks (`completeFor`: a form, a pixel with its event, a chat)
   and the bodies (`delivery`, `storySpec`, `zernioGoal`); another goal drops the place and asks for other texts. Pixels and
@@ -350,7 +363,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - A new ad goes only on a Page the ad account may promote (`livePages`), read again before the summary. For an EU
   country the summary warns, and never blocks, when the account has no DSA defaults (`dsaDefaults`): Meta may refuse the ad set.
 - A new ad can go into an existing ad set (`place.campaign.adsetId`, `plan.adset`). The links of the campaigns view
-  (`new-ad-link.ts`) are checked on the server and kept as `ad_brief.flow.join`; the campaign's objective is then the goal.
+  (`new-ad-link.ts`; into an ad set they open its one screen) are checked on the server and kept as `ad_brief.flow.join`; the campaign's objective is then the goal.
   The ad set is read live (`joinRefusal`) at the link, at step 4 and before a publish. It is never in `ad_publish.progress`,
   so "Delete created" removes only the ad; through Zernio not when it is the ad set's last ad (Zernio may delete an ad
   set with it). A campaign with a shared budget takes only its own ad sets, never a new one.

@@ -1,8 +1,11 @@
 import { z } from "zod";
 import type { Goal } from "@/lib/ad-goals";
 
-// As Postgres can store it: one text with a NUL in it would keep the whole of it from being saved.
-export const text = (max: number) => z.string().trim().max(max).overwrite((value) => value.replace(/\0/g, "").toWellFormed());
+/** As Postgres can store it: one text with a NUL or half an emoji in it would keep the whole of it from being saved. */
+const storable = (value: string) => value.replace(/\0/g, "").toWellFormed();
+export const text = (max: number) => z.string().trim().max(max).overwrite(storable);
+/** The same as it is typed, with the spaces at its ends. */
+export const typed = (max: number) => z.string().max(max).overwrite(storable);
 
 /** The offer side of a brief (Value Equation and Grand Slam Offer fields); every field optional but `offer`. */
 export const briefSchema = z.object({

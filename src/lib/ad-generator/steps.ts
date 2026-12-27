@@ -5,6 +5,7 @@ import type { CopiedPlace } from "@/lib/copied-words";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { LAST_TEXT, type OwnVideo } from "./constants";
 import { cut, LIMITS } from "./enforce";
+import { oneAdFields, ownWords } from "./one-ad-view";
 import { type Brief, type CopyPackage, type Cta, CTAS } from "./schema";
 
 // Feature 024, pure and client-safe: the steps of a new ad and what is kept of each one (`ad_brief.flow`).
@@ -61,6 +62,23 @@ export const flowSchema = z.object({
   start: kept(startShape),
   /** The last goal and account that had a place, with it: trying another goal does not cost the place. */
   former: kept(z.object({ goal: z.enum(GOALS), accountId: GRAPH_ID.nullable(), join: joinShape.nullable(), place: placeInput.nullable(), start: startShape.nullable() })),
+  /** An ad into one ad set, filled on one screen (feature 035); its picture is `imageId` and `videoId`, and `pick` and `place` are there only while they are what its fields say (the last preview). */
+  single: kept(
+    oneAdFields.omit({ media: true }).extend({
+      adsetId: GRAPH_ID,
+      /** What the AI put into the fields: one that reads otherwise is the member's. */
+      ai: oneAdFields.pick({ texts: true, headlines: true, addition: true, cta: true, media: true }).partial(),
+      /** The version its own pictures belong to, and the text of the AI's its words come from, with the notes on it. */
+      home: z.uuid(),
+      origin: pickShape.nullable(),
+      /** Put away by the member after an ad was made of it. */
+      closed: z.boolean(),
+      /** The publishes it has moved on from ("Dodaj następną"): any other one that made an ad, or is making it, keeps it from making a second. */
+      passed: z.array(z.uuid()).default([]),
+      /** Words of the member's own that a version took the place of, newest first. */
+      own: ownWords.default({ texts: [], headlines: [] }),
+    }),
+  ),
 });
 export type Flow = z.infer<typeof flowSchema>;
 export const NO_FLOW: Flow = flowSchema.parse({});
@@ -136,7 +154,28 @@ const nested = (all: FlatOffer): Offer => {
   return { name, goal, brief: Object.fromEntries(BRIEF.map((key) => [key, all[key]])) as Brief, accountId, referenceAdId, referenceCopy, join };
 };
 /** Spaces at the ends are not kept, so they make no difference. */
-const same = (a: unknown, b: unknown) => (typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : JSON.stringify(a) === JSON.stringify(b));
+export const same = (a: unknown, b: unknown) => (typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : JSON.stringify(a) === JSON.stringify(b));
+
+/** `mergeOffer` for any fields kept side by side (feature 035 too). */
+export function mergeFields<T extends object>(base: T, mine: T, now: T, filled: Partial<Record<keyof T, unknown>> | null, sent?: T): { merged: T; conflicts: (keyof T)[] } {
+  const conflicts: (keyof T)[] = [];
+  const merged = { ...now };
+  for (const key of Object.keys(mine) as (keyof T)[]) {
+    if ((same(mine[key], base[key]) && !(sent && !same(sent[key], base[key]))) || same(mine[key], now[key])) continue;
+    if (same(now[key], base[key]) || (sent && same(now[key], sent[key])) || (now[key] && filled && same(filled[key], now[key]))) merged[key] = mine[key];
+    else conflicts.push(key);
+  }
+  return { merged, conflicts };
+}
+/** `adoptOffer` for any fields kept side by side. */
+export function adoptFields<T extends object>(typed: T, base: T, now: T, held: keyof T | null, sent?: T): { typed: T; base: T } {
+  const [typedNow, baseNow] = [{ ...typed }, { ...base }];
+  for (const key of Object.keys(now) as (keyof T)[]) {
+    if (same(typed[key], now[key]) || (sent && same(sent[key], now[key]))) baseNow[key] = now[key];
+    else if (same(typed[key], base[key]) && key !== held) typedNow[key] = baseNow[key] = now[key];
+  }
+  return { typed: typedNow, base: baseNow };
+}
 
 /**
  * What a member changed since `base` on top of what is kept now. A field somebody else changed meanwhile to other words
@@ -144,16 +183,8 @@ const same = (a: unknown, b: unknown) => (typeof a === "string" && typeof b === 
  * just before and had no answer for, because that was lost or the page is being closed.
  */
 export function mergeOffer(base: Offer, mine: Offer, now: Offer, filled: Flow["filled"], sent?: Offer): { offer: Offer; conflicts: OfferKey[] } {
-  const [b, m, n] = [flat(base), flat(mine), flat(now)];
-  const s = sent && flat(sent);
-  const conflicts: OfferKey[] = [];
-  const changed: Partial<Record<OfferKey, unknown>> = {};
-  for (const key of Object.keys(m) as OfferKey[]) {
-    if ((same(m[key], b[key]) && !(s && !same(s[key], b[key]))) || same(m[key], n[key])) continue;
-    if (same(n[key], b[key]) || (s && same(n[key], s[key])) || (n[key] && filled?.[key] === n[key])) changed[key] = m[key];
-    else conflicts.push(key);
-  }
-  return { offer: nested({ ...n, ...changed } as FlatOffer), conflicts };
+  const { merged, conflicts } = mergeFields(flat(base), flat(mine), flat(now), filled, sent && flat(sent));
+  return { offer: nested(merged), conflicts };
 }
 
 /**
@@ -162,14 +193,8 @@ export function mergeOffer(base: Offer, mine: Offer, now: Offer, filled: Flow["f
  * page has just saved; words typed since then are typed on top of it.
  */
 export function adoptOffer(typed: Offer, base: Offer, now: Offer, held: OfferKey | null, sent?: Offer): { typed: Offer; base: Offer } {
-  const [t, b, n] = [flat(typed), flat(base), flat(now)];
-  const s = sent && flat(sent);
-  const [typedNow, baseNow]: Record<string, unknown>[] = [{ ...t }, { ...b }];
-  for (const key of Object.keys(n) as OfferKey[]) {
-    if (same(t[key], n[key]) || (s && same(s[key], n[key]))) baseNow[key] = n[key];
-    else if (same(t[key], b[key]) && key !== held) typedNow[key] = baseNow[key] = n[key];
-  }
-  return { typed: nested(typedNow as FlatOffer), base: nested(baseNow as FlatOffer) };
+  const adopted = adoptFields(flat(typed), flat(base), flat(now), held, sent && flat(sent));
+  return { typed: nested(adopted.typed), base: nested(adopted.base) };
 }
 
 /**

@@ -991,7 +991,8 @@
       "empty": {
         "title": "Nie ma tu jeszcze żadnej reklamy",
         "body": "Pierwszą zaczniesz przyciskiem „Nowa reklama”. Pojawi się tutaj razem z krokiem, na którym jest."
-      }
+      },
+      "oneScreen": "Do uzupełnienia"
     },
     "menu": {
       "label": "Działania: {name}",
@@ -1414,6 +1415,220 @@
       "toForm": "Popraw formularz"
     }
   },
+  "oneAd": {
+    "title": "Dodaj reklamę",
+    "where": "Kampania „{campaign}”, zestaw „{adset}”",
+    "backToAdset": "Wróć do zestawu",
+    "backToAd": "Wróć do reklamy",
+    "form": "Nowa reklama w zestawie",
+    "refused": "Do tego zestawu nie da się teraz dodać reklamy.",
+    "refusedNamed": "Do zestawu „{adset}” nie da się teraz dodać reklamy.",
+    "elsewhere": "Dodaj reklamę w innym miejscu",
+    "goesOn": "To niedokończona reklama. Możesz dalej ją uzupełniać.",
+    "lastTry": "Zobacz, co przerwało tworzenie",
+    "over": {
+      "label": "Zacznij od nowa",
+      "title": "Zacząć od nowa?",
+      "body": "Znikną wpisane teksty i obrazy tej niedokończonej reklamy. Tego nie da się cofnąć.",
+      "confirm": "Zacznij od nowa"
+    },
+    "ai": {
+      "title": "Niech przygotuje ją AI",
+      "help": "Wystarczą dwa zdania. AI wypełni puste pola, a tego, co wpiszesz, nie zmieni.",
+      "last": "Wstaw ostatni opis z tego zestawu",
+      "prepare": "Przygotuj z AI",
+      "again": "Przygotuj jeszcze raz",
+      "price": "Teksty i obraz, około {cost}",
+      "priceTexts": "Teksty, około {cost}",
+      "noPicture": "Obrazu AI teraz nie narysuje, więc wgraj własny.",
+      "writing": "AI pisze teksty",
+      "drawing": "AI rysuje obraz",
+      "stages": {
+        "texts": "Teksty",
+        "picture": "Obraz"
+      },
+      "expect": "Zwykle trwa to do dwóch minut. Możesz dalej pisać albo zamknąć tę stronę."
+    },
+    "overwrite": {
+      "title": "Co AI może napisać od nowa?",
+      "body": "Te pola są wypełnione lub zmienione ręcznie, więc zostaną bez zmian. Zaznacz te, które AI ma zastąpić.",
+      "legend": "Pola do zastąpienia"
+    },
+    "versions": {
+      "other": "Inna wersja",
+      "of": "{n} z {of}",
+      "ownOf": "{n} z {of}, Twoja",
+      "ready": "{count, plural, one {# gotowa} few {# gotowe} many {# gotowych} other {# gotowej}}",
+      "write": "Napisz nowe",
+      "paid": "{label}, około {price}"
+    },
+    "fields": {
+      "description": "Co reklamujesz?",
+      "texts": "Tekst główny",
+      "headlines": "Nagłówek",
+      "addition": "Krótki dopisek",
+      "cta": "Przycisk",
+      "media": "Obraz lub film",
+      "pageId": "Strona na Facebooku",
+      "instagramId": "Instagram",
+      "formId": "Formularz",
+      "websiteUrl": "Adres strony, którą otwiera reklama",
+      "greeting": "Powitanie",
+      "questions": "Gotowe pytania",
+      "urlTags": "Parametry śledzenia",
+      "name": "Nazwa reklamy"
+    },
+    "words": "Teksty",
+    "additionHelp": "Nieobowiązkowy, najwyżej {max} znaków. Meta nie zawsze go pokazuje.",
+    "nameHelp": "Widzi ją tylko zespół. Pusta powstanie z nazwy kampanii i nagłówka.",
+    "media": {
+      "chosen": "Wybrany obraz",
+      "film": "Kadr wybranego filmu",
+      "films": "Filmy",
+      "draw": "Narysuj z AI",
+      "drawAnother": "Narysuj inny z AI",
+      "drawHelp": "Jeden obraz do tych tekstów, około {cost}"
+    },
+    "opens": {
+      "leads": "Co się otworzy",
+      "site": "Dokąd prowadzi",
+      "chat": "Rozmowa: {app}",
+      "noForm": "Strona „{page}” nie ma jeszcze formularza, a ta reklama go potrzebuje. Utwórz go, a potem wrócisz tutaj. Wpisane pola zostaną.",
+      "formsUnread": "Nie udało się odczytać formularzy tej strony. {why}",
+      "notThereYet": "Meta jeszcze nie pokazuje nowego formularza. Odśwież tę stronę za chwilę.",
+      "makeForm": "Utwórz nowy formularz"
+    },
+    "tags": {
+      "title": "Parametry śledzenia",
+      "none": "brak",
+      "count": "{count, plural, one {# parametr} few {# parametry} many {# parametrów} other {# parametru}}",
+      "intro": "Dopiski do adresu, po których statystyki Twojej strony poznają, że ktoś przyszedł z tej reklamy.",
+      "usual": "Dodaj zwykły zestaw",
+      "add": "Dodaj parametr",
+      "key": "Nazwa {n}",
+      "value": "Wartość {n}",
+      "remove": "Usuń",
+      "wrong": "Użyj liter bez polskich znaków, cyfr i znaków _ - . ~ % +, bez spacji. W podwójnych klamrach mogą być tylko nazwy z Meta.",
+      "taken": "Ten adres ma już: {names}. Nie dodamy ich drugi raz.",
+      "whole": "Cały adres",
+      "filled": "Słowa w podwójnych klamrach Meta zamieni na prawdziwe nazwy, np. kampanii."
+    },
+    "more": "Strona, Instagram i nazwa",
+    "pageFixed": "Tę stronę promuje cały zestaw.",
+    "from": "Ustawienia pochodzą z reklamy „{name}”.",
+    "changedElsewhere": "Ktoś zmienił w tym czasie to samo, może Ty w drugim oknie: {fields}. Czyja wersja ma zostać?",
+    "checking": "Sprawdzamy w Meta, czy wszystko się zgadza",
+    "preview": "Tak zobaczą ją ludzie",
+    "toPreview": "Podgląd",
+    "incomplete": "{count, plural, one {Brakuje jeszcze jednej rzeczy. Jest zaznaczona powyżej.} few {Brakuje jeszcze # rzeczy. Są zaznaczone powyżej.} many {Brakuje jeszcze # rzeczy. Są zaznaczone powyżej.} other {Brakuje jeszcze # rzeczy. Są zaznaczone powyżej.}}",
+    "missing": {
+      "texts": {
+        "required": "Wpisz tekst reklamy."
+      },
+      "headlines": {
+        "required": "Wpisz nagłówek."
+      },
+      "media": {
+        "required": "Dodaj obraz lub film.",
+        "not_ready": "Obraz lub film nie jest jeszcze gotowy. Poczekaj chwilę albo wybierz inny."
+      },
+      "pageId": {
+        "required": "Wybierz stronę na Facebooku."
+      },
+      "instagramId": {
+        "required": "Ta reklama otwiera rozmowę na Instagramie, więc zaznacz Instagram. Jeśli go tu nie ma, połącz go ze stroną w Meta."
+      },
+      "formId": {
+        "required": "Wybierz formularz, który otworzy reklama."
+      },
+      "websiteUrl": {
+        "required": "Wpisz adres strony.",
+        "invalid": "Podaj pełny adres, który zaczyna się od https://."
+      },
+      "urlTags": {
+        "invalid": "Popraw zaznaczony parametr. Nazwy nie mogą się powtarzać, a każda potrzebuje wartości."
+      },
+      "greeting": {
+        "required": "Dodaj powitanie albo usuń gotowe pytania."
+      },
+      "questions": {
+        "required": "Dodaj co najmniej jedno pytanie albo usuń powitanie.",
+        "invalid": "Pytania mogą mieć najwyżej {max} znaków."
+      }
+    },
+    "create": {
+      "open": "Utwórz reklamę",
+      "title": "Utworzyć tę reklamę?",
+      "body": "Powstanie wstrzymana. Nic nie wyda, dopóki jej nie włączysz.",
+      "site": "Adres przy reklamie",
+      "all": "Co powstanie",
+      "look": "Reklama, która powstanie",
+      "button": "Przycisk: {label}",
+      "changed": "W międzyczasie zmieniono: {fields}. Widzisz reklamę po zmianach. Sprawdź ją i potwierdź jeszcze raz.",
+      "both": "{page} na Facebooku i @{instagram} na Instagramie",
+      "facebook": "{page} na Facebooku",
+      "videoLater": "Film trafi do Meta po utworzeniu. Przetwarzanie może potrwać kilka minut.",
+      "creating": "Tworzymy reklamę w Meta",
+      "creatingExpect": "Zwykle trwa to kilkanaście sekund.",
+      "ticks": "Zaznacz najpierw każdą uwagę.",
+      "confirm": "Utwórz wstrzymaną"
+    },
+    "result": {
+      "running": "Reklama powstaje w Meta",
+      "states": {
+        "created": "Reklama jest gotowa i wstrzymana",
+        "on": "Reklama jest włączona",
+        "waiting": "Meta jeszcze nad nią pracuje",
+        "failed": "Reklama nie powstała do końca",
+        "unknown": "Nie wiadomo, czy reklama powstała",
+        "other": "Tą reklamą zajęła się inna próba",
+        "deleted": "Reklama została usunięta"
+      },
+      "createdHelp": "Nic nie wydaje. Włącz ją teraz albo później w zestawie.",
+      "onHelp": "Dzieli budżet z innymi reklamami w zestawie.",
+      "failedHelp": "Tworzenie zatrzymało się przed końcem. Nic nie wydaje pieniędzy, dopóki reklama nie jest włączona.",
+      "switchOn": "Włącz reklamę",
+      "another": "Dodaj następną",
+      "seeAdset": "Zobacz w zestawie",
+      "seeMade": "Zobacz gotową reklamę",
+      "back": "Wróć do pól reklamy",
+      "details": "Szczegóły tworzenia"
+    },
+    "errors": {
+      "description_required": "Najpierw opisz, co reklamujesz. Wystarczą dwa zdania.",
+      "ai_not_configured": "AI nie jest podłączone. Zapisz klucz Runware albo OpenRouter w Integracjach albo wypełnij pola samodzielnie.",
+      "runware_not_configured": "Rysowanie wymaga klucza Runware. Zapisz go w Integracjach albo wgraj własne zdjęcie.",
+      "budget_reached": "Miesięczny budżet AI nie wystarczy na to zamówienie. Zwiększ go w Integracjach albo wypełnij pola samodzielnie.",
+      "ai_busy": "AI jeszcze pracuje nad tą reklamą. Poczekaj, aż skończy, albo przerwij.",
+      "pictures_sending": "Ten obraz jest już zamówiony. Jeśli nie pojawi się w ciągu 2 minut, zamów go jeszcze raz.",
+      "pictures_lost": "Zamówienie urwało się, zanim obraz powstał. Naciśnij jeszcze raz, żeby zamówić go od nowa.",
+      "incomplete": "Uzupełnij zaznaczone pola.",
+      "changed_elsewhere": "Pola zmieniły się w trakcie sprawdzania. Utwórz reklamę jeszcze raz.",
+      "preview_expired": "Od sprawdzenia minęło ponad 10 minut albo coś się zmieniło. Teraz okno jest aktualne: sprawdź je i potwierdź jeszcze raz.",
+      "compliance_unconfirmed": "Doszły nowe uwagi. Zaznacz każdą z nich i potwierdź jeszcze raz.",
+      "writing_interrupted": "Pisanie przerwało się po naszej stronie. Naciśnij jeszcze raz.",
+      "writing_not_started": "Pisanie się nie zaczęło, bo serwer był zajęty. Naciśnij jeszcze raz.",
+      "writing_failed": "Coś poszło nie tak po naszej stronie i pisanie się przerwało. Naciśnij jeszcze raz.",
+      "access_ended": "Pisanie zatrzymaliśmy, bo osoba, która je zleciła, straciła dostęp albo zmieniono jej hasło.",
+      "openrouter_balance": "Na koncie OpenRouter skończyły się środki. Doładuj je w OpenRouter.",
+      "openrouter_timeout": "OpenRouter nie skończył na czas. Naciśnij jeszcze raz.",
+      "openrouter_refused": "OpenRouter nie przyjął tego zadania. Sprawdź wybrany model w Integracjach.",
+      "openrouter_invalid_response": "OpenRouter przysłał odpowiedź, której nie da się odczytać. Naciśnij jeszcze raz.",
+      "adset_gone": "Jest usunięty, w archiwum albo w innej kampanii.",
+      "adset_dynamic": "Używa kreacji dynamicznej, a taki zestaw mieści tylko jedną reklamę.",
+      "adset_ended": "Już się zakończył, więc reklama by się nie wyświetlała. Najpierw zmień jego datę końca.",
+      "adset_other_page": "Promuje stronę na Facebooku, do której to konto nie ma dostępu.",
+      "target_goal": "Jego kampania ma cel, którego tu nie obsługujemy.",
+      "target_gone": "Tej kampanii albo tego zestawu nie ma już na tym koncie albo są w archiwum.",
+      "no_pages": "To konto reklamowe nie ma dostępu do żadnej strony na Facebooku. Nadaj go w ustawieniach firmy w Meta.",
+      "choices_gone": "Czegoś, co było tu wybrane, już nie ma. Sprawdź formularz, stronę i obraz.",
+      "currency_unknown": "Nie udało się potwierdzić waluty konta. Odśwież połączenie w Integracjach i spróbuj ponownie.",
+      "creative_differs": "Reklama powstała wstrzymana, ale Meta pokazuje ją inaczej, niż ją wysłaliśmy. Sprawdź ją w Menedżerze reklam, zanim ją włączysz.",
+      "creative_unread": "Reklama powstała wstrzymana, ale Meta jeszcze nam jej nie pokazała, więc nie sprawdziliśmy, czy jest taka, jaką potwierdzono. Obejrzyj ją w zestawie, zanim ją włączysz.",
+      "outcome_unknown": "Meta nie odpowiedziała na czas. Sprawdź w Menedżerze reklam, czy ta reklama tam jest, zanim zrobisz ją jeszcze raz. Inaczej mogą powstać dwie.",
+      "network": "Nie dostaliśmy odpowiedzi, więc nie wiemy, czy to się udało. Sprawdź połączenie i spróbuj ponownie: to samo naciśnięcie nie policzy się dwa razy."
+    }
+  },
   "errors": {
     "generic": "Coś poszło nie tak. Spróbuj ponownie.",
     "invalid_email": "Podaj poprawny adres e-mail.",
@@ -1625,6 +1840,7 @@
     "resume_budget_unknown": "Nie udało się odczytać, ile by to wydawało, więc nie zostało włączone.",
     "resume_budget_changed": "Budżet zmienił się od czasu podglądu, więc nic nie włączono. Sprawdź nową kwotę i potwierdź jeszcze raz.",
     "publish_parts_left": "Meta nie przyjęła tej reklamy, a jej część mogła tam zostać. Nie wysyłamy jej ponownie, żeby nic nie powstało dwa razy. Sprawdź Menedżer reklam, a potem potwierdź nowe podsumowanie.",
+    "already_made": "Ta reklama już istnieje, utworzyła ją inna próba. Znajdziesz ją na liście reklam.",
     "plan_outdated": "Budżet w Meta jest już inny niż ten, dla którego powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
     "daily_cap": "Po tej podwyżce budżety dzienne konta przekroczyłyby jego dzienny limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "not_open": "Tę propozycję ktoś już rozpatrzył albo zastąpił ją nowy plan. Zamknij okno i odśwież stronę.",
@@ -4405,6 +4621,7 @@
       },
       "id": "ID <code>{id}</code>",
       "openAdsManager": "Otwórz w Menedżerze reklam",
+      "mayExist": "Poprzednia reklama mogła już powstać albo dopiero powstaje. Zanim zrobisz następną, sprawdź to w Menedżerze reklam.",
       "opensNewTab": "(otwiera się w nowej karcie)",
       "continue": "Dokończ publikację",
       "continued": "Publikacja dokończona. Wszystko jest wstrzymane: sprawdź to w Menedżerze reklam i włącz tutaj.",
@@ -4433,7 +4650,9 @@
     "progress": {
       "label": "Tworzę reklamę w Meta",
       "expectDialog": "Wszystko powstaje wstrzymane i nic nie wydaje. Po ostatnim kroku otworzy się strona z wynikiem.",
-      "expectPage": "Możesz zamknąć tę stronę: reklama powstaje na serwerze. Wynik zobaczysz tutaj i na liście reklam."
+      "expectPage": "Możesz zamknąć tę stronę: reklama powstaje na serwerze. Wynik zobaczysz tutaj i na liście reklam.",
+      "working": "Trwa praca nad tą reklamą",
+      "expectWork": "Możesz zamknąć tę stronę. Wynik zobaczysz tutaj."
     }
   },
   "manager": {

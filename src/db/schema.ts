@@ -1268,7 +1268,8 @@ export const WRITING_STATES = ["waiting", "writing", "done", "failed", "cancelle
 /**
  * One run of the AI for a new ad (feature 029): the offer's details or a set of texts, written by the worker. `parts` is
  * what is written so far, never what an ad goes on with: finished details go into the brief, and a whole set of texts
- * becomes an `ad_copy_version`. What it cost is the row of `generation_cost` with its id as `task_uuid`, unique, so no
+ * becomes an `ad_copy_version`. For an ad filled on one screen (feature 035) it also keeps what the press asked for (`order`),
+ * with the picture that follows the texts. What it cost is the row of `generation_cost` with its id as `task_uuid`, unique, so no
  * run pays twice.
  */
 export const adWriting = pgTable(

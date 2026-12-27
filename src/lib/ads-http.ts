@@ -27,6 +27,7 @@ import { db } from "@/lib/db";
 import { CONTACT_FIELDS, CONTACT_TYPES, FORM_LIMITS, FORM_LOCALES, isHttpsUrl, LIVE_FORM_FIELDS } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { readCapped } from "@/lib/read-capped";
+import { nativeTagsShape, zernioTagsShape } from "@/lib/url-tags";
 
 const META_API_VERSION = "v27.0";
 const DEFAULT_BASES = { meta: `https://graph.facebook.com/${META_API_VERSION}`, zernio: "https://api.zernio.com/v2" } as const;
@@ -576,6 +577,9 @@ const newVideoPost = z.union([
     z.strictObject({ ...videoPost, page_welcome_message: jsonOf(welcome).optional(), call_to_action: z.strictObject({ type: z.literal(cta), value: z.strictObject({ app_destination: z.literal(destination) }) }) }),
   ),
 ]);
+/** The post of an ad whose button leads to a site, not to a form or a chat. */
+const siteButton = z.object({ call_to_action: z.object({ value: z.strictObject({ link: https }) }) });
+const sitePost = jsonOf(z.union([z.object({ link_data: siteButton }), z.object({ video_data: siteButton })]));
 const fileSize = z.string().refine((size) => /^[1-9]\d{0,9}$/.test(size) && Number(size) <= MAX_VIDEO_BYTES);
 /** A stored video into an ad account's library: Meta's upload in parts (`advideos`, reference v27). */
 const NATIVE_VIDEO = [
@@ -639,19 +643,22 @@ const NATIVE_CREATES = {
     is_optimized_for_quality: z.enum(["true", "false"]),
     ...signed,
   }),
-  creative: z.strictObject({
-    name: words(255),
-    object_story_spec: jsonOf(
-      z.union([
-        z
-          .strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), link_data: newPost })
-          // Whoever taps a chat's button lands in the app; whoever taps the post must not land anywhere else.
-          .refine(({ page_id: page, link_data: post }) => Object.values(CHAT_APPS).every(({ cta, link }) => post.call_to_action.type !== cta || post.link === link(page))),
-        z.strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), video_data: newVideoPost }),
-      ]),
-    ),
-    ...signed,
-  }),
+  creative: z
+    .strictObject({
+      name: words(255),
+      object_story_spec: jsonOf(
+        z.union([
+          z
+            .strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), link_data: newPost })
+            // Whoever taps a chat's button lands in the app; whoever taps the post must not land anywhere else.
+            .refine(({ page_id: page, link_data: post }) => Object.values(CHAT_APPS).every(({ cta, link }) => post.call_to_action.type !== cta || post.link === link(page))),
+          z.strictObject({ page_id: metaId, instagram_user_id: metaId.optional(), video_data: newVideoPost }),
+        ]),
+      ),
+      url_tags: nativeTagsShape.optional(),
+      ...signed,
+    })
+    .refine(({ url_tags, object_story_spec: story }) => url_tags === undefined || sitePost.safeParse(story).success),
   ad: z.strictObject({ name: words(255), adset_id: metaId, creative: jsonOf(z.strictObject({ creative_id: metaId })), status: z.literal("PAUSED"), ...signed }),
 };
 /** What every ad Zernio makes in one job has of its own, besides what it shows (`ZERNIO_MEDIA`). */
@@ -685,6 +692,7 @@ const chatAd = {
     .strictObject({ text: words(CHAT_LIMITS.greeting), quickReplies: z.array(z.strictObject({ title: words(CHAT_LIMITS.question.zernio), payload: words(CHAT_LIMITS.question.zernio) })).min(1).max(CHAT_LIMITS.questions) })
     .optional(),
 };
+const tracking = z.strictObject({ urlTags: zernioTagsShape }).optional();
 const oneCampaign = (body: { campaignName?: string; existingCampaignId?: string }) => (body.campaignName === undefined) !== (body.existingCampaignId === undefined);
 /** What it shows: a picture, or a video of the account's library with its cover. */
 const ZERNIO_MEDIA = [{ imageUrl: https }, { video: z.strictObject({ id: metaId, thumbnailUrl: https }) }];
@@ -722,8 +730,8 @@ const ZERNIO_CREATES = {
     .union(
       ZERNIO_MEDIA.flatMap((media) => [
         z.strictObject({ ...zernioJob, ...media, goal: z.literal("lead_generation"), callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
-        z.strictObject({ ...zernioJob, ...media, goal: z.literal("traffic"), callToAction: z.enum(LINK_CTAS), linkUrl: https }),
-        z.strictObject({ ...zernioJob, ...media, goal: z.literal("conversions"), callToAction: z.enum(LINK_CTAS), linkUrl: https, promotedObject: z.strictObject({ pixelId: metaId, customEventType: z.enum(SALE_EVENTS) }) }),
+        z.strictObject({ ...zernioJob, ...media, goal: z.literal("traffic"), callToAction: z.enum(LINK_CTAS), linkUrl: https, tracking }),
+        z.strictObject({ ...zernioJob, ...media, goal: z.literal("conversions"), callToAction: z.enum(LINK_CTAS), linkUrl: https, tracking, promotedObject: z.strictObject({ pixelId: metaId, customEventType: z.enum(SALE_EVENTS) }) }),
       ]),
     )
     .refine(oneCampaign),
@@ -731,7 +739,7 @@ const ZERNIO_CREATES = {
   joiningAd: z.union(
     ZERNIO_MEDIA.flatMap((media) => [
       z.strictObject({ ...zernioJoin, ...media, callToAction: z.enum(LEAD_CTAS), linkUrl: https, leadGenFormId: metaId }),
-      z.strictObject({ ...zernioJoin, ...media, callToAction: z.enum(LINK_CTAS), linkUrl: https }),
+      z.strictObject({ ...zernioJoin, ...media, callToAction: z.enum(LINK_CTAS), linkUrl: https, tracking }),
     ]),
   ),
   joiningMessagingAd: z.union(ZERNIO_MEDIA.map((media) => z.strictObject({ ...zernioJoin, ...media, ...chatAd }))),

@@ -7,6 +7,7 @@ import type { JoinedAdset } from "@/lib/ad-join";
 import { type ContactField, FORM_LIMITS, formTexts, isHttpsUrl, type LeadForm, nativeFormBody, zernioFormBody } from "@/lib/lead-form";
 import { majorToMetaAmount, metaAmountToMajor } from "@/lib/meta-currency";
 import { toStorable } from "@/lib/storable";
+import { addedTags, tagsText, type UrlTag, urlTags, zernioTags } from "@/lib/url-tags";
 
 // Features 015 and 022 (slice E), pure and client-safe: what a publish of a generated ad creates (the plan a member
 // confirms) and the exact request bodies of each step for the ad's goal, natively and through Zernio, by Meta's v27
@@ -14,8 +15,8 @@ import { toStorable } from "@/lib/storable";
 
 export const PUBLISH_STEPS = ["image", "video", "form", "campaign", "adset", "creative", "ad"] as const;
 export type PublishStep = (typeof PUBLISH_STEPS)[number];
-/** One step's progress: its latest `ad_change`, the id Meta gave the object, an image's hash and URL, Zernio's job. `emptied`: how many jobs before it failed and left nothing (`leftNothing`). */
-export type StepProgress = { change?: string; id?: string; hash?: string; url?: string; job?: string; emptied?: number };
+/** One step's progress: its latest `ad_change`, the id Meta gave the object, an image's hash and URL, Zernio's job. `emptied`: how many jobs before it failed and left nothing (`leftNothing`). `gone`: how many times in a row Zernio told the worker that it has no such job. */
+export type StepProgress = { change?: string; id?: string; hash?: string; url?: string; job?: string; emptied?: number; gone?: number };
 export type Progress = Partial<Record<PublishStep, StepProgress>>;
 
 const failedJob = z.object({ stage: z.string(), createdObjects: z.array(z.object({ type: z.string(), cleanup: z.string() })), unconfirmedWrite: z.null().optional() });
@@ -97,6 +98,8 @@ export type PublishPlan = {
   description: string;
   cta: AdCta;
   websiteUrl: string;
+  /** Parameters added to `websiteUrl` when somebody taps the ad (feature 035); left out when there are none. */
+  urlTags?: UrlTag[];
   /** The picture; with a video its cover. */
   imageId: string;
   video?: { id: string; durationMs: number };
@@ -168,6 +171,9 @@ export const publishInput = z
     imageId: z.uuid(),
     /** The ad's own video; `imageId` is then its cover. */
     videoId: z.uuid().nullable(),
+    /** Feature 035: the ad's name, else it is made of the campaign and the headline; and the parameters of its address. */
+    adName: text(1, 255).optional(),
+    urlTags: urlTags.optional(),
     acknowledged: acknowledgedNotes,
   })
   .refine(agesInOrder);
@@ -287,6 +293,9 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
   if (input.campaign.kind === "existing" && ctx.existingCampaign?.id !== input.campaign.id) return { ok: false, error: "not_found" };
   const part = goalPart(input, ctx, ad);
   if ("error" in part) return { ok: false, error: part.error };
+  // Only an ad that opens a site has an address of ours to add to.
+  if (input.urlTags?.length && input.goal !== "traffic" && input.goal !== "sales") return { ok: false, error: "invalid" };
+  const tags = addedTags(input.websiteUrl, input.urlTags ?? []);
   const campaign = input.campaign.kind === "new" ? { kind: "new" as const, name: input.campaign.name } : { kind: "existing" as const, ...(ctx.existingCampaign as { id: string; name: string }) };
   const base = campaign.name;
   return {
@@ -301,7 +310,7 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
       campaign,
       ...(adset && { adset }),
       adsetName: adset ? adset.name : toStorable(`${base} · ${input.countries.join(", ")} ${input.ageMin}–${input.ageMax}`, 255),
-      adName: toStorable(`${base} · ${input.headline}`, 255),
+      adName: toStorable(input.adName ?? `${base} · ${input.headline}`, 255),
       dailyBudget: budget.toString(),
       startTime: zonedMidnight(input.startDate, ctx.timeZone),
       countries: [...new Set(input.countries)],
@@ -312,6 +321,7 @@ export function buildPlan(input: PublishInput, ctx: PlanContext): { ok: true; pl
       description: input.description,
       cta: input.cta,
       websiteUrl: input.websiteUrl,
+      ...(tags.length && { urlTags: tags }),
       imageId: input.imageId,
       ...(ctx.video && { video: { id: ctx.video.id, durationMs: ctx.video.durationMs } }),
       ...part,
@@ -436,7 +446,11 @@ export function nativeBody(step: PublishStep, plan: PublishPlan, progress: Progr
         status: "PAUSED",
       };
     case "creative":
-      return { name: plan.adName, object_story_spec: json(storySpec(plan, { imageHash: progress.image?.hash ?? "", ...(plan.video && { videoId: progress.video?.id ?? "" }), formId: formId(plan, progress) })) };
+      return {
+        name: plan.adName,
+        object_story_spec: json(storySpec(plan, { imageHash: progress.image?.hash ?? "", ...(plan.video && { videoId: progress.video?.id ?? "" }), formId: formId(plan, progress) })),
+        ...(plan.urlTags && { url_tags: tagsText(plan.urlTags) }),
+      };
     case "ad":
       return { name: plan.adName, adset_id: plan.adset?.id ?? progress.adset?.id ?? "", creative: json({ creative_id: progress.creative?.id ?? "" }), status: "PAUSED" };
   }
@@ -448,7 +462,8 @@ function zernioGoal(plan: PublishPlan, progress: Progress): Record<string, unkno
   if (goal === "messages") {
     return { destinations: [chat?.app], ...(chat?.greeting && { welcomeMessage: { text: chat.greeting, quickReplies: chat.questions.map((title) => ({ title, payload: title })) } }) };
   }
-  const opens = { callToAction: plan.cta, linkUrl: plan.websiteUrl };
+  // Never taken over from the ad set.
+  const opens = { callToAction: plan.cta, linkUrl: plan.websiteUrl, ...(plan.urlTags && { tracking: { urlTags: zernioTags(plan.urlTags) } }) };
   // An existing ad set has its goal: Zernio takes it from there. A form is still the ad's own.
   if (plan.adset) return { ...opens, ...(goal === "leads" && { leadGenFormId: formId(plan, progress) }) };
   if (goal === "leads") return { goal: "lead_generation", ...opens, leadGenFormId: formId(plan, progress) };
@@ -486,5 +501,37 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
     ...(plan.description && { description: plan.description }),
     pageId: plan.pageId,
     ...(plan.instagramId && { instagramAccountId: plan.instagramId }),
+  };
+}
+
+/**
+ * What goes on with a publish now, by its lease. Whoever makes the ad, or asks Zernio about its job, says `running` from
+ * the first moment; on any other state the lease is a deletion's, and nothing is being made: `working`. Null: nothing goes on.
+ */
+export const publishWork = ({ state, runningUntil }: { state: "running" | "created" | "failed" | "deleted"; runningUntil: Date | null }, now = new Date()): "making" | "working" | null =>
+  state === "deleted" || runningUntil === null || runningUntil <= now ? null : state === "running" ? "making" : "working";
+
+// The ad may be there, only partly, or for something that changed: nothing more is sent under this publish.
+const ENDED = ["outcome_unknown", "change_unknown", "publish_parts_left", "adset_changed"];
+type Publish = { id: string; state: "running" | "created" | "failed" | "deleted"; errorCode: string | null; continueRefused: string | null; objects: { type: string }[]; work: "making" | "working" | null; madeBy: string | null; replacedBy: string | null };
+/**
+ * What a member can do at a publish, the same on both result pages (its states stand in ad-publish.db.test.ts). While
+ * somebody works on it, nothing. `fields`: its draft is free, so a link to it does not lead back here. `next`: it holds the
+ * draft, which goes on with "Add another". One of the two is always there for an ad of one screen.
+ */
+export function publishActs({ id, state, errorCode, continueRefused, objects, work, madeBy, replacedBy }: Publish) {
+  const idle = work === null;
+  const unfinished = idle && (state === "failed" || state === "running") && !ENDED.includes(errorCode ?? "");
+  return {
+    /** It could be finished, though maybe not by this member (`continueRefused`). */
+    unfinished,
+    canContinue: unfinished && continueRefused === null && (madeBy === null || madeBy === id),
+    canDelete: idle && state !== "deleted" && objects.length > 0,
+    fields: idle && madeBy === null,
+    next: idle && madeBy === id,
+    /** Another publish that made the ad this one was for, or makes it. */
+    finished: idle && madeBy !== id ? (madeBy ?? replacedBy) : null,
+    /** Its ad may be there, or still come, though nobody saw it: said beside whatever makes another one. */
+    mayExist: idle && !objects.some(({ type }) => type === "ad") && (madeBy === id || (madeBy === null && (errorCode === "outcome_unknown" || errorCode === "publish_parts_left" || (errorCode === "zernio_unavailable" && continueRefused === "publish_too_old")))),
   };
 }
