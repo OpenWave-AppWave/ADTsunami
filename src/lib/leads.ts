@@ -5,6 +5,7 @@ import { ad, adAccount, appConnection, campaign, CONTACT_KINDS, type ContactKind
 import { db, foldedLike } from "@/lib/db";
 import { removeRecordingFiles } from "@/lib/recordings";
 import { toStorable } from "@/lib/storable";
+import { eraseFromChats } from "@/lib/campaign-chat/hide";
 import { queueErasures } from "@/lib/connect/erasure-out";
 import { hmacsOf } from "@/lib/connect/people";
 import { queueOceanEvents } from "@/lib/jobs";
@@ -634,7 +635,7 @@ export async function setFollowUp(id: string, who: Actor, version: number, at: D
 
 /**
  * Erases a lead's personal data in place (FR-011, SR-006): contact data, answers, consents, CRM link, note and contact
- * texts, and call recordings (rows and files, feature 018). Ids, dates, stages, value and source stay for the
+ * texts, call recordings (rows and files, feature 018), and them in chats about campaigns (feature 033). Ids, dates, stages, value and source stay for the
  * statistics; a re-import never fills it again.
  */
 export async function eraseLead(id: string, memberId: string): Promise<Result> {
@@ -658,6 +659,7 @@ export async function eraseLead(id: string, memberId: string): Promise<Result> {
     await tx.delete(piiToken).where(inArray(piiToken.token, tx.select({ token: piiTokenRef.token }).from(piiTokenRef).where(eq(piiTokenRef.subject, id))));
     // The same data in a text about someone else had a token of its own.
     await tx.delete(piiToken).where(inArray(piiToken.valueHmac, derivedKeys("pii_token").flatMap((key) => hmacsOf(current, key))));
+    await eraseFromChats(tx, current);
     const recordings = await tx.delete(leadRecording).where(eq(leadRecording.leadId, id)).returning({ id: leadRecording.id });
     await queueErasures(tx, { leadId: id });
     return { ok: true as const, recordings: recordings.map((r) => r.id) };

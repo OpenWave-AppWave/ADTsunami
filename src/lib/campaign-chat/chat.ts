@@ -9,12 +9,12 @@ import { aiTextStatus, reserveCost, settleCost } from "@/lib/ai-text";
 import { db } from "@/lib/db";
 import { queueChat } from "@/lib/jobs";
 import type { Locale } from "@/lib/locale";
-import { allow } from "@/lib/rate-limit";
+import { allow, giveBack } from "@/lib/rate-limit";
 import { localTime } from "@/lib/report-period";
 import { messages, type MessageOutcome } from "@/lib/runware";
 import { toStorable } from "@/lib/storable";
 import { accessEnds, type Allowed, type Result, stillStands, type Tx } from "@/lib/team";
-import { shownAnswer, suggestedIn } from "./answer";
+import { markerOf, shownAnswer, suggestedIn, visible } from "./answer";
 import { buildContext, hourOf, readSources } from "./context";
 import { peopleOf, withoutPeople } from "./hide";
 import { ceilingOf, costOf, MAX_ANSWER_TOKENS } from "./price";
@@ -81,13 +81,17 @@ async function askedBefore(on: Tx | typeof db, campaignId: string, { id, chatId 
 export async function askCampaign(campaignId: string, asked: ChatQuestion, by: { id: string; locale: Locale }, allowed: Allowed, queue: (id: string) => Promise<unknown> = queueChat): Promise<Result> {
   const found = await teamCampaign(campaignId);
   if (!found) return notFound;
+  if (!visible(asked.question).trim()) return { ok: false, error: "invalid" };
   const before = await askedBefore(db, campaignId, asked, by.id);
   if (before) return before;
   if (!(await aiTextStatus()).available.includes("runware")) return { ok: false, error: "ai_not_configured" };
   const { period, rangeInvalid } = parseAnalysisFilters("days" in asked.period ? { period: `${asked.period.days}d` } : { period: "custom", ...asked.period }, localTime(new Date(), found.timeZone).date, null);
   if (rangeInvalid) return { ok: false, error: "invalid" };
+  // Before the search for names, which keeps the web's only thread busy: every question counts, also one refused below.
+  const limit = `campaign-chat:${by.id}`;
+  if (!allow(limit, QUESTIONS_PER_HOUR, HOUR)) return { ok: false, error: "rate_limited" };
   await endDead(campaignId);
-  const { question, hidden } = await withoutPeople(toStorable(asked.question, MAX_QUESTION), await peopleOf(campaignId), by.locale);
+  const { texts: [question], hidden } = await withoutPeople([toStorable(asked.question, MAX_QUESTION).trim()], await peopleOf(found.accountId), by.locale);
   const started = await db.transaction(async (tx): Promise<Result<{ fresh: boolean }>> => {
     if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     // Two presses, two tabs or two members at once: one after the other, so the second finds the first.
@@ -98,13 +102,13 @@ export async function askCampaign(campaignId: string, asked: ChatQuestion, by: {
     if (turns.some((t) => t.campaignId !== campaignId)) return notFound;
     if (turns.some((t) => t.state === "waiting" || t.state === "writing")) return { ok: false, error: "chat_busy" };
     if (turns.reduce((sum, t) => sum + Number(t.cost ?? 0), 0) >= MAX_CHAT_USD) return { ok: false, error: "chat_full" };
-    if (!allow(`campaign-chat:${by.id}`, QUESTIONS_PER_HOUR, HOUR)) return { ok: false, error: "rate_limited" };
     await tx.insert(campaignChatTurn).values({ id: asked.id, chatId: asked.chatId, campaignId, ...period, question, hidden, locale: by.locale, model: asked.model, createdById: by.id, accessEnds: await accessEnds(tx, by.id) });
     return { ok: true, fresh: true };
   });
   if (!started.ok) return started;
   // A lost job is sent again by the worker's round every minute.
   if (started.fresh) await queue(asked.id);
+  else giveBack(limit);
   return { ok: true };
 }
 
@@ -181,8 +185,11 @@ async function answered({ id, chatId, campaignId, since, until, question, locale
     .limit(HISTORY);
   const { timeZone, syncedAt } = sources.account;
   const names = new Map([...refs].map(([ref, object]) => [object.id, ref]));
-  const history = earlier.reverse().map((t) => ({ question: t.question, answer: t.answer, period: { since: t.since, until: t.until }, readAt: hourOf(t.dataAt, timeZone) }));
-  const input = { model, system: systemPrompt(locale), messages: conversation(data, sources.pictures, (adId) => names.get(adId), history, { question, period, readAt: hourOf(syncedAt, timeZone) }), maxTokens: MAX_ANSWER_TOKENS };
+  // With the leads as they are now: somebody may have become one since.
+  const { texts } = await withoutPeople([...earlier.flatMap((t) => [t.question, t.answer]), question], await peopleOf(sources.account.id), locale);
+  const history = earlier.map((t, i) => ({ question: texts[2 * i], answer: texts[2 * i + 1], period: { since: t.since, until: t.until }, readAt: hourOf(t.dataAt, timeZone) })).reverse();
+  const marker = markerOf(chatId);
+  const input = { model, system: systemPrompt(locale), messages: conversation(data, sources.pictures, (adId) => names.get(adId), history, { question: texts[texts.length - 1], period, readAt: hourOf(syncedAt, timeZone) }, marker), maxTokens: MAX_ANSWER_TOKENS };
   const blocks = input.messages.flatMap((m) => m.content);
   const reserved = ceilingOf(model, input.system.length + blocks.reduce((sum, b) => sum + (b.type === "text" ? b.text.length : 0), 0), blocks.filter((b) => b.type === "image").length);
   const setting = await runwareSetting();
@@ -194,17 +201,17 @@ async function answered({ id, chatId, campaignId, since, until, question, locale
     return row ? { id: row } : { error: "budget_reached" };
   });
   if ("error" in reservation) return failed(reservation.error);
-  const outcome = await ask(setting.key, input, { onText: (text) => onText(shownAnswer(text, false)), signal });
+  const outcome = await ask(setting.key, input, { onText: (text) => onText(shownAnswer(text, marker, false)), signal });
   const { cost, known } = chargeOf(model, outcome, reserved);
   await settleCost(reservation.id, cost);
   if (!outcome.ok) return { error: outcome.error.code, costKnown: known };
   const { text, stop } = outcome.value;
   if (stop === "refusal") return { error: "runware_content_refused", costKnown: known };
-  const answer = toStorable(shownAnswer(text, true), Infinity).trim();
+  const answer = toStorable(shownAnswer(text, marker, true), Infinity).trim();
   // Also when thinking took all there was to write with.
   if (!answer) return { error: "ai_invalid", costKnown: known };
   const cut = stop === "max_tokens";
-  return { answer, actions: cut ? [] : suggestedIn(text, refs), cut, costKnown: known };
+  return { answer, actions: cut ? [] : suggestedIn(text, marker, refs), cut, costKnown: known };
 }
 
 /**
@@ -271,7 +278,7 @@ async function standing(found: NonNullable<Awaited<ReturnType<typeof teamCampaig
     ...ads.map((o) => ({ ...o, type: "ad" as const, name: o.name ?? o.id, dailyBudget: null, lifetimeBudget: null, above: off(top) || off(o.above) })),
   ];
   for (const { type, id, name, status, dailyBudget, lifetimeBudget, above } of objects) {
-    const shown = { type, id, name, status: status === "active" || status === "paused" ? status : null, budget: heldBudget(dailyBudget, lifetimeBudget, found.currency) };
+    const shown = { type, id, name: visible(name), status: status === "active" || status === "paused" ? status : null, budget: heldBudget(dailyBudget, lifetimeBudget, found.currency) };
     if (shown.status === "active" && !above) still.set(`pause ${type} ${id}`, { action: "pause", ...shown });
     if (shown.status && shown.budget) still.set(`budget ${type} ${id}`, { action: "budget", ...shown });
   }

@@ -291,8 +291,9 @@ budget is spent.
 
 Questions about a campaign ("Ask AI") go through this key and count towards the same budget. A conversation ends at
 2 USD, and a member can ask 30 questions an hour. No lead's data is sent: emails, phone numbers, addresses, PESEL and
-account numbers, and the names of the campaign's leads are replaced in a question before it is saved or sent. A name the
-app does not know is not recognised, so leave clients' names out. Runware does not train models on what it gets through
+account numbers, and the names of the ad account's newest 5,000 leads are replaced in a question before it is saved or
+sent. The app removes what it recognises, not everything: a name it does not know, a nickname or a tax number stays, so
+leave clients' data out. Erasing a lead also takes them out of earlier conversations. Runware does not train models on what it gets through
 its API, but its zero retention does not cover Claude: questions, figures and pictures of ads may be kept there for some
 time. Conversations are deleted 12 months after their last question.
 

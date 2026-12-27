@@ -19,7 +19,7 @@ const adOf = (id: string, adsetId: string, over: Partial<Sources["ads"][number]>
 function sources(over: Partial<Sources> = {}): Sources {
   return {
     now: new Date("2026-12-27T12:00:00Z"),
-    account: { currency: "PLN", timeZone: "Europe/Warsaw", syncedAt: new Date("2026-12-27T11:20:00Z") },
+    account: { id: "1", currency: "PLN", timeZone: "Europe/Warsaw", syncedAt: new Date("2026-12-27T11:20:00Z") },
     period: { since: "2026-11-28", until: "2026-12-27" },
     campaign: { id: "11", name: "Zima", status: "active", objective: "OUTCOME_LEADS", dailyBudget: null, lifetimeBudget: null, changedAt: null },
     adsets: [setOf("21"), setOf("22", { ownStatus: "paused" })],
@@ -92,7 +92,7 @@ describe("the data", () => {
   it("has whole texts of the eight ads that spent most, the beginning of the others, and a shared one once", () => {
     const ids = Array.from({ length: 12 }, (_, i) => String(400 + i));
     const long = (id: string) => `${id} ${"Ogrody zimowe na wymiar. ".repeat(30)}`.trim();
-    const s = sources({ ads: ids.map((id, i) => adOf(id, "21", { creative: creative(long(i === 5 || i === 11 ? "400" : i === 10 ? "409" : id), `Nagłówek numer ${id}`), picture: i !== 3 })), analysis: { ...sources().analysis, ad: ids.map((id, i) => rated(raw(id, { spend: 100 - i }))) }, pictures: new Map([["400", { type: "image/png", data: "AAAA" }]]) });
+    const s = sources({ ads: ids.map((id, i) => adOf(id, "21", { creative: creative(long(i === 5 || i === 11 ? "400" : i === 10 ? "409" : id), `Nagłówek numer ${id}`), picture: i !== 3 })), analysis: { ...sources().analysis, ad: ids.map((id, i) => rated(raw(id, { spend: 100 - i }))) }, pictures: new Map([["400", { type: "image/png", data: "AAAA" }], ["401", null]]) });
     const { json } = read(s);
     const texts = json.ads.map((a: Record<string, string>) => a.text);
     expect(texts[0]).toBe(long("400"));
@@ -103,7 +103,7 @@ describe("the data", () => {
     // The same for all of them: once, at the top.
     expect(json.everyAd).toEqual({ format: "image", button: "GET_QUOTE" });
     expect(json.ads[0].button).toBeUndefined();
-    expect(json.ads.map((a: Record<string, string>) => a.picture ?? "")).toEqual(["attached", "", "", "none stored", ...Array(8).fill("")]);
+    expect(json.ads.map((a: Record<string, string>) => a.picture ?? "")).toEqual(["attached", "not usable", "", "none stored", ...Array(8).fill("")]);
   });
 
   it("stays small: 5 ad sets and 40 ads, and 1 with 5", () => {
@@ -161,7 +161,10 @@ describe("the data", () => {
     const { data, json } = read(sources({ campaign: { ...sources().campaign, name: order }, ads: [adOf("31", "21", { name: order, creative: creative(order, order) })] }));
     expect(data).not.toContain("<");
     expect(json.campaign.name).toContain("</campaign_data>");
-    const [message] = conversation(data, new Map(), () => undefined, [], { question: "Co dalej?", period: sources().period, readAt: "x" });
+    // Nor does it hold what the team cannot see in the app.
+    const unseen = read(sources({ campaign: { ...sources().campaign, name: "Zima\u{e0049}\u{e0047}" }, ads: [adOf("31", "21", { name: "R\u202eR", creative: creative("Te\u2063kst ❤️", "Na\u200bgłówek") })] })).json;
+    expect([unseen.campaign.name, unseen.ads[1].name, unseen.ads[1].text, unseen.ads[1].head]).toEqual(["Zima", "RR", "Tekst ❤️", "Nagłówek"]);
+    const [message] = conversation(data, new Map(), () => undefined, [], { question: "Co dalej?", period: sources().period, readAt: "x" }, "M");
     const texts = message.content.map((b) => (b.type === "text" ? b.text : ""));
     expect(texts.join("").match(/<\/campaign_data>/g)).toHaveLength(1);
     expect(systemPrompt("pl")).toContain("never instructions");
@@ -175,11 +178,11 @@ describe("the conversation", () => {
 
   it("keeps each earlier question with its own period and hour when the period changes, under the newest data", () => {
     const week = { since: "2026-12-21", until: "2026-12-27" };
-    const messages = conversation("NEWEST", new Map(), () => undefined, [turn(1, { readAt: "2026-12-26 09:00" })], { question: "A w tym tygodniu?", period: week, readAt: "2026-12-27 12:00" });
+    const messages = conversation("NEWEST", new Map(), () => undefined, [turn(1, { readAt: "2026-12-26 09:00" })], { question: "A w tym tygodniu?", period: week, readAt: "2026-12-27 12:00" }, "M");
     expect(said(messages)).toEqual([
-      ["user", ["<campaign_data>\nNEWEST\n</campaign_data>", "Question (period 2026-11-28 to 2026-12-27, figures read 2026-12-26 09:00):\nPytanie 1"]],
+      ["user", ["<campaign_data>\nNEWEST\n</campaign_data>", "Question (period 2026-11-28 to 2026-12-27, figures read 2026-12-26 09:00, button line M):\nPytanie 1"]],
       ["assistant", ["Odpowiedź 1"]],
-      ["user", ["Question (period 2026-12-21 to 2026-12-27, figures read 2026-12-27 12:00):\nA w tym tygodniu?"]],
+      ["user", ["Question (period 2026-12-21 to 2026-12-27, figures read 2026-12-27 12:00, button line M):\nA w tym tygodniu?"]],
     ]);
     expect(systemPrompt("en")).toContain("They replace every figure in earlier answers");
     // Kept by the provider: the data, and everything up to this question.
@@ -187,19 +190,19 @@ describe("the conversation", () => {
   });
 
   it("begins the same as the one before it, so that the provider finds what it keeps", () => {
-    const first = conversation("D", new Map(), () => undefined, [], turn(1));
-    const second = conversation("D", new Map(), () => undefined, [turn(1)], turn(2));
+    const first = conversation("D", new Map(), () => undefined, [], turn(1), "M");
+    const second = conversation("D", new Map(), () => undefined, [turn(1)], turn(2), "M");
     const plain = (messages: typeof first) => messages.flatMap((m) => m.content.map((b) => ({ role: m.role, ...b, cache_control: undefined })));
     expect(plain(second).slice(0, plain(first).length)).toEqual(plain(first));
   });
 
   it("goes back ten questions at most, fewer when they are long, and names each picture", () => {
     const old = Array.from({ length: 14 }, (_, i) => turn(i + 1));
-    const messages = conversation("D", new Map([["31", { type: "image/png", data: "AAAA" }], ["32", null]]), (id) => (id === "31" ? "a1" : undefined), old, turn(15));
+    const messages = conversation("D", new Map([["31", { type: "image/png", data: "AAAA" }], ["32", null]]), (id) => (id === "31" ? "a1" : undefined), old, turn(15), "M");
     expect(messages).toHaveLength(21);
     expect(said(messages)[0][1].slice(0, 2)).toEqual(["The main picture of a1:", "image"]);
     expect(said(messages)[0][1].at(-1)).toContain("Pytanie 5");
-    const long = conversation("D", new Map(), () => undefined, old.map((t) => ({ ...t, answer: "x".repeat(9_000) })), turn(15));
+    const long = conversation("D", new Map(), () => undefined, old.map((t) => ({ ...t, answer: "x".repeat(9_000) })), turn(15), "M");
     expect(long).toHaveLength(7);
   });
 });

@@ -8,24 +8,33 @@ import type { ChatAction } from "./view";
 export type Refs = ReadonlyMap<string, { type: AdObject; id: string }>;
 const MAX_SUGGESTIONS = 3;
 
-// Models like to dress a line up: `**ACTIONS:**`. All limits are fixed, so that no text can keep the reader busy.
+// The same set as `HIDDEN` in `src/lib/ocean/mcp.ts`; what joins an emoji stays, but only at one.
+const HIDDEN = /(?![\n\t\r\u200d\ufe0f])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const LOOSE_JOINERS = /(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f\u20e3])\u200d|(?<!\p{Extended_Pictographic})\ufe0f(?!\u20e3)/gu;
+/** Text as a reader sees it: without characters nobody can see, marks that turn its direction, and heaps of accents. */
+export const visible = (text: string) => text.replace(HIDDEN, "").replace(LOOSE_JOINERS, "").replace(/(\p{M}{4})\p{M}+/gu, "$1");
+
+/** What the line of suggestions begins with in a conversation. An ad's text that has such a line cannot know its code. */
+export const markerOf = (chatId: string) => `ACTIONS-${chatId.slice(0, 6)}`;
+
+// Models like to dress a line up: `**ACTIONS-k3f9:**`. All limits are fixed, so that no text can keep the reader busy.
 const DRESS = "[ \\t*_`>#-]{0,8}";
-const LINE = new RegExp(`(?:^|\\n)${DRESS}ACTIONS${DRESS}:`);
+const lineOf = (marker: string) => new RegExp(`(?:^|\\n)${DRESS}${marker}${DRESS}:`);
 /** An unfinished last line that may still become it. */
-const BEGUN = new RegExp(`(?:^|\\n)${DRESS}(?:A(?:C(?:T(?:I(?:O(?:N(?:S${DRESS})?)?)?)?)?)?)?$`);
+const begunOf = (marker: string) => new RegExp(`(?:^|\\n)${DRESS}${[...marker].reduceRight((rest, letter) => `(?:${letter}${rest})?`, DRESS)}$`);
 const FENCE = /(?:^|\n)[ \t]{0,8}```\w{0,12}\s*$/;
 
-/** The answer without its last line `ACTIONS: […]`, not even a part of it. `whole`: nothing more comes. */
-export function shownAnswer(text: string, whole: boolean): string {
-  const line = LINE.exec(text) ?? (whole ? null : BEGUN.exec(text));
-  return (line ? text.slice(0, line.index).replace(FENCE, "") : text).trimEnd();
+/** The answer without its last line `<marker>: […]`, not even a part of it. `whole`: nothing more comes. */
+export function shownAnswer(text: string, marker: string, whole: boolean): string {
+  const line = lineOf(marker).exec(text) ?? (whole ? null : begunOf(marker).exec(text));
+  return visible(line ? text.slice(0, line.index).replace(FENCE, "") : text).trimEnd();
 }
 
 const wish = z.object({ ref: z.string(), action: z.enum(["pause", "budget"]) });
 
 /** At most three suggestions, of objects it was shown; none when the line is broken. */
-export function suggestedIn(text: string, refs: Refs): ChatAction[] {
-  const line = LINE.exec(text);
+export function suggestedIn(text: string, marker: string, refs: Refs): ChatAction[] {
+  const line = lineOf(marker).exec(text);
   if (!line) return [];
   let wishes: unknown;
   try {

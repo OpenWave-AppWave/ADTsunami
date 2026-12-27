@@ -2,7 +2,7 @@ import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { afterAll, expect, it } from "vitest";
-import { appConnection, externalRef, lead, leadRecording, notification, oceanInbox, oceanOutbox, oceanProposal } from "@/db/schema";
+import { adAccount, appConnection, campaign, campaignChatTurn, externalRef, lead, leadRecording, notification, oceanInbox, oceanOutbox, oceanProposal } from "@/db/schema";
 import { db } from "@/lib/db";
 import { addNote, eraseLead, logContact, updateLead } from "@/lib/leads";
 import { storeLead } from "@/lib/leads-import";
@@ -17,6 +17,7 @@ const metaLeadId = `${randomInt(1e11, 2e11)}`;
 
 afterAll(async () => {
   await db.delete(lead).where(eq(lead.metaLeadId, metaLeadId));
+  await db.delete(adAccount).where(eq(adAccount.id, metaLeadId));
   await db.$client.end();
 });
 
@@ -53,6 +54,11 @@ it("nothing about an erased lead stays anywhere in the database, a failed job in
   await db.insert(oceanProposal).values({ source: "mcp", sourceId: randomUUID(), sourceName: "Claude", kind: "note", subjectType: "lead", subjectId: id, subjectVersion: 1, params: { body: `Dzwonić do ${last}` }, expiresAt: new Date(Date.now() + 86_400_000) });
   await db.insert(notification).values({ kind: "lead_new", subjectId: id });
 
+  // Somebody asked the AI about them before the app knew them, and it repeated what they wrote.
+  await db.insert(adAccount).values({ id: metaLeadId, name: "Konto", status: 1, currency: "PLN", timeZone: "Europe/Warsaw" });
+  await db.insert(campaign).values({ id: metaLeadId, adAccountId: metaLeadId, name: "Zima" });
+  await db.insert(campaignChatTurn).values({ id: randomUUID(), chatId: randomUUID(), campaignId: metaLeadId, since: "2026-12-01", until: "2026-12-27", question: `Co z Anną ${last}, ${digits}?`, answer: `${last} (${email}) nie widziała reklamy.`, hidden: false, locale: "pl", model: "anthropic:claude@opus-5.6", state: "done", accessEnds: 0, finishedAt: new Date() });
+
   // A job that fails while it handles them, as the worker runs it.
   const boss = new PgBoss({ connectionString: process.env.DATABASE_URL!, supervise: false, schedule: false });
   await boss.start();
@@ -65,7 +71,7 @@ it("nothing about an erased lead stays anywhere in the database, a failed job in
   await boss.stop({ graceful: false });
 
   // The scan sees every kind of place filled above.
-  expect(await where()).toEqual(["external_ref.status", "lead.answers", "lead.crm_ref", "lead.email", "lead.full_name", "lead.phone", "lead_event.body", "lead_recording.file_name", "lead_recording.segments", "lead_recording.summary", "lead_recording.transcript", "ocean_inbox.request_hash", "ocean_proposal.params"]);
+  expect(await where()).toEqual(["campaign_chat_turn.answer", "campaign_chat_turn.question", "external_ref.status", "lead.answers", "lead.crm_ref", "lead.email", "lead.full_name", "lead.phone", "lead_event.body", "lead_recording.file_name", "lead_recording.segments", "lead_recording.summary", "lead_recording.transcript", "ocean_inbox.request_hash", "ocean_proposal.params"]);
   expect(await eraseLead(id, member.userId)).toEqual({ ok: true });
   expect(await where()).toEqual([]);
 });

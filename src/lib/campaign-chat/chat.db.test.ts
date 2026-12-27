@@ -11,9 +11,11 @@ import { db } from "@/lib/db";
 import { pruneOld } from "@/lib/notifications";
 import { addDays } from "@/lib/report-period";
 import type { messages, MessageOutcome } from "@/lib/runware";
+import { eraseLead } from "@/lib/leads";
 import { createMember, deactivateMember, reactivateMember, type Tx } from "@/lib/team";
 import { knowLeads } from "@/test/leads-known";
 import { signedIn } from "@/test/signed-in";
+import { markerOf } from "./answer";
 import { askCampaign, chatOf, type ChatQuestion, MAX_CHAT_USD, QUESTIONS_PER_HOUR, removeChat, runAnswer, stopAnswer, waitingQuestions } from "./chat";
 import { buildContext, FIGURES, readSources } from "./context";
 
@@ -155,7 +157,10 @@ describe("what the AI is shown", () => {
     const [first] = ai.calls[0].input.messages;
     expect(first.content.flatMap((b) => (b.type === "image" ? [b.source] : []))).toEqual([{ type: "base64", media_type: "image/png", data: PNG.toString("base64") }, { type: "base64", media_type: "image/png", data: PNG.toString("base64") }]);
     const data = JSON.parse(sentText(ai).find((t) => t.startsWith("<campaign_data>"))!.replace(/<\/?campaign_data>/g, ""));
-    expect(data.ads.map((a: { picture?: string }) => a.picture ?? "")).toEqual(["attached", "", "none stored", "attached", "", "none stored"]);
+    expect(data.ads.map((a: { picture?: string }) => a.picture ?? "")).toEqual(["attached", "not usable", "none stored", "attached", "", "none stored"]);
+    // Cut off in the middle: its first bytes are those of a picture, and Claude would refuse every question.
+    await db.update(adMedia).set({ bytes: PNG.subarray(0, 50) }).where(eq(adMedia.adId, "340"));
+    expect((await answeredWith(said("Tak."))).ai.calls[0].input.messages[0].content.filter((b) => b.type === "image")).toHaveLength(1);
   });
 
   it("is computed anew for each question, and earlier ones keep their own period and hour", async () => {
@@ -169,9 +174,9 @@ describe("what the AI is shown", () => {
     expect(texts[0]).toContain(`"period":{"since":"${since}","until":"${today}"}`);
     expect(texts[0]).toContain('"spend":77,');
     expect(texts.slice(1)).toEqual([
-      `Question (period ${addDays(today, -29)} to ${today}, figures read 2026-12-20 09:00):\nKtóra reklama jest najdroższa?`,
+      `Question (period ${addDays(today, -29)} to ${today}, figures read 2026-12-20 09:00, button line ${markerOf(chatId)}):\nKtóra reklama jest najdroższa?`,
       "Najdroższa jest Reklama 5.",
-      expect.stringMatching(new RegExp(`^Question \\(period ${since} to ${today}, figures read \\d{4}-\\d\\d-\\d\\d \\d\\d:00\\):\nA w tym tygodniu\\?$`)),
+      expect.stringMatching(new RegExp(`^Question \\(period ${since} to ${today}, figures read \\d{4}-\\d\\d-\\d\\d \\d\\d:00, button line ${markerOf(chatId)}\\):\nA w tym tygodniu\\?$`)),
     ]);
     expect(turn.period).toEqual({ since, until: today });
     expect(turn.dataAt).not.toBeNull();
@@ -235,10 +240,57 @@ describe("a question", () => {
     expect(await turnOf(await asked({ question: "Czy leady i dane są dobre?" }))).toMatchObject({ question: "Czy leady i dane są dobre?", hidden: false });
   });
 
+  it("hides the leads of the whole ad account, also one known only by an ad", async () => {
+    const at = { source: "native" as const, createdTime: new Date() };
+    await db.insert(lead).values([
+      { ...at, metaLeadId: "3390", fullName: "Zenobia Latowska", campaignId: "33012", adAccountId: ACCOUNT },
+      { ...at, metaLeadId: "3391", fullName: "Bonifacy Reklamski", adId: "340" },
+      { ...at, metaLeadId: "3392", fullName: "Eustachy Obcowski", campaignId: "33021", adAccountId: "3302" },
+    ]);
+    expect((await turnOf(await asked({ question: "Zenobia Latowska, Bonifacy Reklamski, Eustachy Obcowski?" }))).question).toBe("[usunięto: imię lub nazwisko], [usunięto: imię lub nazwisko], Eustachy Obcowski?");
+  });
+
+  it("asked about somebody before they were a lead goes without them once they are, and they leave every conversation when erased", async () => {
+    const chatId = randomUUID();
+    const first = await answeredWith(said("Zofia Wiśniewska mogła ją widzieć. Numer firmy z reklamy to 700 800 900."), { chatId, question: "Czy Zofia Wiśniewska widziała reklamę?" });
+    expect(first.turn).toMatchObject({ question: "Czy Zofia Wiśniewska widziała reklamę?", hidden: false });
+    const [other] = [await answeredWith(said("Zadzwoń pod 700 800 900, ul. Lipowa 7."), { question: "Jaki numer jest w reklamie?" })];
+    await db.insert(lead).values({ metaLeadId: "3393", source: "native", createdTime: new Date(), fullName: "Zofia Wiśniewska", phone: "+48511222333", adAccountId: ACCOUNT, campaignId: CAMPAIGN });
+    // Waiting while she came in: the worker looks as well.
+    const { ai } = await answeredWith(said("Nie wiem. Napisz do Zofii Wiśniewskiej."), { chatId, question: "A Wiśniewskiej się podobała?" });
+    expect(sentText(ai).slice(1)).toEqual([
+      expect.stringMatching(/:\nCzy \[usunięto: imię lub nazwisko\] widziała reklamę\?$/),
+      "[usunięto: imię lub nazwisko] mogła ją widzieć. Numer firmy z reklamy to [usunięto: telefon].",
+      expect.stringMatching(/:\nA \[usunięto: imię lub nazwisko\] się podobała\?$/),
+    ]);
+    const [{ id }] = await db.select({ id: lead.id }).from(lead).where(eq(lead.metaLeadId, "3393"));
+    expect(await eraseLead(id, memberId)).toEqual({ ok: true });
+    const { turns, conversations } = await view(chatId);
+    expect(JSON.stringify([turns, conversations])).not.toMatch(/Wiśniewsk|Zofi/);
+    expect(turns.map((t) => [t.question, t.answer, t.hidden])).toEqual([
+      ["Czy [usunięto: imię lub nazwisko] widziała reklamę?", "[usunięto: imię lub nazwisko] mogła ją widzieć. Numer firmy z reklamy to 700 800 900.", false],
+      ["A [usunięto: imię lub nazwisko] się podobała?", "Nie wiem. Napisz do [usunięto: imię lub nazwisko].", true],
+    ]);
+    // What is not hers stays.
+    expect((await turnOf(other.q)).answer).toBe("Zadzwoń pod 700 800 900, ul. Lipowa 7.");
+  });
+
+  it("holds nothing the next member cannot see", async () => {
+    expect((await turnOf(await asked({ question: "Ile\u202e kosztuje\u{e0049}\u200b ❤️?" }))).question).toBe("Ile kosztuje ❤️?");
+    expect(await send(question({ question: "\u200b\u2063" }))).toEqual({ ok: false, error: "invalid" });
+    await db.update(ad).set({ name: "Rek\u202elama 0" }).where(eq(ad.id, "340"));
+    const chatId = randomUUID();
+    const { turn } = await answeredWith(said(`Koszt to \u202e05\u202c zł.\n${markerOf(chatId)}: [{"ref":"a1","action":"pause"}]`), { chatId });
+    expect([turn.answer, turn.suggestions[0].name]).toEqual(["Koszt to 05 zł.", "Reklama 0"]);
+  });
+
   it("is refused after 30 in an hour, and in a conversation that has cost 2 dollars", async () => {
     const { q } = await answeredWith(said("Tak.", { cost: MAX_CHAT_USD }));
     expect(await send(question({ chatId: q.chatId }))).toEqual({ ok: false, error: "chat_full" });
-    for (let n = 1; n < QUESTIONS_PER_HOUR; n++) await stopAnswer((await asked()).id);
+    // That one counted as well: whatever is looked through for names does. One sent twice at once counts once.
+    const twice = question();
+    expect(await Promise.all([send(twice), send(twice)])).toEqual([{ ok: true }, { ok: true }]);
+    for (let n = 3; n < QUESTIONS_PER_HOUR; n++) expect(await send(question({ chatId: twice.chatId }))).toEqual({ ok: false, error: "chat_busy" });
     expect(await send(question())).toEqual({ ok: false, error: "rate_limited" });
     // The same one again is no new question.
     expect(await send(q)).toEqual({ ok: true });
@@ -253,7 +305,7 @@ describe("an answer", () => {
     const working = runAnswer(q.id, { ask: ai.ask, saveMs: 5 });
     await ai.write("Wstrzymaj Reklamę 5.\n\nACTI");
     await vi.waitFor(async () => expect(await turnOf(q)).toMatchObject({ state: "writing", answer: "Wstrzymaj Reklamę 5.", costUsd: null }));
-    ai.end(said(`Wstrzymaj Reklamę 5.\n\nACTIONS: ${JSON.stringify([{ ref: "a6", action: "pause", name: "Inna nazwa" }, { ref: "a77", action: "pause" }, { ref: "s1", action: "budget" }, { ref: "c", action: "budget" }])}`));
+    ai.end(said(`Wstrzymaj Reklamę 5.\n\n${markerOf(q.chatId)}: ${JSON.stringify([{ ref: "a6", action: "pause", name: "Inna nazwa" }, { ref: "a77", action: "pause" }, { ref: "s1", action: "budget" }, { ref: "c", action: "budget" }])}`));
     expect(await working).toBe("done");
     // The campaign holds no budget, its ad sets do.
     expect(await turnOf(q)).toMatchObject({ answer: "Wstrzymaj Reklamę 5.", suggestions: [
@@ -274,10 +326,12 @@ describe("an answer", () => {
   });
 
   it("cut at its length limit says so, without suggestions; without any text it failed, and both are paid", async () => {
-    const cut = await answeredWith(said('Wstrzymaj ją.\nACTIONS: [{"ref":"a1","action":"pause"}]', { stop: "max_tokens" }));
+    const chatId = randomUUID();
+    const line = `${markerOf(chatId)}: [{"ref":"a1","action":"pause"}]`;
+    const cut = await answeredWith(said(`Wstrzymaj ją.\n${line}`, { stop: "max_tokens" }), { chatId });
     expect(cut.turn).toMatchObject({ state: "done", error: "answer_cut", answer: "Wstrzymaj ją.", suggestions: [], costUsd: COST });
-    for (const [text, stop, error] of [["", "max_tokens", "ai_invalid"], ['ACTIONS: [{"ref":"a1","action":"pause"}]', "end_turn", "ai_invalid"], ["", "refusal", "runware_content_refused"]]) {
-      expect((await answeredWith(said(text, { stop }))).turn).toMatchObject({ state: "failed", error, answer: "", suggestions: [], costUsd: COST, costKnown: true });
+    for (const [text, stop, error] of [["", "max_tokens", "ai_invalid"], [line, "end_turn", "ai_invalid"], ["", "refusal", "runware_content_refused"]]) {
+      expect((await answeredWith(said(text, { stop }), { chatId })).turn).toMatchObject({ state: "failed", error, answer: "", suggestions: [], costUsd: COST, costKnown: true });
     }
   });
 

@@ -1935,7 +1935,7 @@ async function claude(req, res) {
   const { fail } = streams;
   if (fail) streams.fail = null;
   const wishes = [...(running ? [{ ref: running.ref, action: "pause" }] : []), { ref: "a999", action: "pause" }, { ref: "c", action: "budget" }];
-  const text = `Kampania „${data.campaign.name}” wydała ${data.campaign.spend} ${data.currency} w tym okresie.\n\n- Najwięcej wydała reklama „${data.ads[0]?.name ?? "?"}”.\n- Leadów jest za mało, żeby wyciągać wnioski.\n\nZobacz <b>więcej</b> na https://example.com/oferta.\n\nACTIONS: ${fail === "invalid" ? "[{" : JSON.stringify(wishes)}`;
+  const text = `Kampania „${data.campaign.name}” wydała ${data.campaign.spend} ${data.currency} w tym okresie.\n\n- Najwięcej wydała reklama „${data.ads[0]?.name ?? "?"}”.\n- Leadów jest za mało, żeby wyciągać wnioski.\n\nZobacz <b>więcej</b> na https://example.com/oferta.\n\n${question.match(/ACTIONS-\w+/)?.[0]}: ${fail === "invalid" ? "[{" : JSON.stringify(wishes)}`;
   streams.started += 1;
   let open = true;
   res.on("close", () => {

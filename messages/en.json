@@ -4001,7 +4001,7 @@
     "open": "Ask AI",
     "title": "Ask AI: {name}",
     "sees": "The AI gets this campaign's results, budgets and latest changes, and the texts and main pictures of its ads. It gets no lead's data.",
-    "privacy": "Leave out clients' data. We remove what we recognise from the question, but not a name we do not know. Runware may keep questions for some time.",
+    "privacy": "Leave out clients' data. We remove what we recognise, but not everything. Runware may keep questions for some time.",
     "period": "Period",
     "days": "Last {days} days",
     "model": "AI model",

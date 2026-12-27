@@ -13,7 +13,7 @@ import { mailName, memberName } from "./team";
 // Text written by strangers (leads, call transcripts, answers of Meta, Zernio and the AI) must not hold the only thread:
 // one unit repeated, and many different ones, each at least as long as we ever accept.
 const N = 200_000;
-const units = ["/", "\t", ";", "=", "; =", " ", "\n", ")", "(", "()", ".", "```", "``` ", "_", "a_", ", ", " ,", '"', " src=", ' src="', "https://a.pl/(", "https://a.pl/).", "ł", "\u00a0", "{", "\\", "\u0301\u0316", "\uff9e\u0316"];
+const units = ["/", "\t", ";", "=", "; =", " ", "\n", ")", "(", "()", ".", "```", "``` ", "_", "a_", ", ", " ,", '"', " src=", ' src="', "https://a.pl/(", "https://a.pl/).", "ł", "\u00a0", "{", "\\", "\u0301\u0316", "\uff9e\u0316", "\u200d", "\ufe0f", "❤\ufe0f\u200d"];
 const texts = [...units.flatMap((u) => [u.repeat(Math.ceil(N / u.length)), `x${u.repeat(Math.ceil(N / u.length))}x`, `https://a.pl/${u.repeat(Math.ceil(N / u.length))}`]), Array.from({ length: N / 8 }, (_, i) => `w${i}_a, `).join("")];
 
 const readers: Record<string, (text: string) => unknown> = {
@@ -31,9 +31,9 @@ const readers: Record<string, (text: string) => unknown> = {
   humaniseAnswer: (t) => humaniseAnswer(t),
   previewSrc: (t) => previewSrc(`<iframe${t}`),
   // On every piece of a streamed answer.
-  shownAnswer: (t) => shownAnswer(t, false),
-  "shownAnswer with a line of suggestions": (t) => shownAnswer(`${t}\nACTIONS: ${t}`, true),
-  suggestedIn: (t) => suggestedIn(`ACTIONS: ${t}`, new Map()),
+  shownAnswer: (t) => shownAnswer(t, "ACTIONS-0a1b2c", false),
+  "shownAnswer with a line of suggestions": (t) => shownAnswer(`${t}\nACTIONS-0a1b2c: ${t}`, "ACTIONS-0a1b2c", true),
+  suggestedIn: (t) => suggestedIn(`ACTIONS-0a1b2c: ${t}`, "ACTIONS-0a1b2c", new Map()),
 };
 
 it.each(Object.entries(readers))("%s takes under a second whatever is sent", (_name, read) => {

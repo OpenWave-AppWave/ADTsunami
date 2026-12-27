@@ -467,7 +467,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   reference the server gave it, and an unknown one is dropped. A suggestion is a button that opens the 014 dialog, with a
   name from our database and no amount from the AI; no code may lead from an answer to `adsWrite`. An answer is a
   stranger's text (names and texts of ads go in): `AnswerText` shows it as characters, never as a link, a picture or HTML. No
-  lead's data goes in, and questions and answers never go to the log, the API or MCP. One row of
+  lead's data goes in: `withoutPeople` (`hide.ts`) runs before a question is stored and over the whole conversation before it
+  is sent, and `eraseLead` over all conversations (`eraseFromChats`). Questions and answers never go to the log, the API or MCP. One row of
   `campaign_chat_turn` per question, with the id the browser made; the same id is the `task_uuid` of its cost, so a second
   press pays nothing. An answer that broke off (`answer_cut`) says so and has no suggestions, and one whose worker died is never asked
   again by itself. A new model needs its price in `price.ts`, its name in `CHAT_MODELS` and its text in the panel.

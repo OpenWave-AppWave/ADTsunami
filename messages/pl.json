@@ -4001,7 +4001,7 @@
     "open": "Zapytaj AI",
     "title": "Zapytaj AI: {name}",
     "sees": "AI dostaje wyniki, budżety i ostatnie zmiany tej kampanii oraz teksty i główne obrazy jej reklam. Danych leadów nie dostaje.",
-    "privacy": "Nie wpisuj danych klientów. Usuwamy z pytania te, które rozpoznamy, ale nieznanego nam nazwiska nie. Runware może przez pewien czas przechowywać pytania.",
+    "privacy": "Nie wpisuj danych klientów. Usuwamy to, co rozpoznamy, ale nie wszystko. Runware może przez pewien czas przechowywać pytania.",
     "period": "Okres",
     "days": "Ostatnie {days} dni",
     "model": "Model AI",

@@ -7,12 +7,12 @@ import { storedCreative } from "@/lib/ad-preview";
 import { mediaFor } from "@/lib/ad-previews";
 import { scoreRules } from "@/lib/ad-scores";
 import { db } from "@/lib/db";
-import { imageSize, sniffImage } from "@/lib/image-metadata";
+import { imageSize, sniffImage, withoutMetadata } from "@/lib/image-metadata";
 import { metaAmountToMajor } from "@/lib/meta-currency";
 import { localTime } from "@/lib/report-period";
 import type { Period } from "@/lib/stats";
 import { toStorable } from "@/lib/storable";
-import type { Refs } from "./answer";
+import { type Refs, visible } from "./answer";
 
 // Feature 033: what the AI is shown of a campaign. Every figure is one the analysis shows (`adAnalysis`), as its page rounds
 // it, under a short name that `prompt.ts` explains; what the app does not know is the word "unknown". What is the same for
@@ -75,7 +75,10 @@ export function figuresOf(row: AnalysisRow, { unread, gap, decimals }: { unread:
   };
 }
 
-const short = (value: string, max: number) => (value.length > max ? `${toStorable(value, max)}…` : value);
+const short = (value: string, max: number) => {
+  const seen = visible(value);
+  return seen.length > max ? `${toStorable(seen, max)}…` : seen;
+};
 /** A name on one line, as long as any screen shows. */
 const nameOf = (value: string | null, id: string) => short((value ?? id).replace(/\s+/g, " "), 200);
 
@@ -86,7 +89,7 @@ type Held = { dailyBudget: string | null; lifetimeBudget: string | null };
 type Source = Held & { id: string; name: string; ownStatus: string | null; effectiveStatus: string | null };
 export type Sources = {
   now: Date;
-  account: { currency: string; timeZone: string; syncedAt: Date | null };
+  account: { id: string; currency: string; timeZone: string; syncedAt: Date | null };
   period: Period;
   campaign: Held & { id: string; name: string; status: string | null; objective: string | null; changedAt: Date | null };
   adsets: (Source & { endTime: Date | null; changedAt: Date | null })[];
@@ -190,7 +193,7 @@ export function buildContext(s: Sources): { data: string; refs: Refs } {
   const adItems = ads.map(({ object, row }, i) => {
     const ref = `a${i + 1}`;
     // Its ad set's short name comes once it is known which ones are listed.
-    const item: Item & { ref: string } = { ref, set: object.adsetId ?? UNKNOWN, name: nameOf(object.name, object.id), switch: switchOf(object.ownStatus), ...metaOf(object.ownStatus, object.effectiveStatus), ...figures("ad", row), ...shows(object.creative, ref, i < WHOLE_TEXTS), ...(s.pictures.get(object.id) ? { picture: "attached" } : !object.picture && { picture: "none stored" }) };
+    const item: Item & { ref: string } = { ref, set: object.adsetId ?? UNKNOWN, name: nameOf(object.name, object.id), switch: switchOf(object.ownStatus), ...metaOf(object.ownStatus, object.effectiveStatus), ...figures("ad", row), ...shows(object.creative, ref, i < WHOLE_TEXTS), ...(s.pictures.get(object.id) ? { picture: "attached" } : !object.picture ? { picture: "none stored" } : s.pictures.has(object.id) && { picture: "not usable" }) };
     return { id: object.id, item };
   });
   // Known of nothing in the campaign: said once. Known of some, "unknown" stays with each of the others.
@@ -246,11 +249,12 @@ export function buildContext(s: Sources): { data: string; refs: Refs } {
 
 async function pictureOf(adId: string) {
   const found = await mediaFor(adId, 0);
-  // Claude refuses the whole question when a picture is not what it is said to be.
+  // Claude refuses the whole question when a picture is damaged or not what it is said to be.
   const type = found && sniffImage(found.bytes);
-  if (!type || found.bytes.length > MAX_PICTURE) return null;
-  const size = type === "image/webp" ? null : imageSize(found.bytes, type);
-  return size && Math.max(size.width, size.height) > MAX_SIDE ? null : { type, data: found.bytes.toString("base64") };
+  const bytes = type && withoutMetadata(found.bytes, type);
+  if (!bytes || bytes.length > MAX_PICTURE) return null;
+  const size = type === "image/webp" ? null : imageSize(bytes, type);
+  return size && Math.max(size.width, size.height) > MAX_SIDE ? null : { type, data: bytes.toString("base64") };
 }
 
 /** Everything the AI is shown of a campaign over a period; null when the team no longer has it. */
@@ -273,7 +277,7 @@ export async function readSources(campaignId: string, period: Period, now = new 
   if (!more) return null;
   const sources: Sources = {
     now,
-    account: { currency: found.currency, timeZone: found.timeZone, syncedAt: more.syncedAt },
+    account: { ...account, currency: found.currency, syncedAt: more.syncedAt },
     period,
     campaign: { ...found, objective: more.objective, changedAt: more.changedAt },
     adsets,
