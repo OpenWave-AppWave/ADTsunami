@@ -7,7 +7,7 @@ describe("parameters of an ad's address (feature 035)", () => {
   it("take Meta's own placeholders and no others", () => {
     expect(urlTags.safeParse(USUAL_TAGS).success).toBe(true);
     for (const name of TAG_PLACEHOLDERS) expect(fits(["a", `x_{{${name}}}`]), name).toBe(true);
-    for (const value of ["{{lead.email}}", "{{ad.id}", "{ad.id}", "{{ad.id }}", "{{{{ad.id}}}}", "{{Ad.id}}", "%7B%7Blead.email%7D%7D"]) expect(fits(["a", value]), value).toBe(false);
+    for (const value of ["{{lead.email}}", "{{ad.id}", "{ad.id}", "{{ad.id }}", "{{{{ad.id}}}}", "{{Ad.id}}", "%7B%7Blead.email%7D%7D", "{{ad.{{ad.id}}name}}", "{{campaign.{{campaign.id}}name}}"]) expect(fits(["a", value]), value).toBe(false);
   });
 
   it("take only what cannot leave its place in the address", () => {

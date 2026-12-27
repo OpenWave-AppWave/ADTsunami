@@ -31,6 +31,8 @@ let live: Record<string, unknown>;
 let ads: Record<string, Record<string, unknown>>;
 let forms: { id: string; name: string; status: string }[];
 let next: number;
+/** What happens elsewhere while the ad set is read. */
+let meanwhile: (() => Promise<unknown>) | null;
 /** The creative made last, and what Meta answers of it that is not as it was sent. */
 let made: Record<string, unknown> = {};
 let readBack: Record<string, unknown>;
@@ -50,6 +52,7 @@ function meta(method: string, path: string, body: string) {
   if (path === "/me/accounts") return json({ data: [{ id: OTHER_PAGE, name: "Baseny", access_token: "EAABother" }, { id: PAGE, name: "Ogrody", access_token: "EAABpage", instagram_business_account: { id: "17841", username: "ogrody" } }] });
   if (edge === "promote_pages") return json({ data: [{ id: OTHER_PAGE }, { id: PAGE }] });
   if (edge === "leadgen_forms") return json({ data: id === PAGE ? forms : [] });
+  if (id === "6353") return json({ id, name: "Trzecia", status: "ACTIVE", locale: "pl_PL", questions: [{ type: "EMAIL", key: "email" }], legal_content: { privacy_policy: { url: "https://ogrody.example/p", link_text: "P" } }, thank_you_page: { title: "Dziękujemy", body: "Oddzwonimy", button_type: "VIEW_WEBSITE", button_text: "Strona", website_url: "https://ogrody.example/formularz" } });
   if (id === ADSET) return json({ id, name: "Polska 30-50", account_id: ACCOUNT, campaign_id: CAMPAIGN, status: "ACTIVE", daily_budget: "6000", targeting: { geo_locations: { countries: ["PL"] }, age_min: 30, age_max: 50 }, ...live });
   if (ads[id]) return json({ id, name: `Reklama ${id}`, account_id: ACCOUNT, campaign_id: CAMPAIGN, status: "ACTIVE", effective_status: "ACTIVE", creative: { id: `1${id}`, object_story_spec: story({ lead_gen_form_id: "6351" }) }, ...ads[id] });
   return json({ error: { message: "gone", type: "GraphMethodException", code: 100, error_subcode: 33 } }, 400);
@@ -153,12 +156,14 @@ beforeEach(async () => {
   writes = [];
   ads = {};
   readBack = {};
+  meanwhile = null;
   queued.length = 0;
   forms = [{ id: "6351", name: "Wycena", status: "ACTIVE" }, { id: "6352", name: "Druga", status: "ACTIVE" }];
   next = 90_000 + Math.floor(Math.random() * 1_000_000) * 100;
   vi.stubGlobal("fetch", async (address: URL, init: RequestInit) => {
     const url = new URL(address);
     expect(url.hostname).toBe("graph.facebook.com");
+    if (url.pathname.endsWith(`/${ADSET}`)) await meanwhile?.();
     return meta(init.method ?? "GET", url.pathname.replace(/^\/v[\d.]+/, ""), String(init.body ?? ""));
   });
 });
@@ -203,6 +208,20 @@ describe("how the screen starts", () => {
     expect((await start()).prefilled).toMatchObject({ websiteUrl: "", cta: null, urlTags: [{ key: "utm_source", value: "fb" }, { key: "utm_campaign", value: "{{campaign.name}}" }] });
     ads = { 8001: { creative: { id: "18001", object_story_spec: story({ link: LINK }, "SHOP_NOW") } } };
     expect((await start()).prefilled).toMatchObject({ websiteUrl: LINK, cta: "shop_now" });
+  });
+
+  it("gives a lead ad the Page's own address, not that of the newest ad", async () => {
+    await known("8001");
+    ads = { 8001: {} };
+    // Nobody knows one: what the newest ad had.
+    expect((await start()).prefilled.websiteUrl).toBe(LINK);
+    forms = [{ id: "6353", name: "Trzecia", status: "ACTIVE" }];
+    expect((await start()).prefilled.websiteUrl).toBe("https://ogrody.example/formularz");
+    await db.insert(appSetting).values({ name: "publish_pages", value: JSON.stringify({ [PAGE]: { privacyUrl: "", websiteUrl: "https://ogrody.example/ostatnio" } }) });
+    expect((await start()).prefilled.websiteUrl).toBe("https://ogrody.example/ostatnio");
+    await goal("OUTCOME_TRAFFIC");
+    ads = { 8001: { creative: { id: "18001", object_story_spec: story({ link: LINK }, "SHOP_NOW") } } };
+    expect((await start()).prefilled.websiteUrl).toBe(LINK);
   });
 
   it("without an ad starts with the Page of the ad set, and a chat with a greeting", async () => {
@@ -273,6 +292,16 @@ describe("the draft", () => {
     expect(await discardOneAd(id, memberId)).toEqual({ ok: true });
     expect((await start()).draft).toBeNull();
     expect((await db.select({ briefId: adPublish.briefId }).from(adPublish))[0].briefId).toBe(id);
+    // Another tab still had it open.
+    await save({ headlines: ["Dopisane"] }, id);
+    expect((await start()).draft).toMatchObject({ id, fields: { headlines: ["Dopisane"] } });
+    // Put away with an order under way: nothing is written, drawn or paid.
+    await save({ description: "Nawadnianie" }, id);
+    await press(id);
+    expect(await discardOneAd(id, memberId)).toEqual({ ok: true });
+    expect(await now(id)).toMatchObject({ busy: false, run: { state: "cancelled" } });
+    expect(await paid(queued[0])).toEqual({ texts: [0], picture: [] });
+    expect(await runWriting(queued[0], runware().deps)).toBe("skipped");
     const other = await described();
     expect(await discardOneAd(other, memberId)).toEqual({ ok: true });
     expect(await oneAd(other)).toBeNull();
@@ -499,9 +528,9 @@ describe("creating it", () => {
 
   it("reads it back, and says when Meta shows something else than was sent", async () => {
     await goal("OUTCOME_TRAFFIC");
-    const urlTags = [{ key: "utm_source", value: "{{site_source_name}}" }];
+    const urlTags = [{ key: "utm_source", value: "{{site_source_name}}" }, { key: "utm_term", value: "a%28b%29%21+%C5%82" }];
     const create = async () => {
-      const id = await byHand({ pageId: PAGE, instagramId: "17841", websiteUrl: "https://ogrody.example", urlTags });
+      const id = await byHand({ pageId: PAGE, instagramId: "17841", formId: "6351", cta: "learn_more", websiteUrl: "https://ogrody.example", urlTags });
       const shown = await previewOneAd(id, memberId);
       if (!shown.ok) throw new Error(shown.error);
       await createAd(id, memberId, shown.key, []);
@@ -510,6 +539,7 @@ describe("creating it", () => {
     expect(await create()).toEqual({ state: "created", errorCode: null });
     for (const other of [
       { url_tags: undefined },
+      { url_tags: "utm_source={{site_source_name}}&utm_term=a(b)?%20%C5%82" },
       { object_story_spec: story({ link: LINK }, "LEARN_MORE") },
       { object_story_spec: story({ link: "https://ogrody.example" }, "SHOP_NOW", "https://ogrody.example") },
       { asset_feed_spec: { bodies: [{ text: "a" }, { text: "b" }] } },
@@ -517,9 +547,18 @@ describe("creating it", () => {
       readBack = other;
       expect(await create(), JSON.stringify(other)).toEqual({ state: "created", errorCode: "creative_differs" });
     }
+    // The same words, encoded otherwise.
+    readBack = { url_tags: "utm_source=%7B%7Bsite_source_name%7D%7D&utm_term=a(b)!%20ł" };
+    expect(await create()).toEqual({ state: "created", errorCode: null });
     // In a shape this app does not know, nobody can tell.
     readBack = { object_story_id: "1_2" };
     expect(await create()).toEqual({ state: "created", errorCode: null });
+    await goal("OUTCOME_LEADS");
+    const opens = (form: string) => ({ object_story_spec: story({ lead_gen_form_id: form }, "LEARN_MORE") });
+    readBack = opens("6351");
+    expect(await create()).toEqual({ state: "created", errorCode: null });
+    readBack = opens("6352");
+    expect(await create()).toEqual({ state: "created", errorCode: "creative_differs" });
   });
 
   it("only as the preview showed it: a change of any field, or of the ad set, asks for another one", async () => {
@@ -565,6 +604,15 @@ describe("creating it", () => {
     // Every word the member's own: nothing of the AI's to tick.
     const own = await byHand();
     expect(await previewOneAd(own, memberId)).toMatchObject({ ok: true, compliance: [] });
+  });
+
+  it("is not previewed from fields that changed while it was read", async () => {
+    await goal("OUTCOME_ENGAGEMENT");
+    const id = await byHand();
+    const { fields } = await now(id);
+    meanwhile = () => ((meanwhile = null), saveOneAd({ id, adsetId: ADSET }, { ...fields, headlines: ["Z drugiej karty"] }, memberId, "pl", fields));
+    expect(await previewOneAd(id, memberId)).toEqual({ ok: false, error: "changed_elsewhere" });
+    expect(await previewOneAd(id, memberId)).toMatchObject({ ok: true, plan: { headline: "Z drugiej karty", chat: { app: "messenger" } } });
   });
 
   it("previews that lead nowhere leave no versions behind", async () => {

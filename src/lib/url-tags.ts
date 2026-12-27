@@ -23,8 +23,10 @@ function decoded(value: string): string | null {
     return null;
   }
 }
+// All in one pass: taking one out must not make another of what stood around it.
+const PLACEHOLDER = new RegExp(`\\{\\{(?:${TAG_PLACEHOLDERS.map((name) => name.replace(".", "\\.")).join("|")})\\}\\}`, "g");
 /** No brace but those of Meta's own placeholders, nothing hidden and no other address in it. */
-const plain = (text: string | null) => text !== null && !/[{}\p{Cc}]|:\/\//u.test(TAG_PLACEHOLDERS.reduce((rest, name) => rest.replaceAll(`{{${name}}}`, ""), text));
+const plain = (text: string | null) => text !== null && !/[{}\p{Cc}]|:\/\//u.test(text.replace(PLACEHOLDER, ""));
 
 const tagKey = z.string().max(100).regex(/^[A-Za-z0-9_.~-]+$/);
 const tag = z.strictObject({ key: tagKey, value: z.string().regex(/^[A-Za-z0-9_.{}|~%+-]+$/).refine((value) => plain(decoded(value))) });

@@ -42,7 +42,7 @@ import { metaAmountToMajor } from "@/lib/meta-currency";
 import * as graph from "@/lib/meta-graph";
 import type { ListedForm } from "@/lib/meta-graph";
 import { actorIsActive, type Allowed, confirmed, isUniqueViolation, type Result, type Tx } from "@/lib/team";
-import { tagsOf, zernioTags } from "@/lib/url-tags";
+import { tagsText } from "@/lib/url-tags";
 import * as zernio from "@/lib/zernio";
 
 // Features 015 and 022 (constitution IV): a generated ad for its goal created in Meta, everything paused, after a member confirmed it with a
@@ -474,9 +474,11 @@ async function readsBack({ plan }: Row, progress: Progress, source: Source): Pro
   const same =
     values.button === plan.cta &&
     (goal !== "leads" || values.form === formId(plan, progress)) &&
-    (!site || (sameAddress(values.link, plan.websiteUrl) && canonical(zernioTags(tagsOf(String(tags ?? "")))) === canonical(zernioTags(plan.urlTags ?? []))));
+    (!site || (sameAddress(values.link, plan.websiteUrl) && sameTags(String(tags ?? ""), tagsText(plan.urlTags ?? []))));
   return same ? null : "creative_differs";
 }
+/** By what they say: each side may encode a character the other leaves as it is, and what was read need not be what we would write. */
+const sameTags = (a: string, b: string) => canonical([...new URLSearchParams(a)]) === canonical([...new URLSearchParams(b)]);
 const sameAddress = (a: string | null, b: string) => a !== null && URL.canParse(a) && new URL(a).href === new URL(b).href;
 
 /** Notes how far a run got, and that it goes on. */

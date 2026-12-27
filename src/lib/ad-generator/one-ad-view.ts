@@ -39,7 +39,7 @@ export const oneAdFields = z.strictObject({
   instagramId: GRAPH_ID.nullable(),
   /** Leads only. */
   formId: GRAPH_ID.nullable(),
-  /** Visits and sales; of a lead ad as prefilled, and not asked for. */
+  /** Visits and sales; of a lead ad as prefilled (the Page's own), not asked for. */
   websiteUrl: z.string().max(2000),
   /** Messages only; the app is the ad set's (`OneAdStart.chatApp`). Meta wants both or neither. */
   greeting: z.string().max(CHAT_LIMITS.greeting),
@@ -88,7 +88,7 @@ export type OneAdStart = {
   campaign: { id: string; name: string };
   adset: { id: string; name: string };
   goal: Goal;
-  /** Why no ad can go into this ad set, or why nobody knows (a read that failed), as a code of `Refusal`; then `pages` may be empty. */
+  /** Why no ad can go into this ad set, or why nobody knows (a read that failed), as a code of `Refusal`, or `no_pages` (the account may advertise no Page); then `pages` may be empty. */
   refused: string | null;
   /** Its budget, dates and audience as Meta has them now; null when refused. */
   joined: Joinable | null;
@@ -161,7 +161,7 @@ export type OneAdActions = {
   orderOneAd: (id: string, order: { key: string; what: "all" | "texts" | "picture"; over: AiField[] }) => Promise<Result<{ ad: OneAd }>>;
   /** Stops the texts and the picture; what is written and drawn already stays free to pick. */
   stopOneAd: (id: string) => Promise<Result<{ ad: OneAd }>>;
-  /** What will be made and the notes to tick, read live; only this can be created, for 10 minutes. Errors: `incomplete` (with `missing`), `ai_busy`, those of `Refusal`. */
+  /** What will be made and the notes to tick, read live; only this can be created, for 10 minutes. Errors: `incomplete` (with `missing`), `ai_busy`, `changed_elsewhere` (a field was saved while this was read: ask again), those of `Refusal`. */
   previewOneAd: (id: string) => Promise<({ ok: true } & Summary) | { ok: false; error: string; missing?: Missing }>;
   /** Creates it paused; answers the publish. Errors: `preview_expired` (something changed: preview again), `compliance_unconfirmed`. The same action as in the five steps. */
   createAd: (id: string, key: string, acknowledged: number[]) => Promise<Result<{ id: string }>>;

@@ -13,6 +13,7 @@ import { briefVideos } from "@/lib/ad-videos";
 import { db } from "@/lib/db";
 import { queueWriting } from "@/lib/jobs";
 import { isHttpsUrl } from "@/lib/lead-form";
+import { pageDefaults } from "@/lib/lead-forms";
 import { openRouterSetting } from "@/lib/recordings";
 import { accessEnds, type Allowed, type Result, type Tx } from "@/lib/team";
 import { tagsOf } from "@/lib/url-tags";
@@ -122,6 +123,13 @@ async function lastForm({ id, forms }: PageTarget): Promise<string | null> {
 }
 
 export const EMPTY_FIELDS: OneAdFields = { description: "", texts: [""], headlines: [""], addition: "", cta: null, media: null, pageId: null, instagramId: null, formId: null, websiteUrl: "", greeting: "", questions: [], urlTags: [], name: "" };
+/** The site a Page's ads were last given, else that of its newest form; empty when nobody knows one. */
+async function siteFor(page: PageTarget): Promise<string> {
+  const newest = page.websiteUrl ? null : await pageDefaults(page.id);
+  const known = siteOf(addressesOf(page, newest?.ok ? newest : null).websiteUrl);
+  return isHttpsUrl(known) ? known : "";
+}
+
 /** How the fields start: as the newest ad of the ad set has them, as far as they still stand, else as the Page was last used. */
 async function prefill(goal: OneAdStart["goal"], page: PageTarget | undefined, from: Newest | null, language: Brief["language"]): Promise<OneAdFields> {
   const cta = (Object.keys(CTA_CODES) as (keyof typeof CTA_CODES)[]).find((code) => CTA_CODES[code] === from?.button) ?? null;
@@ -134,8 +142,8 @@ async function prefill(goal: OneAdStart["goal"], page: PageTarget | undefined, f
     pageId: page?.id ?? null,
     instagramId: same ? (page.instagram?.id === from.instagramId ? from.instagramId : null) : (page?.instagram?.id ?? null),
     ...(goal === "leads" && page && { formId: page.forms.some((form) => form.id === from?.formId) ? (from?.formId ?? null) : await lastForm(page) }),
-    // A lead ad has one too, which nobody is asked for: what opens when somebody taps the post itself.
-    ...(goal !== "messages" && page && { websiteUrl: siteOf(link ?? addressesOf(page, null).websiteUrl) }),
+    // A lead ad has one too, which nobody is asked for: the Page's own, as the five steps take it, not that of an earlier ad.
+    ...(goal !== "messages" && page && { websiteUrl: siteOf((goal === "leads" && (await siteFor(page))) || (link ?? addressesOf(page, null).websiteUrl)) }),
     ...(goal === "messages" && (from?.chat ?? CHAT_WORDS[language])),
     ...(site && from && { urlTags: from.urlTags }),
   };
@@ -302,7 +310,8 @@ export async function saveOneAd(at: { id: string | null; adsetId: string }, fiel
     const next = withFields(flow, merged);
     // One of the AI's texts brings its notes along, and stays the origin while its words are corrected.
     if (next.single && !same(merged.texts, now.texts)) next.single = { ...next.single, origin: merged.texts[0].trim() ? ((await writtenAs(tx, id, (text) => text.primaryText === merged.texts[0])) ?? flow.single.origin) : null };
-    await keep(tx, id, next, memberId);
+    // Words typed into one that was put away (an older tab) bring it back.
+    await keep(tx, id, { ...next, single: next.single && { ...next.single, closed: false } }, memberId);
     await tx.update(adBrief).set({ name: nameOf(merged, home), brief: { ...locked.brief, offer: offerOf(merged, home) } }).where(eq(adBrief.id, id));
     return { ok: true, id, conflicts };
   });
