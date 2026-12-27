@@ -216,6 +216,34 @@ async function intoAdset(account: string, { campaign, adset }: { campaign: { id:
   await page.getByRole("link", { name: one.result.details, exact: true }).click();
   return result();
 }
+/** One more ad for an ad set of chats on its one screen: with the greeting and the questions of the newest one, which the dialog shows before anything is made. */
+async function anotherChat(adsetId: string) {
+  const one = en.oneAd;
+  await page.goto(`/campaigns/new-ad/${adsetId}`);
+  await expect(page.getByText(one.opens.chat.replace("{app}", n.place.chat.apps.instagram), { exact: true })).toBeVisible();
+  await expect(page.getByLabel(one.fields.greeting, { exact: true })).toHaveValue("Dzień dobry!");
+  await page.getByLabel(one.fields.greeting, { exact: true }).fill("Dzień dobry, w czym pomóc?");
+  await page.locator("summary", { hasText: one.fields.questions }).click();
+  await expect(page.getByLabel(n.place.chat.question.replace("{n}", "1"), { exact: true })).toHaveValue("Ile kosztuje montaż w Poznaniu?");
+  await page.getByLabel(one.fields.description, { exact: true }).fill("Automatyczne nawadnianie z montażem w jeden dzień.");
+  await page.getByRole("button", { name: one.ai.prepare, exact: true }).click();
+  await expect(page.getByAltText(one.media.chosen)).toBeVisible({ timeout: 90_000 });
+  await audit("chat");
+  await page.getByRole("button", { name: one.create.open, exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Dzień dobry, w czym pomóc?");
+  await expect(dialog).toContainText("Ile kosztuje montaż w Poznaniu?");
+  for (const note of await dialog.getByRole("checkbox").all()) await note.check();
+  await dialog.getByRole("button", { name: one.create.confirm, exact: true }).click();
+  await expect(page.getByRole("heading", { name: one.result.states.created })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: one.result.details, exact: true }).click();
+  const { writes, bodies } = await result();
+  expect(paths(writes)).toEqual(["adimages", "adcreatives", "ads"].map((edge) => `POST /meta/act_1001/${edge}`));
+  expect(bodies[2]).toMatchObject({ adset_id: adsetId, status: "PAUSED" });
+  const { link_data: post } = JSON.parse(bodies[1].object_story_spec);
+  expect(post.call_to_action).toEqual({ type: "INSTAGRAM_MESSAGE", value: { app_destination: "INSTAGRAM_DIRECT" } });
+  expect(JSON.parse(post.page_welcome_message).text_format.message).toEqual({ text: "Dzień dobry, w czym pomóc?", ice_breakers: [{ title: "Ile kosztuje montaż w Poznaniu?" }] });
+}
 /** "Delete created": what it sends. */
 async function deleted() {
   await page.getByText(t.stepsTitle, { exact: true }).click();
@@ -308,6 +336,7 @@ test("messages: opens a chat in the chosen app with a greeting and ready questio
   const post = JSON.parse(native.bodies[3].object_story_spec);
   expect(post).toMatchObject({ page_id: "5001", instagram_user_id: "17841400000000001", link_data: { call_to_action: { type: "INSTAGRAM_MESSAGE", value: { app_destination: "INSTAGRAM_DIRECT" } } } });
   expect(JSON.parse(post.link_data.page_welcome_message).text_format.message).toEqual({ text: "Dzień dobry!", ice_breakers: [{ title: "Ile kosztuje montaż w Poznaniu?" }] });
+  await anotherChat(native.progress.adset.id);
 
   await toPlace("messages", "2001");
   await page.getByLabel(n.place.budget.replace("{currency}", "EUR")).fill("40");

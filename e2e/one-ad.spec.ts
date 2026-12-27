@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { accountSynced, adWrites, createMember, expect, type FakeRequest, type Member, newUserPage, openFields, saveKey, signIn, test, toasts } from "./fixtures";
 import { compose, sql } from "./mail";
@@ -50,8 +50,14 @@ const addition = () => page.getByLabel(f.addition, { exact: true });
 const describe = () => page.getByLabel(f.description, { exact: true });
 const picture = () => page.getByAltText(t.media.chosen);
 const dialog = () => page.getByRole("alertdialog");
-const other = (what: string) => button(new RegExp(`^${t.versions.other} ?: ${what}$`));
+const other = (what: string, on = page) => button(new RegExp(`^${t.versions.other} ?: ${what}$`), on);
 const anew = (what: string) => button(new RegExp(`^${t.versions.write}, about .* ?: ${what}$`));
+/** Into a page that has just opened: React may take the field over while it is being filled. */
+const typeIn = (field: Locator, words: string) =>
+  expect(async () => {
+    await field.fill(words);
+    await expect(field).toHaveValue(words, { timeout: 500 });
+  }).toPass();
 const saved = () => expect(page.getByRole("form", { name: t.form }).getByText(en.newAd.saving.saved, { exact: true })).toBeVisible();
 const photo = () => execFileSync("docker", ["compose", "exec", "-T", "web", "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=800x800:duration=1:rate=1", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"]);
 const film = () => execFileSync("docker", ["compose", "exec", "-T", "web", "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x640:rate=15:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov", "-f", "mov", "-"]);
@@ -155,9 +161,19 @@ test("the ad that was made is switched on, and the next one starts from it", asy
   await expect(button(t.result.switchOn)).toHaveCount(0);
   expect((await writes()).map((w) => w.body.status)).toEqual(["ACTIVE"]);
 
+  // The second ad is as good as the first: made, and only once.
   await button(t.result.another).click();
   await expect(page).toHaveURL(DRAFT);
   await expect(headline()).toHaveValue("Ogród bez pracy");
+  await headline().fill("Druga reklama");
+  await create();
+  const second = await writes();
+  expect(second.at(-1)).toMatchObject({ path: "/meta/act_1001/ads", body: { adset_id: "8101", status: "PAUSED" } });
+  expect(second.filter((w) => w.path.endsWith("/ads"))).toHaveLength(1);
+
+  await button(t.result.another).click();
+  await expect(page).toHaveURL(DRAFT);
+  await expect(headline()).toHaveValue("Druga reklama");
   await headline().fill("Drugi nagłówek");
   await saved();
   // It waits among the unfinished ads, and at the ad set itself.
@@ -228,6 +244,36 @@ test("another version is free while there is one, and then one paid press writes
   expect(paid("image")).toBe(1);
 });
 
+test("the member's own words stand among the versions, every one of them, also after a reload", async () => {
+  test.setTimeout(90_000);
+  const mine = ["Pierwszy własny tekst.", "Drugi własny tekst."];
+  for (const words of mine) {
+    await text().fill(words);
+    await other(f.texts).click();
+    await expect(text()).not.toHaveValue(words);
+  }
+  await saved();
+  await page.reload();
+  const seenWords = new Set<string>();
+  for (let i = 0; i < 12; i += 1) {
+    const now = await text().inputValue();
+    if (mine.includes(now)) await expect(page.getByText(/^\d+ of \d+, yours$/).first()).toBeVisible();
+    seenWords.add(now);
+    await other(f.texts).click();
+    await expect(text()).not.toHaveValue(now);
+  }
+  for (const words of mine) expect(seenWords).toContain(words);
+  await saved();
+
+  // A tab closed right after the press.
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await typeIn(text(tab), "Trzeci własny tekst.");
+  await other(f.texts, tab).click();
+  await tab.close({ runBeforeUnload: true });
+  await expect.poll(() => value(`select count(*) from ad_brief where flow->'single'->'own'->'texts' ? 'Trzeci własny tekst.';`)).toBe("1");
+});
+
 test("asked again, the AI writes over only what the member ticked; a stop ends it", async () => {
   test.setTimeout(120_000);
   await text().fill("Własny tekst.");
@@ -275,7 +321,47 @@ test("the same field changed in two tabs: neither is lost without a word", async
   await second.close();
 });
 
-test("a film takes the picture's place once it is checked, and the AI's ad is created", async () => {
+test("the dialog shows the ad itself, also what somebody else changed a moment ago", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const second = await browser.newContext({ storageState: await page.context().storageState(), extraHTTPHeaders: { "x-forwarded-for": "10.235.0.2" } });
+  const tab = await second.newPage();
+  await tab.goto(page.url());
+  const savedThere = () => expect(tab.getByText(en.newAd.saving.saved, { exact: true })).toBeVisible();
+  await typeIn(text(tab), "Słowa z drugiej karty.");
+  await savedThere();
+  await button(t.create.open).click();
+  const look = dialog().getByRole("region", { name: t.create.look });
+  await expect(look).toContainText("Słowa z drugiej karty.");
+  await expect(look).toContainText(await headline().inputValue());
+  await expect(look.getByAltText(t.media.chosen)).toBeVisible();
+
+  // The longest text there can be scrolls inside, and the buttons stay in reach on a phone.
+  await dialog().getByRole("button", { name: en.common.cancel, exact: true }).click();
+  const longest = "Montujemy nawadnianie ogrodów. ".repeat(97).slice(0, 2999).trimEnd();
+  await text(tab).fill(longest);
+  await savedThere();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(t.create.open).click();
+  await expect(look).toContainText(longest);
+  await expect(dialog().getByRole("button", { name: t.create.confirm, exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(dialog().getByRole("button", { name: en.common.cancel, exact: true })).toBeInViewport({ ratio: 1 });
+  await audit("dialog");
+
+  await headline(tab).fill("Nagłówek po zmianie");
+  await savedThere();
+  for (const note of await dialog().getByRole("checkbox").all()) await note.check();
+  await dialog().getByRole("button", { name: t.create.confirm, exact: true }).click();
+  await expect(dialog().getByRole("alert")).toContainText(t.create.changed.replace("{fields}", `${f.headlines} and ${f.name}`));
+  await expect(look).toContainText("Nagłówek po zmianie");
+  expect(await writes()).toEqual([]);
+  await dialog().getByRole("button", { name: en.common.cancel, exact: true }).click();
+  await expect(headline()).toHaveValue("Nagłówek po zmianie");
+  await text().fill("Z pierwszej karty.");
+  await saved();
+  await second.close();
+});
+
+test("a film takes the picture's place once it is checked; an ad made without an answer, or in another tab, is not offered again", async ({ browser }) => {
   test.setTimeout(150_000);
   await upload(en.videoUpload.choose, "film.mov", "video/quicktime", film());
   await expect(page.getByAltText(t.media.film)).toBeVisible({ timeout: 60_000 });
@@ -284,7 +370,20 @@ test("a film takes the picture's place once it is checked, and the AI's ad is cr
   await expect(page.getByAltText(t.media.film)).toBeVisible();
   await other(f.media).click();
   await expect(picture()).toBeVisible();
+  await saved();
+  const second = await browser.newContext({ storageState: await page.context().storageState(), extraHTTPHeaders: { "x-forwarded-for": "10.235.0.3" } });
+  const tab = await second.newPage();
+  await tab.goto("/campaigns/new-ad/8102");
+  await expect(text(tab)).toHaveValue("Z pierwszej karty.");
+  // The ad is made, and the answer is lost on the way.
+  await page.route("**/api/run/createAd", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
   await create();
+  await page.unroute("**/api/run/createAd");
+  await expect(tab).toHaveURL(/\?made=[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await second.close();
   const made = await writes();
   expect(made.map((w) => w.path)).toEqual(["adimages", "adcreatives", "ads"].map((edge) => `/meta/act_1001/${edge}`));
   expect(made[2].body).toMatchObject({ adset_id: "8102", status: "PAUSED" });
@@ -292,13 +391,25 @@ test("a film takes the picture's place once it is checked, and the AI's ad is cr
 });
 
 test("an ad Meta shows with another form than was confirmed is not switched on from here", async () => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   await fake("/__scenario", { scenario: "other_form" });
   await page.goto("/campaigns/new-ad/8102");
   await text().fill("Montujemy nawadnianie w jeden dzień.");
   await headline().fill("Inny formularz");
   await upload(en.photoUpload.choose, "ogrod.png", "image/png", photo());
   await expect(picture()).toBeVisible();
+  // The only picture, back in the film's place: a second press of the free button orders nothing.
+  await upload(en.videoUpload.choose, "film.mov", "video/quicktime", film());
+  await expect(page.getByAltText(t.media.film)).toBeVisible({ timeout: 60_000 });
+  const pictures = paid("image");
+  const free = await other(f.media).boundingBox();
+  await other(f.media).dblclick();
+  await expect(picture()).toBeVisible();
+  await expect(other(f.media)).toBeDisabled();
+  expect((await other(f.media).boundingBox())?.x).toBe(free?.x);
+  await saved();
+  expect(paid("image")).toBe(pictures);
+
   await create();
   await expect(page.getByText(t.errors.creative_differs, { exact: true })).toBeVisible();
   await expect(button(t.result.switchOn)).toHaveCount(0);
@@ -309,6 +420,12 @@ test("an ad Meta shows with another form than was confirmed is not switched on f
   await expect(button(/^(Activate|Turn on)/)).toHaveCount(0);
   await fake("/__scenario", {});
   await writes();
+  // Another run of it broke off and nobody went on with it: its fields are still within reach.
+  const id = page.url().split("/").at(-1);
+  sql(`update ad_publish set state = 'running', error_code = null, progress = '{}', running_until = now() - interval '1 day', updated_at = now() - interval '1 day' where id = '${id}';`);
+  await page.goto(`/campaigns/new-ad/8102?made=${id}`);
+  await page.getByRole("link", { name: t.result.back, exact: true }).click();
+  await expect(headline()).toHaveValue("Inny formularz");
 });
 
 test("a Page without a form: it is made on the way, and what was filled in waits", async () => {
@@ -337,7 +454,14 @@ test("an ad set that takes no ad says why instead of showing the fields", async 
   await expect(page.getByText(t.errors.target_goal)).toBeVisible();
   await expect(headline()).toHaveCount(0);
   await audit("refused");
+  // Archived while its screen is open.
+  await page.goto("/campaigns/new-ad/8101");
+  await text().fill("Tekst do zestawu.");
+  await upload(en.photoUpload.choose, "ogrod.png", "image/png", photo());
+  await expect(picture()).toBeVisible();
   await atMeta("8101", { status: "ARCHIVED" });
+  await button(t.create.open).click();
+  await expect(page.getByText(`${t.refusedNamed.replace("{adset}", "Polska 25-45")} ${t.errors.adset_gone}`)).toBeVisible();
   await page.goto("/campaigns/new-ad/8101");
   await expect(page.getByText(t.refused)).toBeVisible();
   await expect(headline()).toHaveCount(0);
