@@ -1422,6 +1422,7 @@
     "backToAd": "Back to the ad",
     "form": "New ad in the ad set",
     "refused": "No ad can be added to this ad set now.",
+    "refusedNamed": "No ad can be added to the ad set “{adset}” now.",
     "elsewhere": "Add an ad somewhere else",
     "goesOn": "This is an unfinished ad. You can go on with it.",
     "lastTry": "See what stopped its creation",
@@ -1456,9 +1457,9 @@
     "versions": {
       "other": "Another version",
       "of": "{n} of {of}",
+      "ownOf": "{n} of {of}, yours",
       "ready": "{count, plural, one {# ready} other {# ready}}",
       "write": "Write new ones",
-      "draw": "Draw a new one",
       "paid": "{label}, about {price}"
     },
     "fields": {
@@ -1485,6 +1486,7 @@
       "film": "A frame of the chosen video",
       "films": "Videos",
       "draw": "Draw with AI",
+      "drawAnother": "Draw another with AI",
       "drawHelp": "One picture for these texts, about {cost}"
     },
     "opens": {
@@ -1559,6 +1561,10 @@
       "title": "Create this ad?",
       "body": "It is created paused. It spends nothing until you turn it on.",
       "site": "Address with the ad",
+      "all": "What will be created",
+      "look": "The ad to be created",
+      "button": "Button: {label}",
+      "changed": "Changed meanwhile: {fields}. This is the ad as it is now. Check it and confirm again.",
       "both": "{page} on Facebook and @{instagram} on Instagram",
       "facebook": "{page} on Facebook",
       "videoLater": "The video goes to Meta after this. Processing can take a few minutes.",
@@ -1614,6 +1620,7 @@
       "choices_gone": "Something chosen here is gone. Check the form, the Page and the picture.",
       "currency_unknown": "The account's currency could not be confirmed. Refresh the connection in Integrations and try again.",
       "creative_differs": "The ad was created paused, but Meta shows it differently from what we sent. Check it in Ads Manager before you turn it on.",
+      "creative_unread": "The ad was created paused, but Meta did not show it to us yet, so we could not check that it is what you confirmed. Look at it in the ad set before you turn it on.",
       "network": "No answer arrived, so we do not know whether it worked. Check your connection and try again: the same press is not charged twice."
     }
   },
@@ -1828,6 +1835,7 @@
     "resume_budget_unknown": "We could not read how much it would spend, so it was not turned on.",
     "resume_budget_changed": "The budget changed since you saw it, so nothing was turned on. Check the new amount and confirm again.",
     "publish_parts_left": "Meta did not accept this ad, and part of it may have stayed there. It is not sent again, so that nothing is made twice. Check Ads Manager, then confirm a new summary.",
+    "already_made": "This ad exists already: another try made it. Open the list of ads to find it.",
     "plan_outdated": "The budget at Meta is no longer the one this proposal was made for. Close this and click “Refresh” in the plan to get a new proposal.",
     "daily_cap": "With this raise the account’s daily budgets would go over its daily spend cap. Choose a lower amount or change the cap in the AI manager’s settings.",
     "not_open": "Someone has already decided on this proposal, or a new plan replaced it. Close this and reload the page.",

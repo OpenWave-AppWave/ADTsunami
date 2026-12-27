@@ -1422,6 +1422,7 @@
     "backToAd": "Wróć do reklamy",
     "form": "Nowa reklama w zestawie",
     "refused": "Do tego zestawu nie da się teraz dodać reklamy.",
+    "refusedNamed": "Do zestawu „{adset}” nie da się teraz dodać reklamy.",
     "elsewhere": "Dodaj reklamę w innym miejscu",
     "goesOn": "To niedokończona reklama. Możesz dalej ją uzupełniać.",
     "lastTry": "Zobacz, co przerwało tworzenie",
@@ -1456,9 +1457,9 @@
     "versions": {
       "other": "Inna wersja",
       "of": "{n} z {of}",
+      "ownOf": "{n} z {of}, Twoja",
       "ready": "{count, plural, one {# gotowa} few {# gotowe} many {# gotowych} other {# gotowej}}",
       "write": "Napisz nowe",
-      "draw": "Narysuj nowy",
       "paid": "{label}, około {price}"
     },
     "fields": {
@@ -1485,6 +1486,7 @@
       "film": "Kadr wybranego filmu",
       "films": "Filmy",
       "draw": "Narysuj z AI",
+      "drawAnother": "Narysuj inny z AI",
       "drawHelp": "Jeden obraz do tych tekstów, około {cost}"
     },
     "opens": {
@@ -1559,6 +1561,10 @@
       "title": "Utworzyć tę reklamę?",
       "body": "Powstanie wstrzymana. Nic nie wyda, dopóki jej nie włączysz.",
       "site": "Adres przy reklamie",
+      "all": "Co powstanie",
+      "look": "Reklama, która powstanie",
+      "button": "Przycisk: {label}",
+      "changed": "W międzyczasie zmieniono: {fields}. Widzisz reklamę po zmianach. Sprawdź ją i potwierdź jeszcze raz.",
       "both": "{page} na Facebooku i @{instagram} na Instagramie",
       "facebook": "{page} na Facebooku",
       "videoLater": "Film trafi do Meta po utworzeniu. Przetwarzanie może potrwać kilka minut.",
@@ -1614,6 +1620,7 @@
       "choices_gone": "Czegoś, co było tu wybrane, już nie ma. Sprawdź formularz, stronę i obraz.",
       "currency_unknown": "Nie udało się potwierdzić waluty konta. Odśwież połączenie w Integracjach i spróbuj ponownie.",
       "creative_differs": "Reklama powstała wstrzymana, ale Meta pokazuje ją inaczej, niż ją wysłaliśmy. Sprawdź ją w Menedżerze reklam, zanim ją włączysz.",
+      "creative_unread": "Reklama powstała wstrzymana, ale Meta jeszcze nam jej nie pokazała, więc nie sprawdziliśmy, czy jest taka, jaką potwierdzono. Obejrzyj ją w zestawie, zanim ją włączysz.",
       "network": "Nie dostaliśmy odpowiedzi, więc nie wiemy, czy to się udało. Sprawdź połączenie i spróbuj ponownie: to samo naciśnięcie nie policzy się dwa razy."
     }
   },
@@ -1828,6 +1835,7 @@
     "resume_budget_unknown": "Nie udało się odczytać, ile by to wydawało, więc nie zostało włączone.",
     "resume_budget_changed": "Budżet zmienił się od czasu podglądu, więc nic nie włączono. Sprawdź nową kwotę i potwierdź jeszcze raz.",
     "publish_parts_left": "Meta nie przyjęła tej reklamy, a jej część mogła tam zostać. Nie wysyłamy jej ponownie, żeby nic nie powstało dwa razy. Sprawdź Menedżer reklam, a potem potwierdź nowe podsumowanie.",
+    "already_made": "Ta reklama już istnieje, utworzyła ją inna próba. Znajdziesz ją na liście reklam.",
     "plan_outdated": "Budżet w Meta jest już inny niż ten, dla którego powstała ta propozycja. Zamknij okno i kliknij „Odśwież” w planie, aby dostać nową.",
     "daily_cap": "Po tej podwyżce budżety dzienne konta przekroczyłyby jego dzienny limit wydatków. Wybierz niższą kwotę albo zmień limit w ustawieniach menedżera AI.",
     "not_open": "Tę propozycję ktoś już rozpatrzył albo zastąpił ją nowy plan. Zamknij okno i odśwież stronę.",

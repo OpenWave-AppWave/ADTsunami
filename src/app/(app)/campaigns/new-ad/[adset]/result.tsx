@@ -26,8 +26,8 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
   const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
   const reason = detail.errorCode && errorText(all, detail.errorCode, "oneAd");
   const paused = [...detail.above, ...detail.objects].some((o) => o.status === "paused");
-  // What stands at Meta is not what was sent: nobody switches it on from here.
-  const differs = state === "created" && detail.errorCode !== null;
+  // What stands at Meta is not what was sent: nobody switches it on from here. Not read back yet is only said.
+  const differs = state === "created" && detail.errorCode === "creative_differs";
   const stopped = !running && state !== "created" && state !== "deleted";
   const redo = detail.continueRefused !== null || detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
   const unsure = detail.errorCode === "outcome_unknown" || detail.errorCode === "change_unknown";
@@ -62,7 +62,7 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
           </div>
         )}
         {reason && !running && (
-          <p role="alert" className={waiting || differs ? "max-w-prose text-sm text-warning" : "max-w-prose text-sm text-destructive"}>
+          <p role="alert" className={waiting || state === "created" ? "max-w-prose text-sm text-warning" : "max-w-prose text-sm text-destructive"}>
             {reason}
           </p>
         )}
@@ -76,7 +76,7 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
         {state === "created" && (
           <div className="flex flex-wrap items-center gap-2">
             {ad && paused && !differs && detail.access === "ok" && <SwitchOnButton id={ad.id} name={ad.name} accountId={detail.adAccountId} currency={plan.currency} label={t("switchOn")} />}
-            {briefId && <NextAd id={briefId} adsetId={adsetId} />}
+            {briefId && <NextAd id={briefId} publish={detail.id} adsetId={adsetId} />}
             <Link href={list} className={buttonVariants({ variant: "secondary" })}>
               {t("seeAdset")}
             </Link>

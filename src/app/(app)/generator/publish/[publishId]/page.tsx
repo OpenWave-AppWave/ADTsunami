@@ -163,9 +163,9 @@ export default async function PublishResultPage({ params }: Props) {
 
       {detail.state === "created" && (
         <Panel variant="plain" aria-labelledby="publish-activate-title" title={<span id="publish-activate-title">{t("result.activateTitle")}</span>} bodyClassName="grid gap-5">
-          {differs && (
+          {detail.errorCode && (
             <p role="alert" className="max-w-prose text-sm text-warning">
-              {tAll("oneAd.errors.creative_differs")}
+              {errorText(tAll, detail.errorCode, "oneAd")}
             </p>
           )}
           <div className="grid max-w-prose gap-1 text-sm text-text-secondary">

@@ -24,7 +24,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { LIMITS } from "@/lib/ad-generator/enforce";
 import type { Summary } from "@/lib/ad-generator/flow";
-import { AI_FIELDS, type AiField, aiMayFill, ctaOf, type Missing, missingOf, type OneAd, type OneAdField, type OneAdFields, type OneAdStart } from "@/lib/ad-generator/one-ad-view";
+import { AI_FIELDS, type AiField, aiMayFill, ctaOf, MAX_OWN, type Missing, missingOf, type OneAd, type OneAdField, type OneAdFields, type OneAdStart, type OwnWords } from "@/lib/ad-generator/one-ad-view";
 import { adoptFields, CTA_CODES, same } from "@/lib/ad-generator/steps";
 import { GOAL_CTAS } from "@/lib/ad-goals";
 import { CHAT_APPS, CHAT_LIMITS } from "@/lib/ad-publish-plan";
@@ -63,7 +63,37 @@ const PLACES: [OneAdField, string][] = [
   ["pageId", "one-ad-page"],
   ["instagramId", "one-ad-page"],
 ];
+/** Errors whose words speak of "it": the ad set. */
+const ABOUT_ADSET = ["adset_gone", "adset_dynamic", "adset_ended", "adset_other_page", "target_goal"];
 type OrderAt = "all" | "texts" | "headlines" | "media";
+
+/** What another plan of the same ad says otherwise, by field. */
+const changedIn = (before: Summary["plan"], now: Summary["plan"]): OneAdField[] => {
+  const parts: Partial<Record<OneAdField, (plan: Summary["plan"]) => unknown>> = {
+    texts: (p) => p.primaryText,
+    headlines: (p) => p.headline,
+    addition: (p) => p.description,
+    cta: (p) => p.cta,
+    media: (p) => [p.imageId, p.video?.id],
+    pageId: (p) => p.pageId,
+    instagramId: (p) => p.instagramId,
+    formId: (p) => p.form,
+    websiteUrl: (p) => p.websiteUrl,
+    urlTags: (p) => p.urlTags,
+    greeting: (p) => p.chat?.greeting,
+    questions: (p) => p.chat?.questions,
+    name: (p) => p.adName,
+  };
+  return (Object.keys(parts) as OneAdField[]).filter((key) => JSON.stringify(parts[key]?.(before)) !== JSON.stringify(parts[key]?.(now)));
+};
+
+/** What goes with another Page: its Instagram, form and address. */
+const onPage = (page: Props["start"]["pages"][number], typed: OneAdFields, goal: Props["start"]["goal"]): Partial<OneAdFields> => ({
+  pageId: page.id,
+  instagramId: page.instagram?.id ?? null,
+  ...(goal === "leads" && { formId: page.forms.length === 1 ? page.forms[0].id : null, websiteUrl: page.websiteUrl }),
+  ...((goal === "traffic" || goal === "sales") && !typed.websiteUrl.trim() && { websiteUrl: /^https:\/\/www\.facebook\.com\/\d+$/.test(page.websiteUrl) ? "" : page.websiteUrl }),
+});
 
 /** The screen, opened anew when the member starts over. */
 export function OneAdScreen(props: Props) {
@@ -85,7 +115,9 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
   const t = useTranslations("oneAd");
   const tn = useTranslations("newAd");
   const tg = useTranslations("generator");
-  const errorText = useErrorText("oneAd");
+  const errorOf = useErrorText("oneAd");
+  /** An error in words; one that says why the ad set takes no ad names it first. */
+  const errorText = (error: string) => (ABOUT_ADSET.includes(error) ? `${t("refusedNamed", { adset: adset.name })} ${errorOf(error)}` : errorOf(error));
   const format = useFormatter();
   const usd = (value: number) => format.number(value, { style: "currency", currency: "USD" });
 
@@ -95,7 +127,7 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
   const [first] = useState(() => {
     const base = start.draft?.fields ?? start.prefilled;
     const page = newForm ? pages.find((p) => p.forms.some((form) => form.id === newForm)) : undefined;
-    return { base, typed: page ? { ...base, pageId: page.id, formId: newForm } : base };
+    return { base, typed: page ? { ...base, ...(page.id !== base.pageId && onPage(page, base, goal)), formId: newForm } : base };
   });
   // What is on the screen, and the kept fields it started from: the difference is what this page saves.
   const [{ typed, base }, setBoth] = useState(first);
@@ -135,20 +167,44 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
   const onTheWay = useRef<OneAdFields>(undefined);
   /** A picture or an order needs the draft, also one with nothing typed in it yet. */
   const needed = useRef(false);
+  // The member's own words, put aside before a version or the AI goes over them; every save adds them to the draft's.
+  const [aside, setAside] = useState<OwnWords>({ texts: [], headlines: [] });
+  const own = { texts: [...aside.texts, ...(ad?.own.texts ?? [])], headlines: [...aside.headlines, ...(ad?.own.headlines ?? [])] };
+  const putAside = useRef(aside);
+  const putOwnAside = (keys: readonly AiField[]) => {
+    for (const key of ["texts", "headlines"] as const) {
+      const words = latest.current.typed[key][0].trim();
+      if (!keys.includes(key) || !words || writtenBy(key).includes(words) || own[key].includes(words)) continue;
+      putAside.current = { ...putAside.current, [key]: [words, ...putAside.current[key]].slice(0, MAX_OWN) };
+      needed.current = true;
+    }
+    setAside(putAside.current);
+    // At once, before anything stands in their place: the page may be closed right after the press.
+    if (needed.current) {
+      later();
+      void flush();
+    }
+  };
+  const writtenBy = (key: "texts" | "headlines") => (ad?.versions ?? []).map((v) => (key === "texts" ? v.primaryText : v.headline).trim());
   const save = async (leaving: boolean): Promise<Saved> => {
     const { base: from } = latest.current;
     const sent = toKeep(latest.current.typed);
     const before = onTheWay.current;
     if (!needed.current && sameFields(sent, (leaving && before) || from)) return "saved";
     onTheWay.current = sent;
-    const result = await change(() => runLeaving("saveOneAd", { id: id.current, adsetId: adset.id }, sent, from, before));
+    const added = putAside.current;
+    const result = await change(() => runLeaving("saveOneAd", { id: id.current, adsetId: adset.id }, sent, from, before ?? from, added));
     if (onTheWay.current === sent && !unanswered(result)) onTheWay.current = undefined;
     if (!result.ok) {
       setSaveError(errorText(result.error));
       return "failed";
     }
-    needed.current = false;
     setSaveError(null);
+    // Kept with the draft now; more may have been put aside since.
+    const left = { texts: putAside.current.texts.filter((words) => !added.texts.includes(words)), headlines: putAside.current.headlines.filter((words) => !added.headlines.includes(words)) };
+    needed.current = left.texts.length + left.headlines.length > 0;
+    putAside.current = left;
+    setAside(left);
     id.current = result.ad.id;
     setDraftId(result.ad.id);
     // On the screen without touching what was typed since.
@@ -220,6 +276,7 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
   const order = async (at: OrderAt, what: "all" | "texts" | "picture", over: AiField[]) => {
     setOrderError(null);
     const wanted = JSON.stringify([what, over]);
+    putOwnAside(over);
     const kept = await keep();
     if (!kept) return;
     const result = await change(() => runLong("orderOneAd", kept.id, { key: sending.take(wanted), what, over }));
@@ -259,21 +316,19 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
       askNow();
     });
 
-  // The member's own words, put aside while they look through the AI's.
-  const [own, setOwn] = useState<{ texts: string | null; headlines: string | null }>({ texts: null, headlines: null });
   const others = (key: "texts" | "headlines") => {
-    const written = (ad?.versions ?? []).map((v) => (key === "texts" ? v.primaryText : v.headline));
-    const all = versionsOf(written, written.length ? own[key] : null);
+    const all = versionsOf(writtenBy(key), own[key]);
     const current = typed[key][0].trim();
     return (
       <>
         <OtherVersion
           what={t(`fields.${key}`)}
           all={all}
+          own={own[key]}
           current={current}
           disabled={busy || ordering}
           onPick={(version) => {
-            if (current && !all.includes(current)) setOwn((kept) => ({ ...kept, [key]: current }));
+            putOwnAside([key]);
             set({ [key]: [version] });
           }}
           more={prices.texts === null ? null : { label: t("versions.write"), price: prices.texts, pending: ordering, onPress: () => startOrdering(() => order(key, "texts", [key])) }}
@@ -319,7 +374,7 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
   const choosePage = (next: string) => {
     const chosen = pages.find((p) => p.id === next);
     if (!chosen) return;
-    set({ pageId: next, instagramId: chosen.instagram?.id ?? null, ...(goal === "leads" && { formId: chosen.forms.length === 1 ? chosen.forms[0].id : null, websiteUrl: chosen.websiteUrl }), ...(site && !typed.websiteUrl.trim() && { websiteUrl: /^https:\/\/www\.facebook\.com\/\d+$/.test(chosen.websiteUrl) ? "" : chosen.websiteUrl }) });
+    set(onPage(chosen, typed, goal));
   };
   const builder = `/campaigns/forms/new?${new URLSearchParams({ ...(page && { page: page.id }), back: oneAdLink(adset.id, draftId ?? undefined) })}`;
 
@@ -333,6 +388,7 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
   const [checking, startChecking] = useLongTask();
   const [creating, startCreating] = useLongTask();
   const [going, go] = useGo();
+  const router = useRouter();
   const [made, setMade] = useState(false);
   const [createButton, setCreateButton] = useState<HTMLButtonElement | null>(null);
   const lacks: Missing = { ...missingOf(toKeep(typed), { goal, chatApp, account, pictures: known }), ...(formGone && { formId: "required" as const }), ...(film && { media: "not_ready" as const }) };
@@ -352,18 +408,27 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
       field?.scrollIntoView({ block: "center" });
     });
   };
+  const toMade = (publish: string) => {
+    drop();
+    setMade(true);
+    go(`${oneAdLink(adset.id)}?made=${publish}`, "replace");
+  };
   const preview = async (again: string | null = null) => {
     const kept = await keep();
     if (!kept) return;
     const result = await runLong("previewOneAd", kept.id);
     if (!result.ok) {
       setSummary((s) => s && { ...s, open: false });
+      if (result.publish) return toMade(result.publish);
       if (!result.missing) return setCreateError(errorText(result.error));
       setTold(result.missing);
       return toFirst(result.missing);
     }
-    setCreateError(again);
+    const changed = again !== null && summary ? changedIn(summary.shown.plan, result.plan) : [];
+    setCreateError(changed.length ? t("create.changed", { fields: format.list(changed.map((key) => t(`fields.${key}`))) }) : again);
     setSummary({ shown: result, open: true });
+    // What somebody else typed is in the ad, so it belongs on the page too.
+    askNow();
   };
   const check = () => {
     setTried(true);
@@ -377,14 +442,21 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
       if (!summary || !id.current) return;
       setCreateError(null);
       const result = await runLong("createAd", id.current, summary.shown.key, acknowledged);
-      if (result.ok) {
-        setMade(true);
-        return go(`${oneAdLink(adset.id)}?made=${result.id}`, "replace");
-      }
+      if (result.ok) return toMade(result.id);
+      if (result.publish) return toMade(result.publish);
       // What was shown is over, or lacks a note: it is shown anew, under a new key.
       if (result.error === "preview_expired" || result.error === "compliance_unconfirmed") return preview(errorText(result.error));
       setCreateError(errorText(result.error));
+      // Without an answer it may be there: then the page goes to it.
+      askNow();
     });
+  // The ad was made, here without an answer or in another tab: its page takes over, unless a next one is being typed.
+  const already = ad?.publish && ad.publish.state !== "failed" ? ad.publish.id : null;
+  const typing = !sameFields(toKeep(typed), base);
+  const elsewhere = typing || creating || made ? null : already;
+  useEffect(() => {
+    if (elsewhere) router.replace(`${oneAdLink(adset.id)}?made=${elsewhere}`);
+  }, [elsewhere, adset.id, router]);
   const guard = useLeaveGuard((state === "failed" || state === "conflict") && !made);
   const [discarding, setDiscarding] = useState<string | null>(null);
 
@@ -402,7 +474,7 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
           if (!checking && !creating && !going) check();
         }}
       >
-        <div inert={checking || made || opening} className="@container grid gap-5">
+        <div inert={checking || made || opening || elsewhere !== null} className="@container grid gap-5">
           {start.draft && (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-text-secondary">
               <p>
@@ -518,7 +590,7 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
                   current={media?.videoId ? "" : (media?.imageId ?? "")}
                   disabled={busy || ordering}
                   onPick={(imageId) => choose(imageId)}
-                  more={prices.picture === null ? null : { label: t("versions.draw"), price: prices.picture, pending: ordering, onPress: draw }}
+                  more={null}
                 />
               </div>
             )}
@@ -561,10 +633,11 @@ function OneAdForm({ start, blocks, newForm, opening, onStartOver }: Props & { o
                 }}
               />
             </div>
-            {prices.picture !== null && drawn.length === 0 && (
+            {/* Always here, so nothing paid stands where something free was. */}
+            {prices.picture !== null && (
               <div className="grid justify-items-start gap-1.5">
                 <Button type="button" variant="secondary" pending={ordering && !busy} disabled={busy} aria-describedby="one-ad-picture-price" onClick={draw}>
-                  {t("media.draw")}
+                  {t(drawn.length ? "media.drawAnother" : "media.draw")}
                 </Button>
                 <p id="one-ad-picture-price" className="text-xs text-muted-foreground tabular-nums">
                   {t("media.drawHelp", { cost: usd(prices.picture) })}
