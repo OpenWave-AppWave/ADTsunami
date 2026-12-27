@@ -314,7 +314,8 @@ test("the analysis of one campaign asks about it, for the period of the page", a
   await open(page, "/analysis/details?account=1001&campaign=9001&period=7d");
   await expect(panel().getByRole("heading", { name: "Ask AI: Zimowa wyprzedaż" })).toBeVisible();
   await expect(panel().getByRole("combobox", { name: t.period })).toHaveText(/\d/);
-  await button(t.new).click();
+  // The conversation this browser had open is the one just removed: a new one is there.
+  await expect(panel().getByText(t.startersTitle)).toBeVisible();
   await ask("From the analysis");
   await ready("From the analysis");
   expect(value("select until - since from campaign_chat_turn where question = 'From the analysis';")).toBe("6");
