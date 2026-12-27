@@ -1,8 +1,8 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 // scripts/gate.sh itself, in a repository of its own, with stand-ins for Docker, pnpm and the browsers' network. `DO` says
 // what goes wrong, `STATE` holds what Docker "has". Each way to a false green, or to something left behind, that was found.
@@ -113,11 +113,18 @@ function repository(name: string) {
 }
 const PRUNED = "buildx --builder default prune -f --max-used-space 3GB\n";
 const until = async (what: () => boolean) => {
+  const began = performance.now();
   for (let i = 0; i < 400 && !what(); i++) await new Promise((later) => setTimeout(later, 50));
-  expect(what()).toBe(true);
+  expect(what(), `waited for it for ${Math.round(performance.now() - began)} ms`).toBe(true);
 };
 
 describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { timeout: 60_000 }, () => {
+  // Some of these wait or measure: one that is red once on a busy machine says which it was and how long it took.
+  beforeEach(({ task, onTestFailed }) => {
+    const began = performance.now();
+    onTestFailed(() => console.error(`red after ${Math.round(performance.now() - began)} ms, load ${loadavg()[0].toFixed(1)}: ${task.name}`));
+  });
+
   it("ends green on the commit, and leaves only its logs", async ({ expect }) => {
     const repo = repository("green");
     // Left by a gate the machine went down with.
