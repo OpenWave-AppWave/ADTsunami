@@ -159,8 +159,6 @@
     "changes": "Historia zmian",
     "compare": "Porównanie",
     "manager": "Menedżer AI",
-    "approvals": "Do potwierdzenia",
-    "approvalsWaiting": "{count, plural, one {# zmiana do potwierdzenia} few {# zmiany do potwierdzenia} many {# zmian do potwierdzenia} other {# zmiany do potwierdzenia}}",
     "forms": "Formularze",
     "analysis": "Analiza",
     "analysisDetails": "Analiza: szczegóły",
@@ -380,13 +378,11 @@
         "read": "Odczyt wyników i leadów",
         "pii:read": "Dane osobowe leadów",
         "write": "Zmiany leadów",
-        "propose": "Proponowanie zmian leadów",
         "mcp": "Asystent AI (MCP)"
       },
       "scopeHelp": {
         "pii:read": "Imiona i nazwiska, e-maile, telefony, odpowiedzi z formularzy, notatki oraz nazwiska członków zespołu. Bez tej zgody są pomijane.",
-        "write": "Etap, wartość, spotkanie, następny kontakt, notatki i kontakty. Nigdy kampanie, budżety ani ustawienia.",
-        "propose": "Notatki, kontakty, następny kontakt i etap. Nic się nie zmieni, dopóki ktoś z zespołu tego nie zatwierdzi."
+        "write": "Etap, wartość, spotkanie, następny kontakt, notatki i kontakty. Nigdy kampanie, budżety ani ustawienia."
       },
       "name": "Nazwa",
       "nameHelp": "Gdzie klucz będzie używany. W historii leada widać ją jako autora zmian.",
@@ -442,7 +438,7 @@
         "disconnect": "Odłącz",
         "disconnectNamed": "Odłącz {client}, połączenie: {name}",
         "disconnectTitle": "Odłączyć {client}?",
-        "disconnectBody": "Przestanie działać od razu, a jego oczekujące propozycje zostaną zamknięte. Żeby połączyć go ponownie, zaloguj się z poziomu asystenta.",
+        "disconnectBody": "Przestanie działać od razu. Żeby połączyć go ponownie, zaloguj się z poziomu asystenta.",
         "disconnected": "Asystent odłączony."
       }
     },
@@ -2619,7 +2615,14 @@
         "sent": "{name}: jest już w Hydrophone",
         "sending": "{name}: właśnie się wysyła",
         "empty": "{name}: brak nazwiska, e-maila i telefonu",
-        "deleted": "{name}: usunięto w Hydrophone"
+        "deleted": "{name}: usunięto w Hydrophone",
+        "person_deleted": "{name}: tę osobę usunięto w Hydrophone {date}, więc nie przyjmie on tego leada ponownie"
+      },
+      "erasedThere": {
+        "title": "Usunięte w Hydrophone",
+        "body": "Po wysłaniu dane tej osoby znów będą w Hydrophone. Bez zaznaczenia nie wyjdą.",
+        "when": "Tę osobę usunięto w Hydrophone {date}.",
+        "anyway": "Wyślij mimo to: {name}"
       },
       "noName": "lead bez nazwy",
       "cancel": "Anuluj",
@@ -2651,6 +2654,7 @@
         "not_connected": "Hydrophone nie jest połączony. Połącz go w Integracjach.",
         "nothing_to_send": "Żadnego z tych leadów nie da się już wysłać. Być może ktoś właśnie je wysłał.",
         "erased_here": "Szansę albo osobę usunięto w Hydrophone, więc nie przyjmie on tego leada ponownie.",
+        "erased_there": "Tę osobę usunięto w Hydrophone, a nikt nie wybrał, żeby wysłać ją mimo to, więc nic nie wyszło. Obejrzyj leada jeszcze raz i zdecyduj.",
         "target_missing": "Wybranego lejka, etapu albo opiekuna nie ma już w Hydrophone. Wybierz ponownie.",
         "unsupported": "Ta wersja Hydrophone nie przyjmuje jeszcze leadów. Zaktualizuj ją.",
         "invalid": "Hydrophone nie umie odczytać tego leada.",
@@ -2723,6 +2727,11 @@
       "basisHelp": "Na przykład zgodę albo jej własne zapytanie. Twoje nazwisko i czas zapisują się w obu aplikacjach.",
       "notAccepting": "MailOcean nie przyjmuje teraz osób z ADTsunami. Włącz to w MailOcean, w karcie tego połączenia.",
       "noCampaigns": "W MailOcean nie ma kampanii, do której można kogoś dodać. Najpierw utwórz ją tam.",
+      "erasedThere": {
+        "never": "Tę osobę usunięto w MailOcean {date}, więc nie da się jej dodać stąd ponownie.",
+        "when": "Tę osobę usunięto w MailOcean {date}.",
+        "anyway": "Dodaj mimo to: jej dane znów będą w MailOcean"
+      },
       "cancel": "Anuluj",
       "close": "Zamknij",
       "confirm": "Dodaj do kampanii",
@@ -2747,6 +2756,7 @@
         "campaign_state_changed": "Kampanię uruchomiono albo zatrzymano po tym, jak ją obejrzano, więc nikogo nie dodano. Sprawdź jeszcze raz i potwierdź.",
         "needs_ai_line": "Ta kampania potrzebuje zdania od AI dla każdej osoby. Dodaj i przygotuj tę osobę w MailOcean.",
         "erased_here": "Tę osobę usunięto w MailOcean, więc nie da się jej dodać stąd ponownie.",
+        "erased_there": "Tę osobę usunięto w MailOcean, a nikt nie wybrał, żeby dodać ją mimo to, więc nic nie wyszło. Obejrzyj leada jeszcze raz i zdecyduj.",
         "erased": "Dane osobowe leada usunięto, zanim został wysłany.",
         "invalid": "MailOcean nie umie odczytać tego leada.",
         "unsupported": "Ta wersja MailOcean nie przyjmuje jeszcze leadów. Zaktualizuj ją.",
@@ -4878,72 +4888,6 @@
     "error": "Nie udało się odtworzyć nagrania. Odśwież stronę albo pobierz plik.",
     "seekTo": "Odtwórz od {time}"
   },
-  "approvals": {
-    "title": "Do potwierdzenia",
-    "description": "Zmiany leadów zaproponowane przez asystentów AI oraz osoby usunięte w innej aplikacji Ocean. Nic się nie zmieni, dopóki ktoś z zespołu nie zdecyduje.",
-    "empty": {
-      "title": "Nic do potwierdzenia",
-      "body": "Asystenci AI mogą proponować zmiany leadów: każda czeka tutaj 14 dni. Czekają tu też osoby usunięte w Hydrophone albo MailOcean, dopóki ktoś nie zdecyduje.",
-      "action": "Podłącz asystenta"
-    },
-    "more": "Widać {shown} najdłużej czekających z {total}. Zdecyduj o nich, aby zobaczyć resztę.",
-    "from": "{name}, {date}",
-    "until": "czeka do {date}",
-    "lead": "Lead: {name}",
-    "noName": "bez nazwy",
-    "kinds": {
-      "note": "Dodaj notatkę",
-      "contact": "Zapisz kontakt",
-      "follow_up": "Zaplanuj następny kontakt",
-      "stage": "Zmień etap"
-    },
-    "facts": {
-      "note": "Notatka",
-      "contact": "Kontakt",
-      "next": "Następny kontakt",
-      "stage": "Etap",
-      "value": "Wartość transakcji",
-      "meeting": "Spotkanie"
-    },
-    "change": "{before} → {after}",
-    "none": "brak",
-    "blocked": {
-      "changed": "Lead zmienił się od czasu tej propozycji, więc nie da się jej już zastosować. Poproś asystenta, żeby spojrzał na leada jeszcze raz.",
-      "gone": "Usunięto leada albo dane tej osoby, więc propozycji nie da się już zastosować.",
-      "invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin.",
-      "managed": "Etap tego leada prowadzi teraz Hydrophone, więc propozycji nie da się już zastosować. Zmień go w Hydrophone."
-    },
-    "approve": "Zatwierdź",
-    "reject": "Odrzuć",
-    "dismiss": "Usuń z listy",
-    "approveNamed": "Zatwierdź: {what}, {lead}",
-    "rejectNamed": "Odrzuć: {what}, {lead}",
-    "dismissNamed": "Usuń z listy: {what}, {lead}",
-    "approved": "Zmiana zapisana.",
-    "rejected": "Propozycja odrzucona.",
-    "dismissed": "Propozycja usunięta z listy.",
-    "errors": {
-      "proposal_decided": "Ktoś już zdecydował o tej propozycji albo wygasła.",
-      "proposal_changed": "Lead zmienił się od czasu tej propozycji. Nic nie zapisano, a propozycja jest zamknięta.",
-      "proposal_gone": "Usunięto leada albo dane tej osoby. Nic nie zapisano, a propozycja jest zamknięta.",
-      "proposal_outdated": "Lead zmienił się, gdy patrzysz na propozycję. Sprawdź zmianę jeszcze raz i zdecyduj.",
-      "proposal_invalid": "Tej propozycji nie da się już zastosować, na przykład dlatego, że minął termin. Nic nie zapisano, a propozycja jest zamknięta.",
-      "proposal_managed": "Etap tego leada prowadzi teraz Hydrophone. Nic nie zapisano, a propozycja jest zamknięta."
-    },
-    "nothing": "Lead już tak wygląda.",
-    "erasure": {
-      "title": "Usunięto w {app}",
-      "body": "Ktoś usunął dane tej osoby w {app}. Jej lead nadal jest tutaj. Jeśli osoba prosiła o usunięcie danych, usuń je także tu.",
-      "erase": "Usuń też tutaj",
-      "eraseNamed": "Usuń też tutaj: {name}",
-      "keep": "Zostaw",
-      "keepNamed": "Zostaw: {name}",
-      "confirmTitle": "Usunąć też tutaj dane: {name}?",
-      "confirmBody": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, notatki i nagrania rozmów znikną od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają do statystyk.",
-      "erased": "Dane osobowe leada zostały usunięte.",
-      "kept": "Lead zostaje tutaj."
-    }
-  },
   "oauth": {
     "pageTitle": "Połącz asystenta",
     "title": "Połączyć {client} z ADTsunami?",
@@ -4955,8 +4899,6 @@
     "access": "Co może robić",
     "read": "Odczyt wyników i leadów",
     "readHelp": "Imiona i nazwiska, e-maile, telefony i numery kont dostaje jako tokeny; część może się przedostać w notatkach.",
-    "propose": "Proponowanie zmian leadów",
-    "proposeHelp": "Notatki, kontakty, następny kontakt i etap. Nic się nie zmieni, dopóki ktoś z zespołu tego nie potwierdzi.",
     "until": "Działa, dopóki ktoś go nie odłączy w Integracjach, Twoje hasło nie zostanie zresetowane albo nie minie 30 dni bez użycia. Nigdy nie rusza kampanii, budżetów ani ustawień.",
     "allow": "Połącz",
     "deny": "Anuluj",

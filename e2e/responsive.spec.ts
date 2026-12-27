@@ -57,7 +57,6 @@ function pages() {
     "/winners",
     "/alerts",
     "/changes",
-    "/approvals",
     "/generator",
     "/generator/new",
     // A step an ad has not reached shows the one it has.

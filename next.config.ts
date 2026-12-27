@@ -14,9 +14,13 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
   // Next.js brings the library of that optimizer all the same, 19 MB of the image.
   outputFileTracingExcludes: { "**": ["node_modules/.pnpm/sharp@*/**", "node_modules/.pnpm/@img+*/**"] },
-  // The former publish wizard is the fourth step of an ad (feature 024).
   async redirects() {
-    return [{ source: "/generator/:id/publish", destination: "/generator/:id?step=place", permanent: false }];
+    return [
+      // The former publish wizard is the fourth step of an ad (feature 024).
+      { source: "/generator/:id/publish", destination: "/generator/:id?step=place", permanent: false },
+      // "To confirm" is gone (feature 034); assistants gave its address to people.
+      { source: "/approvals", destination: "/", permanent: false },
+    ];
   },
   async headers() {
     return [

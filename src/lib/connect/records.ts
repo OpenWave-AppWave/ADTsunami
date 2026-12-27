@@ -1,6 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, max, ne, or, type SQLWrapper, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { ad, appConnection, campaign, externalRef, lead, oceanOutbox, user } from "@/db/schema";
+import { ad, appConnection, campaign, externalRef, lead, oceanOutbox, type PeerApp, user } from "@/db/schema";
 import { db } from "@/lib/db";
 import { cut, type EventData, sameOrigin, toMinor } from "@/lib/ocean/contract";
 import { resolved } from "@/lib/leads";
@@ -52,6 +53,35 @@ export async function composeLeads(ids: string[], conn: Tx | typeof db = db): Pr
 
 /** Fingerprints of what a member saw, the current key's first: a lead that changed before the confirmation goes back to them. */
 export const printsOf = (composed: Composed): string[] => derivedKeys("ocean_outbox").map((key) => fingerprint(key, composed));
+
+/**
+ * That an app erased a lead's person. `own`: as this very lead, which it refuses for good (`erased_here`); otherwise as
+ * another lead with the same email or phone, and this one it would take, with the person made anew.
+ */
+export type ErasedThere = { at: Date; own: boolean };
+
+const digits = (phone: SQLWrapper) => sql`nullif(right(regexp_replace(${phone}, '\\D', '', 'g'), 9), '')`;
+const folded = (email: SQLWrapper) => sql`nullif(lower(trim(${email})), '')`;
+
+/** The leads whose person the app that is connected now has erased, and when it last did. */
+export async function erasedThere(app: PeerApp, leadIds: string[], conn: Tx | typeof db = db): Promise<Map<string, ErasedThere>> {
+  if (!leadIds.length) return new Map();
+  const gone = alias(lead, "gone");
+  const rows = await conn
+    .select({ id: lead.id, at: max(externalRef.erasedAt), own: sql<boolean>`bool_or(${gone.id} = ${lead.id})` })
+    .from(externalRef)
+    .innerJoin(appConnection, and(eq(appConnection.id, externalRef.connectionId), eq(appConnection.app, app), eq(appConnection.state, "active")))
+    .innerJoin(gone, eq(gone.id, externalRef.localId))
+    .innerJoin(lead, or(eq(lead.id, gone.id), eq(folded(lead.email), folded(gone.email)), eq(digits(lead.phone), digits(gone.phone))))
+    // A deal can be deleted without its person.
+    .where(and(isNotNull(externalRef.erasedAt), ne(externalRef.remoteType, "deal"), inArray(lead.id, leadIds)))
+    .groupBy(lead.id);
+  return new Map(rows.map(({ id, at, own }) => [id, { at: at as Date, own }]));
+}
+
+/** Why a lead may not go to an app that erased its person; `seen`: the erasure a member saw and sent the lead in spite of. */
+export const refusal = (gone: ErasedThere | undefined, seen: unknown): "erased_here" | "erased_there" | null =>
+  !gone ? null : gone.own ? "erased_here" : gone.at.toISOString() === seen ? null : "erased_there";
 
 /** The deal as Hydrophone last told; `problem`: what keeps the lead from following it. */
 export const dealStatus = z.object({ stage: z.string(), state: z.enum(["open", "won", "lost"]), problem: z.enum(["value"]).nullable() });

@@ -86,9 +86,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   Idempotency-Key applies once), `mcp.ts` (the tools of `/api/mcp`: the API's reads with personal fields marked),
   `people.ts` (`leadSubjects`: whose data a lead's texts must hide; which answers are personal: `ocean/answers.ts`; an answer
   whose question may be cut or says nothing is hidden, `answerFor`),
-  `tokens.ts` (`pii_token`: values encrypted, deleted with the lead), `proposals.ts` ("To confirm", `/approvals`: an
-  assistant never writes, it proposes; `ocean_proposal.params` keeps tokens, a member approves at the version the
-  assistant read), `connections.ts` (pairing with Hydrophone and MailOcean: a one-time code, a question back, a secret
+  `tokens.ts` (`pii_token`: values encrypted, deleted with the lead), `connections.ts` (pairing with Hydrophone and MailOcean: a one-time code, a question back, a secret
   per direction), `events.ts` (their signed events: `/api/v1/connections/{pair,events}`), `peer.ts` (`OWN_URL` and the
   only client to a member-supplied app address). It reads our database and changes leads only: what it may import is listed by name in
   `imports.test.ts` (constitution IV). A field with personal data is marked `piiField`.
@@ -101,10 +99,16 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   once per id whatever it says, and an older one changes nothing. `enroll.ts` adds one lead to a campaign in MailOcean,
   only with a member's own statement that the team may email the person, and with the campaign's state they saw. A new
   type of event is a handler in `outbox.ts`: how it is composed at each attempt and what its answer changes. Erasing a lead
-  tells every app that got it, by ids (`erasure-out.ts`, inside `eraseLead`, and every minute in the worker for apps that were disconnected); a person erased there becomes a question
-  under "To confirm" (`erasure.ts`, `erasure_request`), never an erasure by itself. `recordings.ts`: call recordings a
+  tells every app that got it, by ids (`erasure-out.ts`, inside `eraseLead`, and every minute in the worker for apps that were disconnected); a person erased there leaves only a
+  trace here (`erasure.ts`: `external_ref.erased_at`, one row of the type `erased` per lead): the lead stays and nobody is told. Whatever sends a person asks
+  `erasedThere` (`records.ts`), at the press, when it saves and again in the worker: the lead the app had is refused, another one with the same email or
+  phone goes only by a member's own tick (`refusal`). `recordings.ts`: call recordings a
   member picked go after their lead; the event describes them, Hydrophone fetches the file in signed 16 MB parts
   (`/api/v1/connections/files`, only what was sent to it, until it says it has it).
+  Gone since feature 034: the page "To confirm" (`/approvals` leads to the start page), proposals of AI assistants and questions about
+  people erased elsewhere. Assistants only read: no tool of `mcp.ts` is of the kind "propose", new keys and consents have no `write`, older ones
+  lose it at each call (`authenticateKey`, `authenticateGrant`), and `authRoute` takes it out of what a client asks for. Nothing writes
+  `ocean_proposal` and `erasure_request`; what deletes or closes their rows, and the copy in `queueErasures`, goes with the tables in a later release.
 - `src/worker`: pg-boss worker (`ads-refresh` and `ad-writing` at once after a member's click, `ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
   `notifications` tick).

@@ -128,7 +128,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   datę ważności; bez osobnej zgody klucz nie dostaje danych osobowych. Przez API można pracować na leadach, nigdy na
   kampaniach, budżetach ani ustawieniach.
 - Serwer MCP dla Claude i innych asystentów. Czytają wyniki i leady, ale nazwiska i dane kontaktowe dostają tylko jako
-  tokeny; Twój zespół odkodowuje je w panelu. Mogą proponować zmiany leadów, które zespół zatwierdza albo odrzuca.
+  tokeny; Twój zespół odkodowuje je w panelu. Tylko czytają i niczego nie zmienią.
 
 ## Jak to działa
 
@@ -342,7 +342,7 @@ claude mcp add --transport http adtsunami https://ads.example.com/api/mcp
 Potem wpisz w Claude Code `/mcp` i wybierz logowanie. Twój adres musi być publiczny i używać https; pod
 zwykłym `http` asystenci łączą się tylko kluczem.
 
-- Pytanie pojawia się przy każdym łączeniu. Proponowanie zmian leadów jest wyłączone, dopóki go nie zaznaczysz.
+- Pytanie pojawia się przy każdym łączeniu. Asystent może tylko czytać.
 - **Integracje → Połączeni asystenci** pokazuje wszystkich. Każdy członek zespołu może odłączyć dowolnego, od razu. Reset
   hasła albo dezaktywacja członka odłącza jego asystentów.
 - Inni asystenci używają klucza: utwórz klucz **Dla asystenta AI (MCP)** i wysyłaj go jako `Authorization: Bearer ocn_adtsunami_…`.
@@ -355,10 +355,9 @@ zwykłym `http` asystenci łączą się tylko kluczem.
 - Klucz dla asystenta otwiera tylko `/api/mcp`, a klucz API go nie otwiera. Nie dawaj asystentowi klucza API: z nim
   zobaczy prawdziwe dane osób.
 - Żeby znaleźć osobę, asystent musi podać całe imię i nazwisko, e-mail lub telefon albo token.
-- Z uprawnieniem **Proponowanie zmian leadów** asystent może zaproponować notatkę, kontakt, następny kontakt albo etap.
-  Każda propozycja czeka 14 dni w **Do potwierdzenia**. Zmiana wchodzi dopiero po zatwierdzeniu przez kogoś z zespołu,
-  a etap i następny kontakt tylko wtedy, gdy lead się od tego czasu nie zmienił. Asystenci nigdy nie ruszają kampanii, budżetów ani ustawień.
-- Usunięcie danych osobowych leada kasuje jego tokeny i propozycje.
+- Asystenci niczego nie zmieniają: ani leadów, ani kampanii, budżetów i ustawień. Klucze i asystenci, którzy we
+  wcześniejszej wersji mogli proponować zmiany leadów, działają dalej, ale tylko do odczytu.
+- Usunięcie danych osobowych leada kasuje jego tokeny.
 
 ### Inne aplikacje Ocean
 
@@ -382,7 +381,9 @@ w drugiej wklejasz go razem z adresem pierwszej. Kod działa raz, tylko dla tego
 - Nagrania rozmów trafiają do Hydrophone tylko po wybraniu: w oknie wysyłki albo pojedynczo przy nagraniu, razem z
   transkrypcją i podsumowaniem. Hydrophone pobiera plik i zachowuje własną kopię.
 - **Usuń dane osobowe** przy leadzie zawiadamia też aplikacje, które go dostały, i ktoś decyduje tam o usunięciu. Osoba
-  usunięta w Hydrophone albo MailOcean pojawia się w **Do potwierdzenia**: usuwasz ją też tutaj albo zostawiasz.
+  usunięta w Hydrophone albo MailOcean zostaje tu leadem i nikt nie dostaje o tym informacji. Kto wysyła ją tam
+  ponownie, widzi, kiedy ją usunięto: tego samego leada tamta aplikacja już nie przyjmie, a inny lead z tym samym
+  e-mailem lub telefonem wyjdzie tylko po zaznaczeniu.
 
 ### Slack i powiadomienia
 

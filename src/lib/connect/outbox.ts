@@ -12,7 +12,7 @@ import { knownCode, noteOutcome, peerOf } from "./connections";
 import { composeEnrolment, storeEnrolment } from "./enroll";
 import { client } from "./peer";
 import { composeRecording, queueRecordings } from "./recordings";
-import { actorOf, composeLeads, linkFrom } from "./records";
+import { actorOf, composeLeads, erasedThere, linkFrom, refusal } from "./records";
 
 // Sends the events waiting in `ocean_outbox` (contract §4). A row is claimed with a lease and its attempt counted before
 // anything is sent; what the answer changes here is stored together with the row's end.
@@ -53,7 +53,9 @@ const HANDLERS: { [T in SentType]: Handler<T> } = {
   "record.send": {
     compose: async (row) => {
       const composed = (await composeLeads([row.subjectId])).get(row.subjectId);
-      return composed ? { ...composed, target: row.params.target as EventData<"record.send">["target"] } : "erased";
+      if (!composed) return "erased";
+      // Hydrophone may have told us of an erasure since the member confirmed.
+      return refusal((await erasedThere("hydrophone", [row.subjectId])).get(row.subjectId), row.params.erasedThere) ?? { ...composed, target: row.params.target as EventData<"record.send">["target"] };
     },
     store: async (tx, row, baseUrl, result) => {
       if (!(await sent(tx, row, baseUrl, result))) return null;

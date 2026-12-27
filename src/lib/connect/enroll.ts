@@ -11,7 +11,7 @@ import { fingerprint } from "@/lib/ocean/signature";
 import { derivedKeys } from "@/lib/secrets";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { activeConnection, ask, noteOutcome, peerOf } from "./connections";
-import { composeLeads, line, linkFrom } from "./records";
+import { composeLeads, erasedThere, line, linkFrom, refusal } from "./records";
 
 // Adding a lead's person to a campaign in MailOcean: one at a time, and only by a member who says the team may email them.
 
@@ -37,7 +37,7 @@ async function personOf(leadId: string, conn: Tx | typeof db = db): Promise<{ ok
 /** Covers the texts too: another text is another statement. Without any, the print stays what it was before there were texts. */
 const printsOf = ({ leaves, texts }: Seen) => derivedKeys("ocean_outbox").map((key) => fingerprint(key, texts.some((text) => text !== null) ? { ...leaves, texts } : leaves));
 
-export type EnrolPreview = { connectionId: string; print: string; person: Leaving["person"]; consents: { /** The whole text the person read, or Meta's key. */ text: string; checked: boolean }[]; url: string; accepts: boolean; campaigns: { id: string; name: string; state: EnrolState }[] };
+export type EnrolPreview = { connectionId: string; print: string; person: Leaving["person"]; consents: { /** The whole text the person read, or Meta's key. */ text: string; checked: boolean }[]; url: string; accepts: boolean; campaigns: { id: string; name: string; state: EnrolState }[]; /** MailOcean erased this person; `never`: it does not take them again as this lead. */ erasedThere: { at: string; never: boolean } | null };
 
 /** What would leave, and MailOcean's campaigns as they are now. */
 export async function previewEnrolment(leadId: unknown): Promise<Result<EnrolPreview>> {
@@ -52,7 +52,8 @@ export async function previewEnrolment(leadId: unknown): Promise<Result<EnrolPre
   const error = await noteOutcome(connection.id, answer);
   if (answer.kind !== "delivered" || answer.result.kind !== "campaigns") return { ok: false, error: error ?? "bad_reply" };
   const { leaves, texts } = person.seen;
-  return { ok: true, connectionId: connection.id, print: printsOf(person.seen)[0], person: leaves.person, consents: leaves.consents.map((c, i) => ({ text: texts[i] ?? c.key, checked: c.checked })), url: leaves.url, accepts: answer.result.accepts, campaigns: answer.result.campaigns };
+  const gone = (await erasedThere("mailocean", [id.data])).get(id.data);
+  return { ok: true, erasedThere: gone ? { at: gone.at.toISOString(), never: gone.own } : null, connectionId: connection.id, print: printsOf(person.seen)[0], person: leaves.person, consents: leaves.consents.map((c, i) => ({ text: texts[i] ?? c.key, checked: c.checked })), url: leaves.url, accepts: answer.result.accepts, campaigns: answer.result.campaigns };
 }
 
 const confirmation = z.object({
@@ -62,6 +63,8 @@ const confirmation = z.object({
   campaign: z.object({ id: DATA["campaign.enroll"].shape.campaignId, name: z.string().max(500), state: DATA["campaign.enroll"].shape.expectedState }),
   // The member's own statement; without it nothing leaves.
   basis: z.literal(true),
+  // When MailOcean erased this person, as the member saw it and chose to add them all the same.
+  erasedThere: z.iso.datetime().nullable().default(null),
 });
 export type EnrolConfirmation = z.input<typeof confirmation>;
 
@@ -79,6 +82,8 @@ export async function enrolLead(memberId: string, input: unknown): Promise<Resul
     const person = await personOf(leadId, tx);
     if (!person.ok) return person;
     if (!printsOf(person.seen).includes(print)) return { ok: false, error: "changed_since" };
+    const refused = refusal((await erasedThere("mailocean", [leadId], tx)).get(leadId), parsed.data.erasedThere);
+    if (refused) return { ok: false, error: refused };
     const [waiting] = await tx
       .select({ id: oceanOutbox.id })
       .from(oceanOutbox)
@@ -86,7 +91,7 @@ export async function enrolLead(memberId: string, input: unknown): Promise<Resul
     if (waiting) return { ok: false, error: "already_sending" };
     const now = new Date();
     const name = line(campaign.name, 300) ?? campaign.id;
-    await tx.insert(oceanOutbox).values({ id: randomUUID(), connectionId, type: "campaign.enroll", subjectType: "lead", subjectId: leadId, params: { campaignId: campaign.id, campaignName: name, expectedState: campaign.state, confirmedAt: now.toISOString(), print }, actorId: memberId, occurredAt: now, nextAttemptAt: now });
+    await tx.insert(oceanOutbox).values({ id: randomUUID(), connectionId, type: "campaign.enroll", subjectType: "lead", subjectId: leadId, params: { campaignId: campaign.id, campaignName: name, expectedState: campaign.state, confirmedAt: now.toISOString(), print, erasedThere: parsed.data.erasedThere }, actorId: memberId, occurredAt: now, nextAttemptAt: now });
     await tx.insert(leadEvent).values({ leadId, type: "sent", actorId: memberId, toValue: "mailocean", body: name, createdAt: now });
     return { ok: true };
   });
@@ -94,7 +99,7 @@ export async function enrolLead(memberId: string, input: unknown): Promise<Resul
   return result;
 }
 
-const stored = z.object({ campaignId: z.string(), campaignName: z.string(), expectedState: DATA["campaign.enroll"].shape.expectedState, confirmedAt: z.string(), print: z.string() });
+const stored = z.object({ campaignId: z.string(), campaignName: z.string(), expectedState: DATA["campaign.enroll"].shape.expectedState, confirmedAt: z.string(), print: z.string(), erasedThere: z.string().nullable().default(null) });
 
 /**
  * The event's data at each attempt, or why it may not go any more. The state of the campaign stays the one the member saw,
@@ -105,6 +110,8 @@ export async function composeEnrolment(row: { subjectId: string; params: Record<
   if (!params.success) return "invalid";
   const person = await personOf(row.subjectId);
   if (!person.ok) return person.error === "not_found" ? "erased" : person.error;
+  const refused = refusal((await erasedThere("mailocean", [row.subjectId])).get(row.subjectId), params.data.erasedThere);
+  if (refused) return refused;
   if (!printsOf(person.seen).includes(params.data.print)) return "changed_since";
   return { ...person.seen.leaves, campaignId: params.data.campaignId, expectedState: params.data.expectedState, basis: { confirmed: true, confirmedAt: params.data.confirmedAt } };
 }

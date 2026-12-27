@@ -66,7 +66,14 @@ export function SendToHydrophone({ ids, label, variant = "secondary", onSent }: 
 function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: number) => void }) {
   const t = useTranslations("leads.send");
   const errorText = useErrorText("leads.send");
+  const format = useFormatter();
+  const day = (at: string | null) => (at ? format.dateTime(new Date(at), { dateStyle: "medium" }) : "");
   const { leads, left, pipelines, members, target } = preview;
+  // Hydrophone erased these people: they go only when the member ticks them.
+  const erased = leads.filter((l) => l.erasedThere);
+  const [anyway, setAnyway] = useState<ReadonlySet<string>>(new Set());
+  const going = leads.filter((l) => !l.erasedThere || anyway.has(l.ref.id));
+  const shown = leads.length === 1 ? leads : going;
   const [pipelineId, setPipelineId] = useState(() => (pipelines.find((p) => p.id === target?.pipelineId) ?? pipelines[0])?.id ?? "");
   const stages = pipelines.find((p) => p.id === pipelineId)?.stages ?? [];
   const [stageId, setStageId] = useState(target?.stageId ?? "");
@@ -75,6 +82,12 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
   const [ownerId, setOwnerId] = useState(() => members.find((m) => m.id === target?.ownerId)?.id ?? "");
   // Nothing is ticked beforehand: a recording of a call leaves only when someone means it to.
   const [recordings, setRecordings] = useState<ReadonlySet<string>>(new Set());
+  const toggled = (now: ReadonlySet<string>, id: string, on: boolean) => {
+    const next = new Set(now);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  };
   const facts = (l: Shown) => (
     <div className="grid gap-5">
       <LeadFacts lead={l} />
@@ -86,14 +99,7 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
               <Checkbox
                 className="mt-0.5"
                 checked={recordings.has(r.id)}
-                onChange={(e) =>
-                  setRecordings((now) => {
-                    const next = new Set(now);
-                    if (e.target.checked) next.add(r.id);
-                    else next.delete(r.id);
-                    return next;
-                  })
-                }
+                onChange={(e) => setRecordings((now) => toggled(now, r.id, e.target.checked))}
               />
               <span className="grid min-w-0 gap-0.5">
                 <span className="[overflow-wrap:anywhere]">{r.fileName}</span>
@@ -107,15 +113,30 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
   );
   const [pending, start] = useLongTask();
   const [error, setError] = useState<string>();
-  const ready = leads.length > 0 && pipelineId !== "" && stage !== "";
+  const ready = going.length > 0 && pipelineId !== "" && stage !== "";
   return (
     <AlertDialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-xl!">
       <AlertDialogHeader>
-        <AlertDialogTitle>{t("title", { count: leads.length })}</AlertDialogTitle>
+        <AlertDialogTitle>{t("title", { count: going.length || leads.length })}</AlertDialogTitle>
         <AlertDialogDescription>{leads.length ? t("body") : t("nothing")}</AlertDialogDescription>
       </AlertDialogHeader>
       {/* Scrolls on its own, so the confirmation stays in sight however much leaves. */}
       <div className="-mx-6 grid content-start gap-5 overflow-y-auto px-6" tabIndex={0} role="region" aria-label={t("what")}>
+        {erased.length > 0 && (
+          <fieldset className="grid gap-1 text-sm">
+            <legend className="mb-1 font-medium">{t("erasedThere.title")}</legend>
+            <p className="text-text-secondary">{t("erasedThere.body")}</p>
+            {erased.map((l) => (
+              <label key={l.ref.id} className="flex min-h-8 cursor-pointer items-start gap-3 py-1 pointer-coarse:min-h-11">
+                <Checkbox className="mt-0.5" checked={anyway.has(l.ref.id)} onChange={(e) => setAnyway((now) => toggled(now, l.ref.id, e.target.checked))} />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="[overflow-wrap:anywhere]">{t("erasedThere.anyway", { name: l.person.name ?? l.person.email ?? l.person.phone ?? t("noName") })}</span>
+                  <span className="text-text-secondary">{t("erasedThere.when", { date: day(l.erasedThere) })}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         {leads.length > 0 && !pipelines.length && <p className="text-sm text-text-secondary">{t("noPipelines")}</p>}
         {leads.length > 0 && pipelines.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
@@ -133,12 +154,12 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
             </div>
           </div>
         )}
-        {leads.length === 1 ? (
-          facts(leads[0])
+        {shown.length === 1 ? (
+          facts(shown[0])
         ) : (
-          leads.length > 1 && (
+          shown.length > 1 && (
             <ul className="grid divide-y divide-border border-y border-border">
-              {leads.map((l) => (
+              {shown.map((l) => (
                 <li key={l.ref.id}>
                   <details className="group/lead py-1">
                     <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
@@ -159,7 +180,7 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
             <ul className="grid gap-0.5 text-text-secondary">
               {left.map((l) => (
                 <li key={l.id} className="[overflow-wrap:anywhere]">
-                  {t(`reasons.${l.reason}`, { name: l.name ?? t("noName") })}
+                  {t(`reasons.${l.reason}`, { name: l.name ?? t("noName"), date: day(l.erasedThere) })}
                 </li>
               ))}
             </ul>
@@ -178,13 +199,13 @@ function SendDialog({ preview, onDone }: { preview: SendPreview; onDone: (sent: 
               onClick={() =>
                 start(async () => {
                   setError(undefined);
-                  const result = await sendLeadsAction({ connectionId: preview.connectionId, leads: leads.map((l) => ({ id: l.ref.id, print: l.print, recordings: l.recordings.filter((r) => recordings.has(r.id)).map((r) => r.id) })), target: { pipelineId, stageId: stage, ownerId: ownerId || null } });
+                  const result = await sendLeadsAction({ connectionId: preview.connectionId, leads: going.map((l) => ({ id: l.ref.id, print: l.print, recordings: l.recordings.filter((r) => recordings.has(r.id)).map((r) => r.id), erasedThere: l.erasedThere })), target: { pipelineId, stageId: stage, ownerId: ownerId || null } });
                   if (result.ok) onDone(result.sent);
                   else setError(errorText(result.error));
                 })
               }
             >
-              {t("confirm", { count: leads.length })}
+              {t("confirm", { count: going.length || leads.length })}
             </Button>
           )}
         </AlertDialogFooter>

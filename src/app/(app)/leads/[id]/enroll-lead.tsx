@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Facts } from "@/components/facts";
 import { FormMessage } from "@/components/form-message";
@@ -58,13 +58,16 @@ export function EnrolLead({ id }: { id: string }) {
 function EnrolDialog({ leadId, preview, onDone }: { leadId: string; preview: EnrolPreview; onDone: () => void }) {
   const t = useTranslations("leads.enroll");
   const errorText = useErrorText("leads.enroll");
-  const { campaigns, person, consents, accepts } = preview;
+  const format = useFormatter();
+  const { campaigns, person, consents, accepts, erasedThere } = preview;
+  const date = erasedThere && format.dateTime(new Date(erasedThere.at), { dateStyle: "medium" });
   const [campaignId, setCampaignId] = useState("");
   const campaign = campaigns.find((c) => c.id === campaignId);
   const [basis, setBasis] = useState(false);
+  const [anyway, setAnyway] = useState(false);
   const [pending, start] = useLongTask();
   const [error, setError] = useState<string>();
-  const closed = !accepts ? t("notAccepting") : !campaigns.length ? t("noCampaigns") : null;
+  const closed = date && erasedThere?.never ? t("erasedThere.never", { date }) : !accepts ? t("notAccepting") : !campaigns.length ? t("noCampaigns") : null;
   const facts = [
     [t("facts.name"), person.name],
     [t("facts.email"), person.email],
@@ -100,6 +103,17 @@ function EnrolDialog({ leadId, preview, onDone }: { leadId: string; preview: Enr
       </div>
       <div className="grid gap-3">
         {/* Outside the scrolled part: nobody should miss what they are stating. */}
+        {!closed && date && (
+          <label className="flex min-h-8 cursor-pointer items-start gap-3 text-sm pointer-coarse:min-h-11">
+            <Checkbox className="mt-0.5" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} aria-describedby="enrol-erased" />
+            <span className="grid gap-1">
+              <span className="font-medium">{t("erasedThere.anyway")}</span>
+              <span id="enrol-erased" className="text-text-secondary">
+                {t("erasedThere.when", { date })}
+              </span>
+            </span>
+          </label>
+        )}
         {!closed && (
           <label className="flex min-h-8 cursor-pointer items-start gap-3 text-sm pointer-coarse:min-h-11">
             <Checkbox className="mt-0.5" checked={basis} onChange={(e) => setBasis(e.target.checked)} aria-describedby="enrol-basis" />
@@ -118,12 +132,12 @@ function EnrolDialog({ leadId, preview, onDone }: { leadId: string; preview: Enr
             <Button
               type="button"
               pending={pending}
-              disabled={!campaign || !basis}
+              disabled={!campaign || !basis || (date !== null && !anyway)}
               onClick={() =>
                 start(async () => {
                   if (!campaign || !basis) return;
                   setError(undefined);
-                  const result = await enrolLeadAction({ leadId, connectionId: preview.connectionId, print: preview.print, campaign, basis });
+                  const result = await enrolLeadAction({ leadId, connectionId: preview.connectionId, print: preview.print, campaign, basis, erasedThere: erasedThere?.at ?? null });
                   if (result.ok) onDone();
                   else setError(errorText(result.error));
                 })

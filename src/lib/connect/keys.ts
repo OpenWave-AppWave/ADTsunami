@@ -11,7 +11,8 @@ const USED_EVERY_MS = 60_000;
 
 const keyInput = z.object({
   name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u),
-  scopes: z.array(z.enum(SCOPES)).refine((list) => new Set(list).size === list.length && (isKeyFor("api", list) || isKeyFor("mcp", list))),
+  // An assistant only reads: `write` beside `mcp` stands in older keys alone.
+  scopes: z.array(z.enum(SCOPES)).refine((list) => new Set(list).size === list.length && (isKeyFor("api", list) || list.join() === "mcp")),
   /** Null: never expires. */
   days: z.union(KEY_DAYS.map((d) => z.literal(d))).nullable(),
 });
@@ -84,7 +85,8 @@ export async function authenticateKey(request: Request, now = new Date()): Promi
   if (!row) return null;
   // Once a minute is enough to tell a used key from a forgotten one.
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > USED_EVERY_MS) await db.update(apiKey).set({ lastUsedAt: now }).where(eq(apiKey.id, row.id));
-  return { id: row.id, name: row.name, scopes: row.scopes };
+  // Keys for assistants made before 034 may have `write`: they go on reading, and nothing more.
+  return { id: row.id, name: row.name, scopes: row.scopes.includes("mcp") ? row.scopes.filter((s) => s !== "write") : row.scopes };
 }
 
 /** Whether the key still works, held until the transaction that writes with it ends: a revoked key changes nothing more. */

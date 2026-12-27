@@ -10,7 +10,7 @@ import { FINAL_ERRORS, recordingFile, recordingHash } from "@/lib/recordings";
 import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { activeConnection } from "./connections";
 import { type Outcome, once } from "./inbox";
-import { line, linkFrom } from "./records";
+import { erasedThere, line, linkFrom } from "./records";
 
 // Call recordings for Hydrophone: the event says what there is, Hydrophone fetches the file in parts, and says when it
 // has it. Only recordings a member sent leave.
@@ -59,6 +59,7 @@ export async function sendRecording(memberId: string, recordingId: string): Prom
     await tx.select({ id: appConnection.id }).from(appConnection).where(eq(appConnection.id, active.id)).for("no key update");
     const [row] = await tx.select({ leadId: leadRecording.leadId }).from(leadRecording).where(eq(leadRecording.id, recordingId)).for("update");
     if (!row) return { ok: false, error: "not_found" };
+    if ((await erasedThere("hydrophone", [row.leadId], tx)).get(row.leadId)?.own) return { ok: false, error: "person_erased" };
     if (!(await hasDeal(tx, active.id, row.leadId))) return { ok: false, error: "lead_first" };
     return (await queueRecordings(tx, active.id, row.leadId, [recordingId], memberId)) ? { ok: true } : { ok: false, error: "already_sending" };
   });
@@ -76,6 +77,7 @@ export async function composeRecording(recordingId: string): Promise<EventData<"
   const [r] = await db.select({ recording: leadRecording }).from(leadRecording).innerJoin(lead, and(eq(lead.id, leadRecording.leadId), isNull(lead.erasedAt))).where(eq(leadRecording.id, recordingId));
   if (!r) return "erased";
   const { recording } = r;
+  if ((await erasedThere("hydrophone", [recording.leadId])).get(recording.leadId)?.own) return "person_erased";
   const file = await recordingFile(recording.id);
   if (!file || !sha256) return "file_missing";
   const written = recording.transcript === null ? null : transcriptBytes({ transcript: recording.transcript, segments: recording.segments });
