@@ -505,8 +505,8 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
 }
 
 /**
- * What goes on with a publish now, by its lease. A run says `running` from its first step to its last; on any other state
- * the lease is a deletion's, or somebody asks Zernio about its job: that is only `working`. Null: nothing goes on.
+ * What goes on with a publish now, by its lease. Whoever makes the ad, or asks Zernio about its job, says `running` from
+ * the first moment; on any other state the lease is a deletion's, and nothing is being made: `working`. Null: nothing goes on.
  */
 export const publishWork = ({ state, runningUntil }: { state: "running" | "created" | "failed" | "deleted"; runningUntil: Date | null }, now = new Date()): "making" | "working" | null =>
   state === "deleted" || runningUntil === null || runningUntil <= now ? null : state === "running" ? "making" : "working";
