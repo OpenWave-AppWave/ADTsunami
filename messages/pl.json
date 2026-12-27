@@ -4478,7 +4478,7 @@
       "object": "Obiekt",
       "maxCpl": "Maks. koszt leada kampanii"
     },
-    "readOnly": "Brak uprawnień do zmian: to tylko porada.",
+    "readOnly": "Gdy powstawał ten plan, nie mogliśmy zmieniać tego konta: to tylko porada.",
     "apply": "Zastosuj",
     "dismiss": "Odrzuć",
     "dismissTitle": "Odrzucić propozycję?",

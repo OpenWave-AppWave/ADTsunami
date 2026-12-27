@@ -4478,7 +4478,7 @@
       "object": "Object",
       "maxCpl": "Max CPL of the campaign"
     },
-    "readOnly": "No permission to make changes: advice only.",
+    "readOnly": "This account could not be changed when the plan was made: advice only.",
     "apply": "Apply",
     "dismiss": "Dismiss",
     "dismissTitle": "Dismiss the proposal?",
