@@ -33,7 +33,7 @@ case "$*" in
   "images adtgate-app"*) [ ! -e "$STATE/image" ] || echo adtgate-app:x;;
   "buildx "*)
     # With what is still there then: an image keeps its part of the cache.
-    { ls "$STATE"; echo "$*"; } >>"$STATE/../pruned"
+    { ls "$STATE"; echo "$*"; [ ! -e /proc/$$/fd/9 ] || echo "with the lock"; } >>"$STATE/../pruned"
     [ "$DO" != prune-fails ] || exit 1; if [ "$DO" = prune-hangs ]; then trap '' TERM; sleep 40; fi;;
   "image rm"*) [ "$3" != adtgate-app:x ] || rm -f "$STATE/image";;
 esac

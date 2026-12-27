@@ -124,8 +124,9 @@ if [ "${1:-}" = --clean-up-after ]; then
   done
   end_jobs "${jobs[@]}"
   if remove_all "$keep"; then echo "$low" 2>/dev/null >"$LOGS/clean"; fi
-  # Whatever comes of it, the run is what it was. Only the builder of this image: others belong to other projects.
-  timeout -k 5 "$CACHE_LIMIT" docker buildx --builder default prune -f --max-used-space "$CACHE_LEFT" >/dev/null 2>&1
+  # Whatever comes of it, the run is what it was. Only the builder of this image: others belong to other projects. Without
+  # the lock: when it is killed, `timeout` is gone before it is.
+  timeout -k 5 "$CACHE_LIMIT" docker buildx --builder default prune -f --max-used-space "$CACHE_LEFT" >/dev/null 2>&1 9>&-
   exit
 fi
 
