@@ -78,7 +78,8 @@ left_over() {
     timeout 60 docker images adtgate-app --format 'image {{.Repository}}:{{.Tag}}'
 }
 # Everything a gate makes besides its logs; fails when something stays. The stacks go first and nothing is written before:
-# a full disk must not keep them. `keep`: what red browsers saw goes to the logs.
+# a full disk must not keep them. `keep`: what red browsers saw goes to the logs, of the last two red runs only and without
+# the working files Playwright leaves when it is ended.
 remove_all() {
   local images left
   # Twice: Docker may still be making a container for a client that is gone.
@@ -87,7 +88,11 @@ remove_all() {
   # By name: the same image may have a name of somebody else's too.
   images=$(timeout 60 docker images adtgate-app --format '{{.Repository}}:{{.Tag}}' 2>/dev/null)
   if [ -n "$images" ]; then timeout 60 docker image rm $images >/dev/null 2>&1; fi
-  if [ "${1:-}" = keep ] && [ -d "$GATE_WORK/checkout/e2e/results" ]; then cp -r "$GATE_WORK/checkout/e2e/results" "$LOGS/" 2>/dev/null; fi
+  if [ "${1:-}" = keep ] && [ -d "$GATE_WORK/checkout/e2e/results" ]; then
+    rm -rf "$GATE_WORK"/checkout/e2e/results/*/.playwright-artifacts-* 2>/dev/null
+    cp -r "$GATE_WORK/checkout/e2e/results" "$LOGS/" 2>/dev/null
+    ls -dt "$(dirname "$LOGS")"/adtgate-[0-9][0-9][0-9][0-9]-*/results 2>/dev/null | tail -n +3 | xargs -r rm -rf
+  fi
   rm -rf "$GATE_WORK" 2>/dev/null
   left=$(left_over 2>/dev/null) && [ -z "$left" ] && [ ! -e "$GATE_WORK" ]
 }

@@ -9,6 +9,8 @@ async function memberAction(page: Page, name: string, action: string) {
 }
 
 test("a temporary password ends sessions and forces a new password", async ({ page, browser }) => {
+  // Three sign-ins, and the gate's traces make it some 20 % slower.
+  test.setTimeout(60_000);
   const owner = createMember("tempowner");
   const target = createMember("temptarget");
   await signIn(page, owner);
@@ -57,6 +59,8 @@ test("a temporary password ends sessions and forces a new password", async ({ pa
 });
 
 test("deactivation signs the member out everywhere and reactivation restores access", async ({ page, browser }) => {
+  // Four sign-ins, and the gate's traces make it some 20 % slower.
+  test.setTimeout(60_000);
   const owner = createMember("deactowner");
   const target = createMember("deacttarget");
   await signIn(page, owner);

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -34,7 +34,7 @@ case "$*" in
   "buildx "*)
     # With what is still there then: an image keeps its part of the cache.
     { ls "$STATE"; echo "$*"; } >>"$STATE/../pruned"
-    [ "$DO" != prune-fails ] || exit 1; [ "$DO" != prune-hangs ] || sleep 20;;
+    [ "$DO" != prune-fails ] || exit 1; if [ "$DO" = prune-hangs ]; then trap '' TERM; sleep 40; fi;;
   "image rm"*) [ "$3" != adtgate-app:x ] || rm -f "$STATE/image";;
 esac
 exit 0
@@ -61,6 +61,7 @@ else if (args.startsWith("test:e2e")) {
   const bad = DO === "part-" + part;
   writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME, JSON.stringify({ suites: DO === "missing" && part === "2" ? [] : [spec(part, [{ status: bad ? "failed" : "passed", startTime: "2026-12-26T09:00:00Z" }])] }));
   mkdirSync("e2e/results/part-" + part + "/s" + part + "-works", { recursive: true });
+  mkdirSync("e2e/results/part-" + part + "/.playwright-artifacts-0", { recursive: true });
   if (bad && args.includes("--trace=retain-on-failure")) writeFileSync("e2e/results/part-" + part + "/s" + part + "-works/trace.zip", "seen");
   if (bad) console.log("\\n  1) s" + part + " is broken\\n\\n  1 failed\\n  0 passed (1s)");
   process.exit(bad || (DO === "part-exit" && part === "4") ? 1 : 0);
@@ -155,6 +156,20 @@ describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { tim
     const trace = /to open one: npx playwright show-trace (\S+)$/m.exec(out)?.[1] ?? "";
     expect(readFileSync(trace, "utf8")).toBe("seen");
     expect(trace).toContain(`/results/${what}/`);
+  });
+
+  it("keeps what red browsers saw in the last two red runs, without Playwright's working files", async ({ expect }) => {
+    const repo = repository("results");
+    const results = (run: string) => join(repo.at, "logs", run, "results");
+    const [oldest, older] = ["adtgate-1201-0900-aaaaaaaa-aaa", "adtgate-1202-0900-bbbbbbbb-bbb"];
+    [oldest, older].forEach((run, i) => {
+      mkdirSync(results(run), { recursive: true });
+      utimesSync(results(run), i + 1, i + 1);
+    });
+    await repo.start({ DO: "part-3" }).ended;
+    const [own] = readdirSync(join(repo.at, "logs")).filter((run) => run !== oldest && run !== older);
+    expect(readdirSync(join(results(own), "part-3"))).toEqual(["s3-works"]);
+    expect([oldest, older].map((run) => [existsSync(join(repo.at, "logs", run)), existsSync(results(run))])).toEqual([[true, false], [true, true]]);
   });
 
   it.for(["prune-fails", "prune-hangs"])("stays green, and lets go of the lock, whatever comes of the build cache (%s)", async (what, { expect }) => {
