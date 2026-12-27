@@ -66,10 +66,10 @@ const finished = () => expect(page.getByText(t.ai.writing, { exact: true }).or(p
 
 /** axe on the page as it is, then no sideways scrolling from a phone to a desktop. */
 async function audit(label: string) {
-  // A window that still fades in has weaker colours.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => null))));
   // After a move inside the app the title arrives a moment behind the page.
   await expect(page).toHaveTitle(/\S/);
+  // A window that still fades in has weaker colours.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => null))));
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((x) => `${label}: ${x.id} ${x.nodes[0].html}`)).toEqual([]);
   for (const width of [390, 768, 1440]) {
@@ -391,7 +391,7 @@ test("a film takes the picture's place once it is checked; an ad made without an
 });
 
 test("an ad Meta shows with another form than was confirmed is not switched on from here; what goes on with a publish is said, never a circle", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await fake("/__scenario", { scenario: "other_form" });
   await page.goto("/campaigns/new-ad/8102");
   await text().fill("Montujemy nawadnianie w jeden dzień.");
@@ -426,6 +426,7 @@ test("an ad Meta shows with another form than was confirmed is not switched on f
   const back = page.getByRole("link", { name: t.result.back, exact: true });
   const reason = page.getByText(en.errors.reconnect_required);
   const failed = "state = 'failed', error_code = 'reconnect_required', progress = '{}'";
+  const made = value(`select progress from ad_publish where id = '${id}';`);
   const lease = "running_until = now() + interval '10 minutes'";
   const set = (part: string) => sql(`update ad_publish set ${part} where id = '${id}';`);
 
@@ -449,6 +450,7 @@ test("an ad Meta shows with another form than was confirmed is not switched on f
   await goesOn(working);
   await page.goto(draft);
   await expect(page).toHaveURL(result);
+  await expect(page.getByRole("progressbar", { name: working })).toBeVisible();
   await audit("goes-on");
   // The lease is over: the page says by itself what came of it, and the link opens the fields.
   set("running_until = now() - interval '1 second'");
@@ -467,7 +469,29 @@ test("an ad Meta shows with another form than was confirmed is not switched on f
     await expect(page.getByRole("heading", { name: t.result.states.waiting })).toBeVisible();
     for (const press of [en.publish.result.continue, t.result.another]) await expect(button(press)).toBeVisible();
     await expect(back).toHaveCount(0);
+    await expect(page.getByText(en.publish.result.mayExist)).toBeVisible();
   }
+  const manager = page.getByRole("link", { name: new RegExp(`^${en.publish.result.openAdsManager}`) });
+
+  // Nobody learned what became of it: where to look first, and the way back to the fields.
+  set("state = 'failed', error_code = 'outcome_unknown', progress = '{}'");
+  await page.goto(result);
+  await expect(page.getByRole("heading", { name: t.result.states.unknown })).toBeVisible();
+  await expect(manager).toHaveAttribute("href", /adsets\?act=1001&selected_adset_ids=8102$/);
+  await audit("unknown");
+  await back.click();
+  await expect(headline()).toHaveValue("Inny formularz");
+
+  // A later try of the same draft made the ad: this one leads there, and makes no second.
+  const later = value(`insert into ad_publish select (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'state', 'created', 'error_code', null, 'created_at', now(), 'updated_at', now(), 'progress', '${made}'::jsonb))).* from ad_publish p where id = '${id}' returning id;`).split("\n")[0];
+  await page.goto(result);
+  await expect(page.getByRole("heading", { name: t.result.states.other })).toBeVisible();
+  await expect(button(en.publish.result.continue)).toHaveCount(0);
+  await expect(back).toHaveCount(0);
+  await page.getByRole("link", { name: t.result.seeMade, exact: true }).click();
+  await expect(page).toHaveURL(`/campaigns/new-ad/8102?made=${later}`);
+  await expect(page.getByRole("heading", { name: t.result.states.created })).toBeVisible();
+  sql(`delete from ad_publish where id = '${later}';`);
 
   // Another run of it broke off and nobody went on with it: its fields are still within reach.
   sql(`update ad_publish set state = 'running', error_code = null, progress = '{}', running_until = now() - interval '1 day', updated_at = now() - interval '1 day' where id = '${id}';`);
