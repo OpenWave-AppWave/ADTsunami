@@ -10,11 +10,10 @@ export const MAX_QUESTION = 2000;
 export const ANSWER_CUT = "answer_cut";
 
 export type ChatPeriod = { days: (typeof CHAT_DAYS)[number] } | { since: string; until: string };
-/** An advice with a button. Sent only while it still makes sense and the member may change the account. */
-export type Suggestion = {
-  action: "pause" | "budget";
-  type: "campaign" | "adset" | "ad";
-  id: string;
+/** An advice as it is kept: an object the server matched itself. */
+export type ChatAction = { action: "pause" | "budget"; type: "campaign" | "adset" | "ad"; id: string };
+/** An advice with a button. Sent only while it still makes sense and the member may change the account; the name is ours, never the answer's. */
+export type Suggestion = ChatAction & {
   name: string;
   status: "active" | "paused" | null;
   budget: { field: "daily_budget" | "lifetime_budget"; units: string } | null;

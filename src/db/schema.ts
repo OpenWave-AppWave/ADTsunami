@@ -8,6 +8,7 @@ import type { Progress, PublishPlan } from "../lib/ad-publish-plan";
 import type { AdCreative, AdStatus } from "../lib/ad-preview";
 import { AD_BADGES, type AdBadge, type ScoreReason } from "../lib/ad-score-rules";
 import type { LibraryContent, LibraryIdea } from "../lib/ad-library-rows";
+import type { ChatAction, ChatModel } from "../lib/campaign-chat/view";
 import type { Locale } from "../lib/locale";
 import type { Proposed, Snapshot } from "../lib/manager/engine";
 import type { Frozen } from "../lib/report/figures";
@@ -1374,14 +1375,58 @@ export const adImage = pgTable(
   ],
 );
 
-export const GENERATION_KINDS = ["copy", "image", "manager", "audit", "builder", "form", "report", "idea"] as const;
+/**
+ * One question of a chat about a campaign and its answer (feature 033), written by the worker. The browser makes both ids:
+ * a question sent again finds its row. `question` holds no personal data we know of (`hidden`: something was taken out);
+ * `actions` are objects of ours, never anything the AI named. What it cost is the row of `generation_cost` with its id as
+ * `task_uuid`; `cost_known`: the provider said what was used.
+ */
+export const campaignChatTurn = pgTable(
+  "campaign_chat_turn",
+  {
+    id: uuid("id").primaryKey(),
+    chatId: uuid("chat_id").notNull(),
+    campaignId: text("campaign_id")
+      .notNull()
+      .references(() => campaign.id, { onDelete: "cascade" }),
+    since: date("since").notNull(),
+    until: date("until").notNull(),
+    question: text("question").notNull(),
+    hidden: boolean("hidden").notNull(),
+    locale: text("locale").$type<Locale>().notNull(),
+    model: text("model").$type<ChatModel>().notNull(),
+    state: text("state", { enum: WRITING_STATES }).notNull().default("waiting"),
+    // Also of a finished answer that was cut at its length limit.
+    error: text("error"),
+    answer: text("answer").notNull().default(""),
+    actions: jsonb("actions").$type<ChatAction[]>().notNull().default([]),
+    costKnown: boolean("cost_known").notNull().default(false),
+    // When the figures it was answered from were read from Meta.
+    dataAt: timestamp("data_at"),
+    createdById: text("created_by_id").references(() => user.id, { onDelete: "set null" }),
+    // As on `ad_writing`, like the three times below.
+    accessEnds: integer("access_ends").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    beatAt: timestamp("beat_at"),
+    finishedAt: timestamp("finished_at"),
+  },
+  (table) => [
+    check("campaign_chat_turn_state_check", sql`${table.state} in (${inList(WRITING_STATES)}) and (${table.state} <> 'failed' or ${table.error} is not null) and (${table.state} not in ('waiting', 'writing') or ${table.finishedAt} is null)`),
+    uniqueIndex("campaign_chat_turn_active_idx").on(table.chatId).where(sql`state in ('waiting', 'writing')`),
+    index("campaign_chat_turn_chat_idx").on(table.chatId, table.createdAt),
+    index("campaign_chat_turn_campaign_idx").on(table.campaignId, table.createdAt),
+    index("campaign_chat_turn_open_idx").on(table.createdAt).where(sql`finished_at is null`),
+  ],
+);
+
+export const GENERATION_KINDS = ["copy", "image", "manager", "audit", "builder", "form", "report", "idea", "chat"] as const;
 export const AI_PROVIDERS = ["runware", "openrouter"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /**
  * Every AI task's cost (feature 006; feature 019 adds the manager, offer audit and builder kinds and OpenRouter,
- * feature 022 the form builder, feature 028 a report's comment, feature 031 another ad's idea; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key;
- * `task_uuid`: Runware's task of a picture, or the `ad_writing` run):
+ * feature 022 the form builder, feature 028 a report's comment, feature 031 another ad's idea, feature 033 the chat about a campaign; `builder` is what "New ad" (024) asks the team's text AI: an offer's details, and the texts without a Runware key;
+ * `task_uuid`: Runware's task of a picture, the `ad_writing` run or the `campaign_chat_turn`):
  * reserved with the estimate before the task is sent, settled when the provider reports it. Each provider's monthly
  * budget counts its own rows. No foreign key: deleting a brief never lowers the month's spend or the hourly image count.
  */
