@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { createFormatter, createTranslator } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { ad, adAccount, adChange, adWriting, appSetting, campaign, lead, type LeadAlertPreference, managerRecommendation, managerRun, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, notificationPause, oceanInbox, oceanProposal, user, zernioDelivery } from "@/db/schema";
+import { ad, adAccount, adChange, adWriting, appSetting, campaign, campaignChatTurn, lead, type LeadAlertPreference, managerRecommendation, managerRun, memberPreference, metaConnection, NOTIFICATION_CHANNELS, NOTIFICATION_KINDS, notification, notificationPause, oceanInbox, oceanProposal, user, zernioDelivery } from "@/db/schema";
 import { ACCESS_ENDED, type ChangeT, isTold, isUnknown, TOLD } from "@/lib/ad-change-text";
 import { rowChanges } from "@/lib/ad-edit-words";
 import { INSTEAD_OF } from "@/lib/ad-changes";
@@ -440,14 +440,16 @@ export async function sendPendingNotifications(send = sendSystemMails, post = po
 /**
  * Drops what nothing reads any more: delivery ids, sent notifications and proposals of the plan that a newer one replaced
  * after 30 days, plan runs after 90, and 7 days after a run of the AI for a new ad what it had
- * written so far; ads of others as long as `pruneLibrary` says. Texts of a run that stopped stay until a member goes on with them: they are nowhere else.
+ * written so far; chats about campaigns 12 months after their last question; ads of others as long as `pruneLibrary` says. Texts of a run that stopped stay until a member goes on with them: they are nowhere else.
  */
 export async function pruneOld(now = new Date()) {
   const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
   const before = new Date(now.getTime() - KEEP_MS);
+  const yearAgo = daysAgo(365).toISOString();
   await db.delete(managerRecommendation).where(and(inArray(managerRecommendation.status, ["superseded", "expired"]), lt(managerRecommendation.createdAt, before)));
   await db.delete(managerRun).where(lt(managerRun.createdAt, daysAgo(90)));
   await db.update(adWriting).set({ parts: {} }).where(and(lt(adWriting.finishedAt, daysAgo(7)), sql`${adWriting.parts} <> '{}'`, or(eq(adWriting.kind, "details"), isNotNull(adWriting.versionId))));
+  await db.execute(sql`delete from ${campaignChatTurn} t where t.created_at < ${yearAgo} and not exists (select 1 from ${campaignChatTurn} n where n.chat_id = t.chat_id and n.created_at >= ${yearAgo})`);
   await db.delete(zernioDelivery).where(lt(zernioDelivery.receivedAt, before));
   await db.delete(notification).where(lt(notification.sentAt, before));
   await db.delete(oceanInbox).where(lt(oceanInbox.receivedAt, daysAgo(90)));
