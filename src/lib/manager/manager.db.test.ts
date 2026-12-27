@@ -54,8 +54,10 @@ async function clean() {
   await db.delete(notification).where(eq(notification.kind, "ad_change"));
 }
 
-const { date: today } = planDay();
+const { date: today, monday } = planDay();
 const accountToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+/** Of the three days of 70 every test starts with, those of this week: on a Monday one, on a Tuesday two. */
+const spentThisWeek = 70 * [0, -1, -2].filter((d) => addDays(accountToday, d) >= monday).length;
 
 beforeAll(async () => {
   await clean();
@@ -608,7 +610,7 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     // 210 over 5 leads; the 1,000 of the campaign for visits bought none and is not in it.
     expect((await managerAccounts()).find((a) => a.id === ACCOUNT)).toMatchObject({ average30: 42 });
     expect(await suggestedBudget(ACCOUNT)).toMatchObject({ cpl: 42 });
-    expect(await loadFacts({ id: ACCOUNT, name: NAME, currency: "PLN", timeZone: "Europe/Warsaw" }, DEFAULT_MANAGER_RULES, new Date())).toMatchObject({ spend30: 210, leads30: 5, weekSpend: 1210 });
+    expect(await loadFacts({ id: ACCOUNT, name: NAME, currency: "PLN", timeZone: "Europe/Warsaw" }, DEFAULT_MANAGER_RULES, new Date())).toMatchObject({ spend30: 210, leads30: 5, weekSpend: 1000 + spentThisWeek });
   });
 
   it("an ad ADTsunami made is new for sure, without the older data", async () => {
@@ -880,7 +882,7 @@ describe("feature 023: ad sets, replacements, rejected ads, the account's own av
     await db.update(adDay).set({ results: "13", resultType: "offsite_conversion.fb_pixel_lead" }).where(eq(adDay.adId, LOSER));
     await plan();
     expect(await open()).toEqual([]);
-    expect(await facts()).toMatchObject({ spend30: 90, weekSpend: 210 });
+    expect(await facts()).toMatchObject({ spend30: 90, weekSpend: spentThisWeek });
   });
 
   it("autopilot refuses the new kinds, even when its stored policy names them", async () => {
