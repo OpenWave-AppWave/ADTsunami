@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, adVideo, campaign, metaConnection, user } from "@/db/schema";
+import { adShape } from "@/lib/ad-content";
 import { canonical } from "@/lib/ad-edit-text";
 import { MAX_PHOTO } from "@/lib/ad-generator/constants";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
@@ -41,6 +42,7 @@ import { metaAmountToMajor } from "@/lib/meta-currency";
 import * as graph from "@/lib/meta-graph";
 import type { ListedForm } from "@/lib/meta-graph";
 import { actorIsActive, type Allowed, confirmed, isUniqueViolation, type Result, type Tx } from "@/lib/team";
+import { tagsOf, zernioTags } from "@/lib/url-tags";
 import * as zernio from "@/lib/zernio";
 
 // Features 015 and 022 (constitution IV): a generated ad for its goal created in Meta, everything paused, after a member confirmed it with a
@@ -451,10 +453,31 @@ async function runSteps(memberId: string, row: Row, videoWaitMs: number, stands:
     }
   }
   await cacheCreated(row, progress);
-  await release(id, "created", null, progress);
+  await release(id, "created", await readsBack(row, progress, found.source), progress);
   if (row.briefId) await keepMade(row.briefId, { ...row, progress, created: true });
   return { ok: true };
 }
+
+/**
+ * Whether the ad shows what was sent (feature 035): its button, its form or address with the parameters, and one text. A
+ * code beside "created" says that it does not. Not known (it cannot be read yet, or in a shape this app does not know) is no difference.
+ */
+async function readsBack({ plan }: Row, progress: Progress, source: Source): Promise<"creative_differs" | null> {
+  const adId = progress.ad?.id ?? "";
+  const live = source.kind === "native" ? await graph.readEditableAd(source.credentials, adId) : await zernio.readEditableAd(source.key, source.accountId, adId);
+  if (!live.ok || !live.value.creative) return null;
+  const { fixed, values } = adShape(live.value.creative, source.kind);
+  if (fixed) return fixed === "dynamic" ? "creative_differs" : null;
+  const { goal = "leads" } = plan;
+  const site = goal === "traffic" || goal === "sales";
+  const { url_tags: tags } = live.value.creative;
+  const same =
+    values.button === plan.cta &&
+    (goal !== "leads" || values.form === formId(plan, progress)) &&
+    (!site || (sameAddress(values.link, plan.websiteUrl) && canonical(zernioTags(tagsOf(String(tags ?? "")))) === canonical(zernioTags(plan.urlTags ?? []))));
+  return same ? null : "creative_differs";
+}
+const sameAddress = (a: string | null, b: string) => a !== null && URL.canParse(a) && new URL(a).href === new URL(b).href;
 
 /** Notes how far a run got, and that it goes on. */
 const saveProgress = (id: string, progress: Progress, tx: Tx | typeof db = db) => tx.update(adPublish).set({ progress, runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date() }).where(eq(adPublish.id, id));

@@ -254,7 +254,7 @@ export async function oneAd(id: string, deps: ImageDeps = {}): Promise<{ ad: One
       by: byOf(fields, single.ai),
       place: { versionId: single.home, adIndex: 0 },
       busy: active || pictureNext || pictures.some((picture) => picture.status === "pending"),
-      run: run && order ? { id: run.id, state: run.state, error: run.error, into: Object.keys(order.into) as AiField[], text: run.state === "done" ? null : (run.parts.ads?.[0]?.text ?? null), pictureNext } : null,
+      run: run && order ? { id: run.id, state: run.state, error: run.error, into: AI_FIELDS.filter((field) => field in order.into), text: run.state === "done" ? null : (run.parts.ads?.[0]?.text ?? null), pictureNext } : null,
       versions: found.versions.filter((v) => !v.edited).flatMap((v) => v.pkg.ads.map(wordsOf)),
       pictures,
       videos,
