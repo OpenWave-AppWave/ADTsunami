@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { deleteRule, saveRule, snoozeAlert } from "@/lib/alerts";
+import { deleteRule, type RuleSeen, ruleSeen, saveRule, snoozeAlert, switchRuleOff } from "@/lib/alerts";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 
@@ -18,10 +18,20 @@ export async function saveRuleAction(ruleId: string | null, input: unknown) {
   return result;
 }
 
-export async function deleteRuleAction(ruleId: string) {
+/** `seen`: what the question said about the rule. */
+export async function deleteRuleAction(ruleId: string, seen: RuleSeen) {
   const { user } = await requireMember();
-  if (!id.safeParse(ruleId).success) return invalid;
-  const result = await withoutQueryValues(deleteRule(user.id, ruleId));
+  const said = ruleSeen.safeParse(seen);
+  if (!id.safeParse(ruleId).success || !said.success) return invalid;
+  const result = await withoutQueryValues(deleteRule(user.id, ruleId, said.data));
+  revalidatePath("/alerts");
+  return result;
+}
+
+export async function switchRuleOffAction(ruleId: string, at: number) {
+  const { user } = await requireMember();
+  if (!id.safeParse(ruleId).success || !z.number().safeParse(at).success) return invalid;
+  const result = await withoutQueryValues(switchRuleOff(user.id, ruleId, at));
   revalidatePath("/alerts");
   return result;
 }

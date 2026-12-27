@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { accountEvent, ad, adAccount, adDay, alert, alertRule, appSetting, campaign, digestSent, lead, metaConnection, notification, user } from "@/db/schema";
 import { campaignReach } from "@/lib/ads-sync";
 import type { ReachById } from "@/lib/ads-types";
-import { deleteRule, evaluateAlerts, saveRule, snoozeAlert } from "@/lib/alerts";
+import { deleteRule, evaluateAlerts, listRules, saveRule, snoozeAlert, switchRuleOff } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { digestData, sendDigestNow, sendDueDigests } from "@/lib/digest";
 import { saveNotificationPreferences, saveSlack, slackRefusedAt } from "@/lib/lead-alerts";
@@ -127,6 +127,44 @@ describe("rules", () => {
     const events = await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(inArray(accountEvent.actorId, [ids.a, ids.b])).orderBy(accountEvent.createdAt);
     expect(events.map((e) => e.type)).toEqual(["alert_rule_created", "alert_rule_updated", "alert_rule_deleted"]);
     expect(events[1].detail).toBe("spend_no_leads · 25 · 7 d · account:802 · slack · off");
+  });
+});
+
+describe("removing a rule", () => {
+  const fired = (id: string, subjectId: string, resolvedAt: Date | null) => ({ ruleId: id, subjectType: "account" as const, subjectId, value: "20", threshold: "10", resolvedAt });
+  const listed = async (id: string) => (await listRules()).find((r) => r.id === id);
+
+  it("is told with all its alerts, and refused once it was changed or got another", async () => {
+    await rule({ kind: "cpl_above", threshold: 10 });
+    await rule({ kind: "spend_no_leads", threshold: 10 });
+    const id = await ruleId("cpl_above");
+    const other = await ruleId("spend_no_leads");
+    await db.insert(alert).values([fired(id, "801", null), fired(id, "802", new Date()), fired(other, "801", null)]);
+    const seen = (await listed(id))!.seen;
+    expect(seen.alerts).toBe(2);
+    await db.insert(alert).values(fired(id, "803", new Date()));
+    expect(await deleteRule(ids.a, id, seen)).toEqual({ ok: false, error: "alert_rule_changed" });
+    const now = (await listed(id))!.seen;
+    expect(now).toEqual({ ...seen, alerts: 3 });
+    await saveRule(ids.b, id, { kind: "cpl_above", scope: "all", threshold: 12, windowDays: 3, channels: ["email"], active: true });
+    expect(await deleteRule(ids.a, id, now)).toEqual({ ok: false, error: "alert_rule_changed" });
+    expect(await db.$count(alert)).toBe(4);
+    expect(await deleteRule(ids.a, id, (await listed(id))!.seen)).toEqual({ ok: true });
+    expect(await db.select({ ruleId: alert.ruleId }).from(alert)).toEqual([{ ruleId: other }]);
+  });
+
+  it("can be switching it off instead: its alerts stay, and saying it again never switches it on", async () => {
+    await rule({ kind: "cpl_above", threshold: 10 });
+    const id = await ruleId("cpl_above");
+    await db.insert(alert).values(fired(id, "801", new Date()));
+    const { seen } = (await listed(id))!;
+    expect(await switchRuleOff(ids.a, id, seen.at - 1)).toEqual({ ok: false, error: "alert_rule_changed" });
+    expect(await listed(id)).toMatchObject({ active: true });
+    expect(await switchRuleOff(ids.a, id, seen.at)).toEqual({ ok: true });
+    expect(await switchRuleOff(ids.a, id, seen.at)).toEqual({ ok: true });
+    expect(await listed(id)).toMatchObject({ active: false, threshold: 10, seen: { alerts: 1 } });
+    expect(await deleteRule(ids.a, id)).toEqual({ ok: true });
+    expect(await switchRuleOff(ids.a, id, seen.at)).toEqual({ ok: false, error: "not_found" });
   });
 });
 

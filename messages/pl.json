@@ -1513,6 +1513,8 @@
     "alert_channels_required": "Wybierz co najmniej jeden kanał.",
     "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę.",
     "alert_rule_exists": "Taka sama reguła już jest na liście i jest włączona.",
+    "alert_rule_changed": "Ta reguła zmieniła się w międzyczasie albo przybyło jej alertów, więc nic nie zrobiono. Sprawdź ją i spróbuj jeszcze raz.",
+    "max_cpl_limit_changed": "Limit, jego reguła albo jej alerty zmieniły się w międzyczasie, więc nic nie usunięto. Sprawdź je i spróbuj jeszcze raz.",
     "write_not_allowed": "Ta integracja ma tylko odczyt. Wygeneruj token z uprawnieniem ads_management i zapisz go w Integracjach.",
     "no_write_permission": "Brak uprawnień do zmian. Poproś w Meta o dostęp reklamodawcy do tego konta.",
     "change_in_progress": "To jest właśnie zmieniane. Poczekaj chwilę i sprawdź wynik.",
@@ -3940,7 +3942,14 @@
       "save": "Zapisz limit",
       "remove": "Usuń limit",
       "saved": "Zapisano maks. koszt leada: {name}",
-      "removed": "Usunięto maks. koszt leada: {name}"
+      "removed": "Usunięto maks. koszt leada: {name}",
+      "removeTitle": "Usunąć maks. koszt leada: {name}?",
+      "removeBody": "Kampania znów będzie oceniana według celu konta.",
+      "removeHistory": "Razem z limitem zniknie historia jego powiadomień: {count, plural, one {# alert} few {# alerty} many {# alertów} other {# alertu}}.",
+      "removeByHand": "Reguła dodana w Alertach zostaje i dalej powiadamia.",
+      "switchOffInstead": "Zamiast usuwać, możesz wyłączyć jego powiadomienia: {count, plural, =0 {limit zostanie} other {limit i historia zostaną}}.",
+      "switchOff": "Wyłącz powiadomienia",
+      "switchedOff": "Wyłączono powiadomienia o limicie: {name}"
     },
     "period": {
       "loading": "Wczytujemy z Meta zasięg i unikalne kliknięcia. Zaraz się pojawią.",
@@ -4146,7 +4155,10 @@
       "delete": "Usuń",
       "deleteLabel": "Usuń regułę: {rule}",
       "deleteTitle": "Usunąć tę regułę?",
-      "deleteBody": "Jej otwarte i rozwiązane alerty znikną razem z nią. Zmiana zostanie zapisana w historii.",
+      "deleteHistory": "Razem z nią zniknie jej historia: {count, plural, one {# alert} few {# alerty} many {# alertów} other {# alertu}}.",
+      "switchOffInstead": "Zamiast usuwać, możesz ją wyłączyć: przestanie powiadamiać, {count, plural, =0 {ale zostanie na liście} other {a historia zostanie}}.",
+      "switchOff": "Wyłącz regułę",
+      "switchedOff": "Wyłączono regułę.",
       "deleted": "Usunięto regułę.",
       "inAccountCurrency": "{value} w walucie konta"
     },

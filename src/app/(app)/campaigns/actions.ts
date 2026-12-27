@@ -11,7 +11,7 @@ import { applyEdit, editRequest, editValues, previewEdit, searchPlaces } from "@
 import type { EditValues } from "@/lib/ad-edit-text";
 import { applyRemove, previewRemove, removeRequest } from "@/lib/ad-remove";
 import { applySwitchOn, previewSwitchOn, switchOnRequest } from "@/lib/ad-switch-on";
-import { campaignGoalForm, type CampaignGoalInput, saveCampaignGoal } from "@/lib/campaign-goal";
+import { campaignGoalForm, type CampaignGoalInput, type GoalSeen, goalSeen, saveCampaignGoal } from "@/lib/campaign-goal";
 import { withoutQueryValues } from "@/lib/db";
 import { queueRefresh } from "@/lib/jobs";
 import { allow } from "@/lib/rate-limit";
@@ -192,9 +192,20 @@ export async function campaignGoalAction(id: string) {
   return form.ok ? { ...form, mailOff: mail === null } : form;
 }
 
-export async function saveCampaignGoalAction(id: string, input: CampaignGoalInput | null) {
+export async function saveCampaignGoalAction(id: string, input: CampaignGoalInput) {
   const { user } = await requireMember();
+  if (!input) return { ok: false, error: "invalid" } as const;
   const result = await withoutQueryValues(saveCampaignGoal(user.id, id, input));
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** `seen`: what the question said about the maximum. */
+export async function removeCampaignGoalAction(id: string, seen: GoalSeen) {
+  const { user } = await requireMember();
+  const said = goalSeen.safeParse(seen);
+  if (!said.success) return { ok: false, error: "invalid" } as const;
+  const result = await withoutQueryValues(saveCampaignGoal(user.id, id, null, said.data));
   if (result.ok) revalidatePath("/", "layout");
   return result;
 }

@@ -113,6 +113,35 @@ export function ConnectionProblem({ connection }: { connection: Pick<ConnectionV
   return <p className="max-w-prose text-sm text-text-secondary">{t(problemKey(connection.problem, t.has))}</p>;
 }
 
+/** What a dialog asks before something is removed; `cancel` is the button that has the focus. */
+export function RemoveQuestion({ title, body, confirm, instead, pending, cancel, onConfirm }: { title: string; body: ReactNode; confirm: string; /** Something milder that does as well, such as switching off. */ instead?: { label: string; onPress: () => void }; pending: boolean; cancel: ReactNode; onConfirm: () => void }) {
+  // Which of the two was pressed: that one shows the progress.
+  const [milder, setMilder] = useState(false);
+  const press = (instead: boolean, go: () => void) => () => {
+    setMilder(instead);
+    go();
+  };
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle className="[overflow-wrap:anywhere]">{title}</AlertDialogTitle>
+        <AlertDialogDescription>{body}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        {cancel}
+        {instead && (
+          <Button type="button" variant="secondary" pending={pending && milder} disabled={pending && !milder} onClick={press(true, instead.onPress)}>
+            {instead.label}
+          </Button>
+        )}
+        <Button type="button" variant="destructive" pending={pending && !milder} disabled={pending && milder} onClick={press(false, onConfirm)}>
+          {confirm}
+        </Button>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
 /** A destructive action behind a confirmation dialog. */
 export function ConfirmRemove({
   label,
@@ -122,6 +151,7 @@ export function ConfirmRemove({
   confirm,
   disabled,
   size,
+  instead,
   onConfirm,
 }: {
   label: string;
@@ -132,11 +162,19 @@ export function ConfirmRemove({
   disabled?: boolean;
   /** `sm` in a list row, beside the row's other small actions. */
   size?: "default" | "sm";
+  instead?: { label: string; onPress: () => Promise<void> };
   onConfirm: () => Promise<void>;
 }) {
   const t = useTranslations("common");
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useLongTask();
+  // While it fades out the buttons are still there, perhaps with another one moved to the same place.
+  const press = (task: () => Promise<void>) => () =>
+    open &&
+    startTransition(async () => {
+      await task();
+      setOpen(false);
+    });
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger asChild>
@@ -145,26 +183,15 @@ export function ConfirmRemove({
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{body}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
-          <Button
-            type="button"
-            variant="destructive"
-            pending={pending}
-            onClick={() =>
-              startTransition(async () => {
-                await onConfirm();
-                setOpen(false);
-              })
-            }
-          >
-            {confirm}
-          </Button>
-        </AlertDialogFooter>
+        <RemoveQuestion
+          title={title}
+          body={body}
+          confirm={confirm}
+          instead={instead && { label: instead.label, onPress: press(instead.onPress) }}
+          pending={pending}
+          cancel={<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>}
+          onConfirm={press(onConfirm)}
+        />
       </AlertDialogContent>
     </AlertDialog>
   );

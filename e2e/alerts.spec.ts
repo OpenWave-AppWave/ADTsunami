@@ -199,6 +199,48 @@ test("a rule is edited and turned off, which resolves its alert", async () => {
   await expect(page.getByRole("region", { name: t.resolved.title }).getByRole("row").filter({ hasText: t.kinds.cpl_above.name })).toContainText("PLN 100.00");
 });
 
+test("two rules are told apart on a phone, and deleting one says what goes with it or only turns it off", async () => {
+  sql(`insert into alert_rule (kind, scope_account_id, threshold, window_days, channels) values ('cpl_above', '1001', 70, 7, '{email}');`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/alerts");
+  const rules = page.getByRole("region", { name: t.rules.title });
+  const row = (amount: string) => rules.getByRole("row").filter({ hasText: amount });
+  // The rule of the tests before is off and has one alert; the new one is on and has none.
+  const [old, fresh] = [row("PLN 50.00"), row("PLN 70.00")];
+  for (const r of [old, fresh]) await expect(r.getByText(t.scope.account.replace("{name}", "Sklep Online")).first()).toBeVisible();
+  await expect(old.getByText(t.rules.off, { exact: true }).first()).toBeVisible();
+  const question = page.getByRole("alertdialog");
+  const ask = (amount: string) => rules.getByRole("button", { name: new RegExp(`^${t.rules.deleteLabel.replace("{rule}", t.kinds.cpl_above.name)}, ${amount.replace(" ", "\\s")}`) }).click();
+  const press = (name: string) => question.getByRole("button", { name, exact: true });
+
+  await ask("PLN 70.00");
+  await expect(press(en.common.cancel)).toBeFocused();
+  await expect(question).not.toContainText("history");
+  await press(t.rules.switchOff).click();
+  await expect(toasts(page).getByText(t.rules.switchedOff).first()).toBeVisible();
+  await expect(fresh.getByText(t.rules.off, { exact: true }).first()).toBeVisible();
+  await ask("PLN 70.00");
+  await expect(question).toBeVisible();
+  await expect(press(t.rules.switchOff)).toHaveCount(0);
+  await press(en.common.cancel).click();
+
+  // One more alert than the question says: nothing is deleted, and the next question says it.
+  await ask("PLN 50.00");
+  await expect(question).toContainText("1 alert.");
+  await expect(press(t.rules.switchOff)).toHaveCount(0);
+  sql(`insert into alert (rule_id, subject_type, subject_id, value, threshold, resolved_at) select id, 'account', '1001', 90, 50, now() from alert_rule where threshold = 50;`);
+  await press(t.rules.delete).click();
+  await expect(toasts(page).getByText(en.errors.alert_rule_changed).first()).toBeVisible();
+  await expect(question).toBeHidden();
+  await ask("PLN 50.00");
+  await expect(question).toContainText("2 alerts.");
+  await press(t.rules.delete).click();
+  await expect(old).toHaveCount(0);
+  await expect(fresh).toBeVisible();
+  expect(value("select count(*) from alert;")).toBe("0");
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 test("team report settings and a member's digest choice are saved", async () => {
   await page.goto("/settings/leads");
   const reports = page.getByRole("region", { name: en.leadSettings.reports.title });
