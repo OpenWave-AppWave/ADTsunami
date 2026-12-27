@@ -3936,6 +3936,7 @@
       "notify": "Notify when CPL passes the limit",
       "notifyHelp": "Measured over the last 7 days. It is an ordinary rule: change its channels and period in Alerts.",
       "notifyByHand": "A rule added in Alerts already does this. Change it or turn it off there.",
+      "notifyBoth": "Two rules do this: this limit's own and one added in Alerts. Change them or turn them off in Alerts.",
       "save": "Save limit",
       "remove": "Remove limit",
       "saved": "Max CPL saved: {name}",

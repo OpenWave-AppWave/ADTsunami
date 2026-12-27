@@ -41,7 +41,7 @@ afterAll(async () => {
 
 it("keeps the three numbers, their product and an event; changes and removes them", async () => {
   expect(await saveCampaignGoal(member, "251", input)).toEqual({ ok: true });
-  expect(await campaignGoalOf("251")).toEqual({ ...input, maxCpl: 100, byHand: false });
+  expect(await campaignGoalOf("251")).toEqual({ ...input, maxCpl: 100, ruleId: expect.any(String) });
   expect(await saveCampaignGoal(member, "251", { ...input, closeRate: 5 })).toEqual({ ok: true });
   expect(await campaignGoalOf("251")).toMatchObject({ closeRate: 5, maxCpl: 50 });
   expect(await saveCampaignGoal(member, "251", null)).toEqual({ ok: true });
@@ -95,7 +95,7 @@ it("leaves a rule a member made by hand as the only one, and never changes or de
   await saveCampaignGoal(member, "251", input);
   expect(await rules()).toEqual([theirs]);
   // The team hears, and it is said from where.
-  expect(await campaignGoalOf("251")).toMatchObject({ notify: true, byHand: true });
+  expect(await campaignGoalForm("251")).toMatchObject({ goal: { notify: false }, byHand: [100] });
   await saveCampaignGoal(member, "251", { ...input, notify: false });
   await saveCampaignGoal(member, "251", null);
   expect(await rules()).toEqual([theirs]);
@@ -103,7 +103,7 @@ it("leaves a rule a member made by hand as the only one, and never changes or de
   // Another limit has a rule of its own, which goes once it would say the same as theirs.
   await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
   expect((await rules()).map((r) => r.threshold).sort()).toEqual(["100.0000", "50.0000"]);
-  expect(await campaignGoalOf("251")).toMatchObject({ notify: true, byHand: false });
+  expect(await campaignGoalForm("251")).toMatchObject({ goal: { maxCpl: 50, notify: true }, byHand: [100] });
   await saveCampaignGoal(member, "251", input);
   expect(await rules()).toEqual([theirs]);
   await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
@@ -115,7 +115,43 @@ it("leaves a rule a member made by hand as the only one, and never changes or de
   await byHand({ channels: ["email"] });
   await saveCampaignGoal(member, "251", input);
   expect(await rules()).toHaveLength(2);
-  expect(await campaignGoalOf("251")).toMatchObject({ notify: true, byHand: false });
+  expect(await campaignGoalForm("251")).toMatchObject({ goal: { notify: true }, byHand: [] });
+});
+
+const standard = { kind: "cpl_above" as const, scopeAccountId: "2501", scopeCampaignId: "251", threshold: "100.0000", windowDays: 7, channels: ["email" as const, "slack" as const] };
+const changed = { channels: ["email" as const], windowDays: 3 };
+
+it("does not give way to a rule that is not the standard one, even when its own was changed into the same", async () => {
+  await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
+  const [own] = await db.update(alertRule).set(changed).returning();
+  await db.insert(alertRule).values({ ...standard, ...changed });
+  await saveCampaignGoal(member, "251", input);
+  expect(await db.select().from(alertRule).where(eq(alertRule.id, own.id))).toMatchObject([{ ...changed, threshold: "100.0000", active: true }]);
+  // So the dialog says that the team hears.
+  expect(await campaignGoalForm("251")).toMatchObject({ goal: { notify: true }, byHand: [] });
+});
+
+it("never switches its own changed rule on beside a standard one made by hand", async () => {
+  await saveCampaignGoal(member, "251", input);
+  const [{ id }] = await db.update(alertRule).set({ ...changed, active: false }).returning();
+  const own = async () => (await db.select().from(alertRule).where(eq(alertRule.id, id)))[0];
+  await db.insert(alertRule).values(standard);
+  await saveCampaignGoal(member, "251", input);
+  expect(await own()).toMatchObject({ ...changed, active: false });
+  // One that is on stays on until it is unticked.
+  await db.update(alertRule).set({ active: true }).where(eq(alertRule.id, id));
+  await saveCampaignGoal(member, "251", input);
+  expect(await own()).toMatchObject({ ...changed, active: true });
+  await saveCampaignGoal(member, "251", { ...input, notify: false });
+  expect(await own()).toMatchObject({ ...changed, active: false });
+});
+
+it("tells of a standard one made by hand also while its own is on, and leaves only that one", async () => {
+  await saveCampaignGoal(member, "251", input);
+  const [theirs] = await db.insert(alertRule).values(standard).returning();
+  expect(await campaignGoalForm("251")).toMatchObject({ goal: { notify: true }, byHand: [100] });
+  await saveCampaignGoal(member, "251", { ...input, notify: false });
+  expect(await rules()).toEqual([theirs]);
 });
 
 it("waits for a rule somebody is just adding by hand, and then makes none of its own", async () => {
@@ -129,7 +165,7 @@ it("waits for a rule somebody is just adding by hand, and then makes none of its
   });
   expect(await saving).toEqual({ ok: true });
   expect(await rules()).toHaveLength(1);
-  expect(await campaignGoalOf("251")).toMatchObject({ notify: true, byHand: true });
+  expect(await campaignGoalForm("251")).toMatchObject({ goal: { notify: false }, byHand: [100] });
 });
 
 it("opens an alert once the campaign's cost per lead passes the limit, for that campaign only", async () => {
@@ -146,7 +182,7 @@ it("opens an alert once the campaign's cost per lead passes the limit, for that 
 it("suggests the share of leads won: the campaign's from 3 won up, else the account's", async () => {
   const leads = (campaignId: string, won: number, of: number) =>
     db.insert(lead).values(Array.from({ length: of }, (_, i) => ({ metaLeadId: randomBytes(6).toString("hex"), source: "zernio" as const, adAccountId: "2501", campaignId, adId: `${campaignId}1`, createdTime: new Date(), intakeAt: new Date(), stage: i < won ? ("won" as const) : ("new" as const) })));
-  expect(await campaignGoalForm("251")).toEqual({ ok: true, goal: null, won: null });
+  expect(await campaignGoalForm("251")).toEqual({ ok: true, goal: null, byHand: [], won: null });
   await leads("251", 2, 10);
   await leads("252", 2, 10);
   expect(await campaignGoalForm("251")).toMatchObject({ won: { rate: 20, from: "account" } });

@@ -134,6 +134,8 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
       if (!result.ok) {
         // Without an answer it may have gone through, and then it is found by its key.
         if (!unanswered(result) && result.error !== "pictures_sending") sending.drop();
+        // Those ordered before may be there by now.
+        if (result.error === "pictures_sending") router.refresh();
         return setOrderError(errorText(result.error));
       }
       sending.done(what);

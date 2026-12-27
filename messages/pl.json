@@ -3936,6 +3936,7 @@
       "notify": "Powiadom, gdy koszt leada przekroczy limit",
       "notifyHelp": "Liczymy z ostatnich 7 dni. To zwykła reguła: kanały i okres zmienisz w Alertach.",
       "notifyByHand": "Pilnuje tego reguła dodana w Alertach. Tam ją zmienisz albo wyłączysz.",
+      "notifyBoth": "Pilnują tego dwie reguły: tego limitu i dodana w Alertach. Obie zmienisz albo wyłączysz w Alertach.",
       "save": "Zapisz limit",
       "remove": "Usuń limit",
       "saved": "Zapisano maks. koszt leada: {name}",

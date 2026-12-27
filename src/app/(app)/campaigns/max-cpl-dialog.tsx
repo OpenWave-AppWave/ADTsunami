@@ -50,7 +50,7 @@ export function MaxCplDialog({ id, name, currency, open, onClose, opener }: Dial
         if (!r.ok) return setError(r.error);
         if (!r.goal) return;
         setValues({ customerValue: String(r.goal.customerValue), marketingPct: String(r.goal.marketingPct), closeRate: String(r.goal.closeRate) });
-        setNotify(r.goal.notify);
+        setNotify(r.goal.notify || r.byHand.includes(r.goal.maxCpl));
       },
       () => !stale && setError("network"),
     );
@@ -63,15 +63,16 @@ export function MaxCplDialog({ id, name, currency, open, onClose, opener }: Dial
   const [customerValue, marketingPct, closeRate] = FIELDS.map((key) => parse(values[key]));
   const complete = FIELDS.every((key) => inRange(key, parse(values[key])));
   const max = complete ? maxCpl(customerValue, marketingPct, closeRate) : 0;
-  // At this limit a rule made in Alerts already tells the team: only there it is changed.
-  const byHand = Boolean(ready?.goal?.byHand && max === ready.goal.maxCpl);
+  // At this limit a rule made in Alerts already tells the team: only there it is changed, also where the limit's own one is on too.
+  const byHand = Boolean(ready?.byHand.includes(max));
+  const both = byHand && Boolean(ready?.goal?.notify && max === ready.goal.maxCpl);
   const money = (v: number) => format.number(v, { style: "currency", currency });
   const percent = (v: number) => format.number(v / 100, { style: "percent", maximumFractionDigits: 2 });
 
   const save = (remove: boolean) =>
     start(async () => {
       setError(null);
-      const result = await saveCampaignGoalAction(id, remove ? null : { customerValue, marketingPct, closeRate, notify }).catch(() => ({ ok: false as const, error: "network" }));
+      const result = await saveCampaignGoalAction(id, remove ? null : { customerValue, marketingPct, closeRate, notify: notify || byHand }).catch(() => ({ ok: false as const, error: "network" }));
       if (!result.ok) return setError(result.error);
       toast({ title: t(remove ? "removed" : "saved", { name }) });
       onClose();
@@ -131,7 +132,7 @@ export function MaxCplDialog({ id, name, currency, open, onClose, opener }: Dial
                 <Checkbox className={cn("mt-0.5", byHand && "cursor-not-allowed checked:bg-disabled")} checked={notify || byHand} disabled={pending} aria-disabled={byHand || undefined} onChange={(e) => !byHand && setNotify(e.target.checked)} />
                 <span className="grid gap-0.5">
                   {t("notify")}
-                  <span className="text-xs text-muted-foreground">{t(byHand ? "notifyByHand" : "notifyHelp")}</span>
+                  <span className="text-xs text-muted-foreground">{t(both ? "notifyBoth" : byHand ? "notifyByHand" : "notifyHelp")}</span>
                 </span>
               </label>
               {ready.mailOff && (notify || byHand) && <MailOff />}
