@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { aiBlocks } from "@/app/(app)/generator/ai-blocks";
@@ -26,12 +26,12 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function OneAdPage({ params, searchParams }: Props) {
   const { user } = await requireMember();
-  const [{ adset }, query, locale, t] = await Promise.all([params, searchParams, getLocale(), getTranslations("oneAd")]);
+  const [{ adset }, query, t] = await Promise.all([params, searchParams, getTranslations("oneAd")]);
   const asked = (key: string) => (typeof query[key] === "string" ? query[key] : undefined);
   const made = asked("made");
   const detail = made ? await withoutQueryValues(publishForPage(made, user.id)) : null;
   if (made && detail?.plan.adset?.id !== adset) notFound();
-  const [start, blocks, all] = await Promise.all([detail ? null : withoutQueryValues(oneAdStart(user.id, adset, locale === "en" ? "en" : "pl", asked("ad"))), aiBlocks(), getTranslations()]);
+  const [start, blocks, all] = await Promise.all([detail ? null : withoutQueryValues(oneAdStart(user.id, adset, user.locale === "en" ? "en" : "pl", asked("ad"))), aiBlocks(), getTranslations()]);
   if (!detail && !start) notFound();
   const { publish } = start?.draft ?? {};
   if (publish && publish.state !== "failed") redirect(`${oneAdLink(adset)}?made=${publish.id}`);

@@ -1,6 +1,5 @@
 "use server";
 
-import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { discardOneAd, nextOneAd, orderOneAd, previewOneAd, saveOneAd, stopOneAd } from "@/lib/ad-generator/one-ad";
 import { AI_FIELDS, type OneAdActions, oneAdFields } from "@/lib/ad-generator/one-ad-view";
@@ -22,7 +21,7 @@ export async function saveOneAdAction(...sent: Parameters<OneAdActions["saveOneA
   const parsed = save.safeParse(sent);
   if (!parsed.success) return invalid;
   const [at, fields, base, last] = parsed.data;
-  return withoutQueryValues(saveOneAd(at, fields, user.id, (await getLocale()) === "en" ? "en" : "pl", base, last));
+  return withoutQueryValues(saveOneAd(at, fields, user.id, user.locale === "en" ? "en" : "pl", base, last));
 }
 
 const press = z.strictObject({ key: z.uuid({ version: "v4" }), what: z.enum(["all", "texts", "picture"]), over: z.array(z.enum(AI_FIELDS)).max(AI_FIELDS.length) });
