@@ -54,7 +54,7 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
         ) : (
           <div className="grid justify-items-start gap-2">
             <h2 id="one-ad-result" className="text-base font-medium">
-              {t(`states.${state === "created" ? (paused ? "created" : "on") : acts.finished ? "other" : waiting ? "waiting" : state === "deleted" ? "deleted" : unknown ? "unknown" : "failed"}`)}
+              {t(`states.${state === "created" ? (paused ? "created" : "on") : state === "deleted" ? "deleted" : acts.finished ? "other" : waiting ? "waiting" : unknown ? "unknown" : "failed"}`)}
             </h2>
             {state === "created" && !differs && <p className="max-w-prose text-sm text-text-secondary">{t(paused ? "createdHelp" : "onHelp")}</p>}
             {(state === "failed" || state === "running") && !reason && !acts.finished && <p className="max-w-prose text-sm text-text-secondary">{t("failedHelp")}</p>}
