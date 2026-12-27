@@ -1,8 +1,8 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 // scripts/gate.sh itself, in a repository of its own, with stand-ins for Docker, pnpm and the browsers' network. `DO` says
 // what goes wrong, `STATE` holds what Docker "has". Each way to a false green, or to something left behind, that was found.
@@ -31,6 +31,10 @@ case "$*" in
   "ps -a "*) has container | sed "s/^/container /";;
   "volume ls"* | "network ls"*) has "$1" | sed "s/^/$1 /";;
   "images adtgate-app"*) [ ! -e "$STATE/image" ] || echo adtgate-app:x;;
+  "buildx "*)
+    # With what is still there then: an image keeps its part of the cache.
+    { ls "$STATE"; echo "$*"; [ ! -e /proc/$$/fd/9 ] || echo "with the lock"; } >>"$STATE/../pruned"
+    [ "$DO" != prune-fails ] || exit 1; if [ "$DO" = prune-hangs ]; then trap '' TERM; sleep 40; fi;;
   "image rm"*) [ "$3" != adtgate-app:x ] || rm -f "$STATE/image";;
 esac
 exit 0
@@ -56,7 +60,9 @@ else if (args.startsWith("test:e2e")) {
   }
   const bad = DO === "part-" + part;
   writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME, JSON.stringify({ suites: DO === "missing" && part === "2" ? [] : [spec(part, [{ status: bad ? "failed" : "passed", startTime: "2026-12-26T09:00:00Z" }])] }));
-  mkdirSync("e2e/results/part-" + part, { recursive: true });
+  mkdirSync("e2e/results/part-" + part + "/s" + part + "-works", { recursive: true });
+  mkdirSync("e2e/results/part-" + part + "/.playwright-artifacts-0", { recursive: true });
+  if (bad && args.includes("--trace=retain-on-failure")) writeFileSync("e2e/results/part-" + part + "/s" + part + "-works/trace.zip", "seen");
   if (bad) console.log("\\n  1) s" + part + " is broken\\n\\n  1 failed\\n  0 passed (1s)");
   process.exit(bad || (DO === "part-exit" && part === "4") ? 1 : 0);
 } else if (args.startsWith("test ")) {
@@ -78,7 +84,7 @@ function repository(name: string) {
   cpSync("scripts/gate-check.mjs", join(tree, "scripts/gate-check.mjs"));
   // The real script, only with no needs of the machine and a quicker look.
   const script = readFileSync("scripts/gate.sh", "utf8");
-  const own = script.replace(/^NEEDS_MEMORY=.*$/m, "NEEDS_MEMORY=0 NEEDS_DOCKER=0 NEEDS_HERE=0").replace(/^LOOK=.*$/m, "LOOK=${EYES:-0.2}").replace(/^GRACE=.*$/m, "GRACE=0.2").replace(/^TELL=.*$/m, "TELL=0.5").replace(/^LIMIT_MINUTES=.*$/m, "LIMIT_MINUTES=${LIMIT:-45}").replace(/^CLEAN_LIMIT=.*$/m, "CLEAN_LIMIT=${CLEAN:-300}");
+  const own = script.replace(/^NEEDS_MEMORY=.*$/m, "NEEDS_MEMORY=0 NEEDS_DOCKER=0 NEEDS_HERE=0").replace(/^LOOK=.*$/m, "LOOK=${EYES:-0.2}").replace(/^GRACE=.*$/m, "GRACE=0.2").replace(/^TELL=.*$/m, "TELL=0.5").replace(/ CACHE_LIMIT=.*$/m, " CACHE_LIMIT=1").replace(/^LIMIT_MINUTES=.*$/m, "LIMIT_MINUTES=${LIMIT:-45}").replace(/^CLEAN_LIMIT=.*$/m, "CLEAN_LIMIT=${CLEAN:-300}");
   writeFileSync(join(tree, "scripts/gate.sh"), own);
   writeFileSync(join(tree, "scripts/own-network.mjs"), `import { spawnSync } from "node:child_process"; const [, , , file, ...args] = process.argv; process.exit(spawnSync(file, args, { stdio: "inherit" }).status);`);
   writeFileSync(join(tree, "src/app.txt"), "commit");
@@ -105,12 +111,20 @@ function repository(name: string) {
   };
   return { at, tree, git, left, start, commit: git("rev-parse", "HEAD").stdout.trim() };
 }
+const PRUNED = "buildx --builder default prune -f --max-used-space 3GB\n";
 const until = async (what: () => boolean) => {
+  const began = performance.now();
   for (let i = 0; i < 400 && !what(); i++) await new Promise((later) => setTimeout(later, 50));
-  expect(what()).toBe(true);
+  expect(what(), `waited for it for ${Math.round(performance.now() - began)} ms`).toBe(true);
 };
 
 describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { timeout: 60_000 }, () => {
+  // Some of these wait or measure: one that is red once on a busy machine says which it was and how long it took.
+  beforeEach(({ task, onTestFailed }) => {
+    const began = performance.now();
+    onTestFailed(() => console.error(`red after ${Math.round(performance.now() - began)} ms, load ${loadavg()[0].toFixed(1)}: ${task.name}`));
+  });
+
   it("ends green on the commit, and leaves only its logs", async ({ expect }) => {
     const repo = repository("green");
     // Left by a gate the machine went down with.
@@ -119,6 +133,8 @@ describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { tim
     expect(out.trimEnd().split("\n").at(-1), out).toBe(`GREEN ${repo.commit}`);
     expect([code, repo.left()]).toEqual([0, []]);
     expect(readFileSync(join(repo.at, "seen"), "utf8")).not.toContain("adtgate-3");
+    expect(out).not.toContain("show-trace");
+    expect(readFileSync(join(repo.at, "pruned"), "utf8")).toBe(PRUNED);
   });
 
   it.for([
@@ -142,8 +158,34 @@ describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { tim
     expect(out).not.toMatch(/^GREEN/m);
     expect(code).not.toBe(0);
     if (!what.startsWith("st")) expect(repo.left()).toEqual([]);
-    const [logs] = readdirSync(join(repo.at, "logs"));
-    if (what === "part-3") expect(existsSync(join(repo.at, "logs", logs, "results/part-3"))).toBe(true);
+    expect(readFileSync(join(repo.at, "pruned"), "utf8")).toContain(PRUNED);
+    if (!what.startsWith("part-") || what === "part-exit") return;
+    const trace = /to open one: npx playwright show-trace (\S+)$/m.exec(out)?.[1] ?? "";
+    expect(readFileSync(trace, "utf8")).toBe("seen");
+    expect(trace).toContain(`/results/${what}/`);
+  });
+
+  it("keeps what red browsers saw in the last two red runs, without Playwright's working files", async ({ expect }) => {
+    const repo = repository("results");
+    const results = (run: string) => join(repo.at, "logs", run, "results");
+    const [oldest, older] = ["adtgate-1201-0900-aaaaaaaa-aaa", "adtgate-1202-0900-bbbbbbbb-bbb"];
+    [oldest, older].forEach((run, i) => {
+      mkdirSync(results(run), { recursive: true });
+      utimesSync(results(run), i + 1, i + 1);
+    });
+    await repo.start({ DO: "part-3" }).ended;
+    const [own] = readdirSync(join(repo.at, "logs")).filter((run) => run !== oldest && run !== older);
+    expect(readdirSync(join(results(own), "part-3"))).toEqual(["s3-works"]);
+    expect([oldest, older].map((run) => [existsSync(join(repo.at, "logs", run)), existsSync(results(run))])).toEqual([[true, false], [true, true]]);
+  });
+
+  it.for(["prune-fails", "prune-hangs"])("stays green, and lets go of the lock, whatever comes of the build cache (%s)", async (what, { expect }) => {
+    const repo = repository(what);
+    const began = Date.now();
+    const { code, out } = await repo.start({ DO: what }).ended;
+    expect([code, out.includes(`GREEN ${repo.commit}`), readFileSync(join(repo.at, "pruned"), "utf8")]).toEqual([0, true, PRUNED]);
+    expect(spawnSync("flock", ["-n", join(repo.at, "lock"), "true"]).status).toBe(0);
+    expect(Date.now() - began).toBeLessThan(20_000);
   });
 
   it.for([
@@ -203,6 +245,25 @@ describe.runIf(process.platform === "linux").concurrent("scripts/gate.sh", { tim
     const named = out.slice(0, out.indexOf(repo.commit)).match(/process \d+, .*/g) ?? [];
     for (const one of named) expect(one).toMatch(/sleep 2\.5/);
     expect([code, out.includes(`GREEN ${repo.commit}`)]).toEqual([0, true]);
+  });
+
+  it.for([
+    ["one of them", '/usr/bin/find "$@"', (pid?: number) => `held by: process ${pid}, sleep 2.5 `],
+    ["all of them", ":", () => "held by: nobody holds it any more"],
+  ] as const)("does not name a process that ended while it was looked for: %s", async ([what, find, says], { expect }) => {
+    const repo = repository(`gone-${what.replaceAll(" ", "-")}`);
+    const lock = join(repo.at, "lock");
+    // `find` gives a process that no longer is one: this number is above any that Linux gives.
+    writeFileSync(join(repo.at, "bin/find"), `#!/usr/bin/env bash\n${find}\necho /proc/4194305/fd/9\n`);
+    chmodSync(join(repo.at, "bin/find"), 0o755);
+    const holder = spawn("bash", ["-c", `exec 9>"${lock}"; flock 9; exec sleep 2.5`], { stdio: "ignore" });
+    await until(() => spawnSync("flock", ["-n", lock, "true"]).status === 1);
+    const { code, out } = await repo.start({}).ended;
+    const told = out.split("\n").filter((line) => /held by:|^process /.test(line));
+    expect(told[0]).toContain(says(holder.pid));
+    // The last look may come right after the holder's end.
+    expect(told.filter((line) => !line.includes(says(holder.pid)) && !line.endsWith("held by: nobody holds it any more"))).toEqual([]);
+    expect(code).toBe(0);
   });
 
   it("takes no word of the environment for its second half", async ({ expect }) => {

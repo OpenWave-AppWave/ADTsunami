@@ -518,7 +518,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   what ran with what is listed: a test skipped, missing or tried again is red too. It prints the order in which files ran;
   the database tests are shuffled by a seed taken from the commit (`pnpm test:db --sequence.shuffle.files
   --sequence.seed=<seed>` repeats it). It holds `/run/lock/ocean-e2e.lock` and removes its stacks (`adtgate-*`) however it
-  ends. `src/test/gate.test.ts` runs it against stand-ins: a way to a false green found later gets a test there.
+  ends. A red e2e test leaves its trace in the logs; the last lines say where, and how to open it.
+  `src/test/gate.test.ts` runs it against stand-ins: a way to a false green found later gets a test there.
 - Every change of `scripts/gate*`, `scripts/own-network.mjs`, the number of retries, thresholds or excluded tests is read
   separately by somebody else: a pull request is checked by its own copy of the gate and could loosen it.
 - Mail e2e runs against GreenMail from `compose.dev.yaml` (login `jan` / `greenmail-pass-123`, host `greenmail`,

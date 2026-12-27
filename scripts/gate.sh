@@ -11,12 +11,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 PARTS=4
 # Free memory (MB) this needs at the start, and free room (MB) on Docker's disk and on the tree's. The checkout there
-# took 195 MB at the most with pnpm's store on the same disk, which it links from; without that its packages add 820 MB.
+# took 470 MB at the most with pnpm's store on the same disk, which it links from (375 of them for the traces of the tests
+# that run); without that its packages add 820 MB.
 NEEDS_MEMORY=9000 NEEDS_DOCKER=2500 NEEDS_HERE=1800
 # A green run takes about 15 minutes. One that hangs must not keep the lock from the other projects.
 LIMIT_MINUTES=45
 # What the clean-up may take (seconds) before the gate does it itself, and ends red.
 CLEAN_LIMIT=300
+# The build cache on Docker's disk after a run, and what bringing it there may take (seconds).
+CACHE_LEFT=3GB CACHE_LIMIT=60
 # How often (seconds) the tree and the free memory are looked at.
 LOOK=2
 # What a job has (seconds) to end by itself before it is killed.
@@ -27,23 +30,23 @@ LOCK=${GATE_LOCK:-/run/lock/ocean-e2e.lock}
 TELL=180
 
 # Who has the lock: the process that took it, or, when that one has gone, those that still have the file open and do not
-# themselves wait for it.
+# themselves wait for it. A process may end while it is looked for: one without a command has gone.
+command_of() { tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | cut -c1-160; }
 lock_holder() {
-  local at locks owner waiting pid held=
+  local at locks owner waiting pid command named=
   # Device and inode, as /proc/locks writes them.
   at=$(printf '%02x:%02x:%s' $(stat -c '%Hd %Ld %i' "$LOCK"))
   locks=$(awk -v at="$at" '$2 == "->" && $7 == at { print "waits " $6 } $2 != "->" && $6 == at { print "holds " $5 }' /proc/locks)
   owner=$(sed -n 's/^holds //p' <<<"$locks" | head -1)
-  if [ -n "$owner" ] && [ -r "/proc/$owner/cmdline" ]; then
-    held=$owner
-  else
-    # Whoever waits, and the shell that waits for it.
-    waiting=" $$ $(for pid in $(sed -n 's/^waits //p' <<<"$locks"); do echo "$pid"; ps -o ppid= -p "$pid"; done | xargs) "
-    for pid in $(find /proc/[0-9]*/fd -lname "$(realpath "$LOCK")" 2>/dev/null | cut -d/ -f3 | sort -un); do
-      if [[ $waiting != *" $pid "* ]]; then held+=" $pid"; fi
-    done
-  fi
-  for pid in $held; do echo "process $pid, $(tr '\0' ' ' <"/proc/$pid/cmdline" | cut -c1-160)"; done 2>/dev/null
+  command=$([ -z "$owner" ] || command_of "$owner")
+  if [ -n "$command" ]; then echo "process $owner, $command"; return; fi
+  # Whoever waits, and the shell that waits for it.
+  waiting=" $$ $(for pid in $(sed -n 's/^waits //p' <<<"$locks"); do echo "$pid"; ps -o ppid= -p "$pid"; done | xargs) "
+  for pid in $(find /proc/[0-9]*/fd -lname "$(realpath "$LOCK")" 2>/dev/null | cut -d/ -f3 | sort -un); do
+    command=$(command_of "$pid")
+    if [[ -n $command && $waiting != *" $pid "* ]]; then echo "process $pid, $command"; named=1; fi
+  done
+  if [ -z "$named" ]; then echo "nobody holds it any more"; fi
 }
 available() { awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
 # In the tree the gate was started in: it still stands at the commit, with nothing changed or added.
@@ -75,7 +78,8 @@ left_over() {
     timeout 60 docker images adtgate-app --format 'image {{.Repository}}:{{.Tag}}'
 }
 # Everything a gate makes besides its logs; fails when something stays. The stacks go first and nothing is written before:
-# a full disk must not keep them. `keep`: what red browsers saw goes to the logs.
+# a full disk must not keep them. `keep`: what red browsers saw goes to the logs, of the last two red runs only and without
+# the working files Playwright leaves when it is ended.
 remove_all() {
   local images left
   # Twice: Docker may still be making a container for a client that is gone.
@@ -84,7 +88,11 @@ remove_all() {
   # By name: the same image may have a name of somebody else's too.
   images=$(timeout 60 docker images adtgate-app --format '{{.Repository}}:{{.Tag}}' 2>/dev/null)
   if [ -n "$images" ]; then timeout 60 docker image rm $images >/dev/null 2>&1; fi
-  if [ "${1:-}" = keep ] && [ -d "$GATE_WORK/checkout/e2e/results" ]; then cp -r "$GATE_WORK/checkout/e2e/results" "$LOGS/" 2>/dev/null; fi
+  if [ "${1:-}" = keep ] && [ -d "$GATE_WORK/checkout/e2e/results" ]; then
+    rm -rf "$GATE_WORK"/checkout/e2e/results/*/.playwright-artifacts-* 2>/dev/null
+    cp -r "$GATE_WORK/checkout/e2e/results" "$LOGS/" 2>/dev/null
+    ls -dt "$(dirname "$LOGS")"/adtgate-[0-9][0-9][0-9][0-9]-*/results 2>/dev/null | tail -n +3 | xargs -r rm -rf
+  fi
   rm -rf "$GATE_WORK" 2>/dev/null
   left=$(left_over 2>/dev/null) && [ -z "$left" ] && [ ! -e "$GATE_WORK" ]
 }
@@ -116,6 +124,9 @@ if [ "${1:-}" = --clean-up-after ]; then
   done
   end_jobs "${jobs[@]}"
   if remove_all "$keep"; then echo "$low" 2>/dev/null >"$LOGS/clean"; fi
+  # Whatever comes of it, the run is what it was. Only the builder of this image: others belong to other projects. Without
+  # the lock: when it is killed, `timeout` is gone before it is.
+  timeout -k 5 "$CACHE_LIMIT" docker buildx --builder default prune -f --max-used-space "$CACHE_LEFT" >/dev/null 2>&1 9>&-
   exit
 fi
 
@@ -203,6 +214,9 @@ finish() {
     remove_all keep || echo "RED: still there:" $(left_over 2>&1) $(ls -d "$GATE_WORK" 2>/dev/null)
   fi
   echo "$((SECONDS / 60)) min $((SECONDS % 60)) s, at least $(cat "$LOGS/clean" || echo '?') MB of memory stayed free, logs in $LOGS"
+  # The paths the reporter printed went with the checkout.
+  local traces=("$LOGS"/results/*/*/trace.zip)
+  if [ -e "${traces[0]}" ]; then echo "traces of red tests: ${#traces[@]} in $LOGS/results, to open one: npx playwright show-trace ${traces[0]}"; fi
   if ((code == 0)); then echo "$VERDICT"; fi
   exit "$code"
 }
@@ -256,7 +270,7 @@ part() {
   # The parallel specs (0) go before the first part, on its stack.
   for specs in $([ "$1" = 1 ] && echo 0) "$1"; do
     E2E_PART=$specs PLAYWRIGHT_JSON_OUTPUT_NAME=$LOGS/part-$specs.json \
-      node scripts/own-network.mjs "$WEB_PORT,$FAKE_ADS_PORT,$IMAPS_PORT" pnpm test:e2e --reporter=list,json --retries=0 --forbid-only || red=1
+      node scripts/own-network.mjs "$WEB_PORT,$FAKE_ADS_PORT,$IMAPS_PORT" pnpm test:e2e --reporter=list,json --retries=0 --forbid-only --trace=retain-on-failure || red=1
   done
   [ -z "$red" ]
 }
