@@ -9,7 +9,6 @@ import { RecentChanges } from "@/app/(app)/changes/change-parts";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
-import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { changeHistory } from "@/lib/ad-changes";
@@ -19,6 +18,7 @@ import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { Fold } from "../../parts";
 import { PublishActions } from "./publish-actions";
+import { PublishTide } from "./publish-tide";
 
 type Props = { params: Promise<{ publishId: string }> };
 
@@ -47,17 +47,16 @@ export default async function PublishResultPage({ params }: Props) {
   const unsure = paused.length > 0 && paused.every((o) => history.some((c) => c.objectId === o.id && c.after === "active" && c.unsettled));
   // Closed because Meta does not know the objects any more: nobody saw that they were deleted.
   const missing = detail.state === "deleted" && detail.errorCode === "objects_missing";
-  // A run holds a lease while it works; a running publish whose lease ran out is not moving, so it gets no water.
-  const live = detail.state === "running" && detail.runningUntil !== null && detail.runningUntil > new Date();
+  const { work } = detail;
+  const live = work !== null;
   // Nothing went wrong: Meta or Zernio is still working on it.
   const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
   const stopped = detail.state === "running" && !live;
   // What only a new summary can go on from: an ad set that changed, an ad Zernio may have left parts of, or a summary somebody else confirmed or that is too old.
   const needsSummary = detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
   // `change_unknown`: its deletion had no answer, so nothing more goes into what may be gone.
-  const unfinished = (detail.state === "failed" && detail.errorCode !== "outcome_unknown" && detail.errorCode !== "change_unknown") || stopped;
+  const unfinished = !live && ((detail.state === "failed" && detail.errorCode !== "outcome_unknown" && detail.errorCode !== "change_unknown") || stopped);
   const refused = unfinished && !needsSummary ? detail.continueRefused : null;
-  const done = detail.steps.filter((s) => s.id).length;
   const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
   // What stands at Meta is not what was confirmed (feature 035): nobody switches the ad on from here.
   const differs = detail.state === "created" && detail.errorCode === "creative_differs";
@@ -65,23 +64,15 @@ export default async function PublishResultPage({ params }: Props) {
 
   const progress = (
     <>
-      {live ? (
+      {work ? (
         <>
-          {/* Steps done of the plan's steps: a real denominator. The page re-renders until the run ends. */}
           <AutoRefresh everyMs={3000} />
-          <TideProgress
-            label={t("progress.label")}
-            value={done}
-            of={detail.steps.length}
-            stages={detail.steps.map((s) => ({ key: s.step, label: t(`result.steps.${s.step}`) }))}
-            current={detail.steps.find((s) => !s.id)?.step}
-            expect={t("progress.expectPage")}
-          />
+          <PublishTide work={work} steps={detail.steps} />
         </>
       ) : (
         <p className="max-w-prose text-sm text-text-secondary">{t(`result.intro.${missing ? "missing" : detail.state}`)}</p>
       )}
-      {reason && detail.state === "failed" && (
+      {reason && !live && detail.state === "failed" && (
         <p role="alert" className={waiting ? "max-w-prose text-sm text-warning" : "text-sm text-destructive"}>
           {reason}
         </p>
@@ -109,7 +100,7 @@ export default async function PublishResultPage({ params }: Props) {
         ))}
       </ol>
       {refused && <p className="max-w-prose text-sm text-warning">{errorText(tAll, refused)}</p>}
-      {detail.briefId && unfinished && (refused || needsSummary) && (
+      {detail.briefId && unfinished && detail.madeBy === null && (refused || needsSummary) && (
         <Link href={`/generator/${detail.briefId}?step=check`} className={linkClass}>
           {t("result.newSummary")}
         </Link>
@@ -118,7 +109,7 @@ export default async function PublishResultPage({ params }: Props) {
         id={detail.id}
         joined={plan.adset ? "adset" : plan.campaign.kind === "existing" ? "campaign" : null}
         canContinue={unfinished && !needsSummary && !refused}
-        canDelete={(detail.state === "failed" || detail.state === "created" || stopped) && objects.length > 0}
+        canDelete={!live && (detail.state === "failed" || detail.state === "created" || stopped) && objects.length > 0}
       />
     </>
   );
@@ -148,7 +139,7 @@ export default async function PublishResultPage({ params }: Props) {
               {t("result.openAd")}
             </Link>
           )}
-          {detail.briefId && (
+          {detail.briefId && !live && (detail.state === "created" || detail.madeBy === null) && (
             <Link href={`/generator/${detail.briefId}?step=text`} className={buttonVariants({ variant: "secondary" })}>
               {t(detail.state === "created" ? "result.again" : "result.back")}
             </Link>
@@ -161,7 +152,7 @@ export default async function PublishResultPage({ params }: Props) {
         </div>
       </div>
 
-      {detail.state === "created" && (
+      {detail.state === "created" && !live && (
         <Panel variant="plain" aria-labelledby="publish-activate-title" title={<span id="publish-activate-title">{t("result.activateTitle")}</span>} bodyClassName="grid gap-5">
           {detail.errorCode && (
             <p role="alert" className="max-w-prose text-sm text-warning">
@@ -206,7 +197,7 @@ export default async function PublishResultPage({ params }: Props) {
 
       {history.length > 0 && <RecentChanges rows={history} id="publish-changes" />}
 
-      {detail.state === "created" ? (
+      {detail.state === "created" && !live ? (
         // Done: what matters now is above; the ids are for whoever looks for them.
         <div>
           <Fold title={t("result.stepsTitle")} hint={t("result.states.created")}>
@@ -218,7 +209,7 @@ export default async function PublishResultPage({ params }: Props) {
           variant="plain"
           aria-labelledby="publish-state-title"
           title={<span id="publish-state-title">{t("result.stepsTitle")}</span>}
-          action={<Badge variant={waiting ? "neutral" : STATE_TONE[detail.state]}>{t(`result.states.${missing ? "missing" : detail.state}`)}</Badge>}
+          action={<Badge variant={live || waiting ? "neutral" : STATE_TONE[detail.state]}>{t(`result.states.${live ? "running" : missing ? "missing" : detail.state}`)}</Badge>}
           bodyClassName="grid gap-5"
         >
           {progress}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, zernioBody, zonedMidnight } from "./ad-publish-plan";
+import { buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, publishWork, zernioBody, zonedMidnight } from "./ad-publish-plan";
 import { adsManagerUrl } from "./ads-manager-url";
 import { assertWriteAllowed, writeRequest } from "./ads-http";
 
@@ -491,3 +491,12 @@ describe("an ad in an existing ad set", () => {
     expect(plan({ ...place, adName: "Wiosna, trawnik" }, ctx).adName).toBe("Wiosna, trawnik");
   });
 });
+
+it.each([
+  ["running", "2026-12-27T12:10:00Z", "making"],
+  ["failed", "2026-12-27T12:10:00Z", "working"],
+  ["created", "2026-12-27T12:10:00Z", "working"],
+  ["deleted", "2026-12-27T12:10:00Z", null],
+  ["running", "2026-12-27T11:59:59Z", null],
+  ["failed", null, null],
+] as const)("a %s publish with its lease until %s: %s", (state, until, work) => expect(publishWork({ state, runningUntil: until && new Date(until) }, new Date("2026-12-27T12:00:00Z"))).toBe(work));

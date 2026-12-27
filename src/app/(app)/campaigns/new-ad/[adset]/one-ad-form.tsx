@@ -24,7 +24,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { LIMITS } from "@/lib/ad-generator/enforce";
 import type { Summary } from "@/lib/ad-generator/flow";
-import { AI_FIELDS, type AiField, aiMayFill, ctaOf, MAX_OWN, type Missing, missingOf, type OneAd, type OneAdField, type OneAdFields, type OneAdStart, type OwnWords } from "@/lib/ad-generator/one-ad-view";
+import { AI_FIELDS, type AiField, aiMayFill, ctaOf, MAX_OWN, type Missing, missingOf, type OneAd, type OneAdField, type OneAdFields, oneAdFields, type OneAdStart, type OwnWords } from "@/lib/ad-generator/one-ad-view";
 import { adoptFields, CTA_CODES, same } from "@/lib/ad-generator/steps";
 import { GOAL_CTAS } from "@/lib/ad-goals";
 import { CHAT_APPS, CHAT_LIMITS } from "@/lib/ad-publish-plan";
@@ -46,8 +46,11 @@ type Props = { start: OneAdStart; blocks: { texts: AiBlock; pictures: AiBlock };
 type WordKey = "description" | "texts" | "headlines" | "addition" | "websiteUrl" | "greeting" | "name";
 const wordIn = (fields: OneAdFields, key: WordKey) => (key === "texts" || key === "headlines" ? fields[key][0] : fields[key]);
 const withWord = (fields: OneAdFields, key: WordKey, word: string): OneAdFields => ({ ...fields, [key]: key === "texts" || key === "headlines" ? [word] : word });
-/** As they are kept: a parameter's row nobody has filled yet is only on the screen. */
-const toKeep = (fields: OneAdFields): OneAdFields => ({ ...fields, urlTags: fields.urlTags.filter(({ key, value }) => key.trim() || value.trim()) });
+/** As they are kept: a parameter's row nobody has filled yet is only on the screen, and what cannot be stored is left out as on the server. */
+const toKeep = (fields: OneAdFields): OneAdFields => {
+  const kept = { ...fields, urlTags: fields.urlTags.filter(({ key, value }) => key.trim() || value.trim()) };
+  return oneAdFields.safeParse(kept).data ?? kept;
+};
 const sameFields = (a: OneAdFields, b: OneAdFields) => (Object.keys(a) as OneAdField[]).every((key) => same(a[key], b[key]));
 
 /** Where a member is sent for what is missing, in the order of the screen. */

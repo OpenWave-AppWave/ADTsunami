@@ -1587,6 +1587,7 @@
       "switchOn": "Włącz reklamę",
       "another": "Dodaj następną",
       "seeAdset": "Zobacz w zestawie",
+      "seeMade": "Zobacz gotową reklamę",
       "back": "Wróć do pól reklamy",
       "details": "Szczegóły tworzenia"
     },
@@ -4644,7 +4645,9 @@
     "progress": {
       "label": "Tworzę reklamę w Meta",
       "expectDialog": "Wszystko powstaje wstrzymane i nic nie wydaje. Po ostatnim kroku otworzy się strona z wynikiem.",
-      "expectPage": "Możesz zamknąć tę stronę: reklama powstaje na serwerze. Wynik zobaczysz tutaj i na liście reklam."
+      "expectPage": "Możesz zamknąć tę stronę: reklama powstaje na serwerze. Wynik zobaczysz tutaj i na liście reklam.",
+      "working": "Trwa praca nad tą reklamą",
+      "expectWork": "Możesz zamknąć tę stronę. Wynik zobaczysz tutaj."
     }
   },
   "manager": {

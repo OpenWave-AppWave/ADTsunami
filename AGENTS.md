@@ -300,7 +300,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   touched since. The AI fills what is empty or its own (`aiMayFill`); anything else only when ticked. A free button never
   becomes a paid one in the same place (`other-version.tsx`). Words of the member's own are saved (`single.own`, 5 of a kind)
   before a version goes over them. The dialog shows the ad from the plan, never from the fields. A draft makes one ad until "Add
-  another" moves it on (`already_made`, `single.passed`); the page then goes to that ad. The result is the same address with `?made=<publish id>`. An ad that
+  another" moves it on (`already_made`, `single.passed`); the page then goes to that ad. What goes on with a publish is
+  `publishWork` (by its lease, whatever its state), and a link to the fields stands only while nothing holds the draft (`madeBy`). The result is the same address with `?made=<publish id>`. An ad that
   reads back unlike it was sent is `created` with `creative_differs`, and the result pages then offer no switch.
 - The goal of a new ad (feature 022, `ad-goals.ts`): leads, traffic, sales or messages, kept in `ad_brief.flow.goal` (none
   kept: leads). It picks the prompt, the buttons, what step 4 asks (`completeFor`: a form, a pixel with its event, a chat)

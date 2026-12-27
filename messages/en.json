@@ -1587,6 +1587,7 @@
       "switchOn": "Turn on ad",
       "another": "Add another",
       "seeAdset": "See it in the ad set",
+      "seeMade": "See the finished ad",
       "back": "Back to the ad's fields",
       "details": "Details of the creation"
     },
@@ -4644,7 +4645,9 @@
     "progress": {
       "label": "Creating the ad in Meta",
       "expectDialog": "Everything is created paused and spends nothing. After the last step the result page opens.",
-      "expectPage": "You can close this page: the ad is created on the server. The result shows here and in the list of ads."
+      "expectPage": "You can close this page: the ad is created on the server. The result shows here and in the list of ads.",
+      "working": "This ad is being worked on",
+      "expectWork": "You can close this page. The result shows here."
     }
   },
   "manager": {

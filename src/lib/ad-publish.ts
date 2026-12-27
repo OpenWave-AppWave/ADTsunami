@@ -26,6 +26,7 @@ import {
   type PublishPlan,
   type PublishStep,
   publishSteps,
+  publishWork,
   storySpec,
   zernioBody,
 } from "@/lib/ad-publish-plan";
@@ -967,7 +968,8 @@ export async function deleteCreated(memberId: string, id: string, allowed: Allow
 /**
  * A publish with its account, member, the latest change of each step and each created object's switch as our copy has it
  * (paused before it has one). `above`: the campaign or ad set that was there before, when it is off. `review`: Meta rejected the ad or still
- * reviews it. `continueRefused`: why the member looking at it may not finish it.
+ * reviews it. `continueRefused`: why the member looking at it may not finish it. `work`: what goes on with it now.
+ * `madeBy`: the publish that holds its draft of one screen (`madeOf`), whose fields are out of reach until it moves on.
  */
 export async function publishForPage(id: string, memberId: string) {
   if (!z.uuid().safeParse(id).success) return null;
@@ -985,11 +987,12 @@ export async function publishForPage(id: string, memberId: string) {
   const objects = createdObjects(publish);
   const campaignId = campaignOf(publish.plan, publish.progress) ?? "";
   const adsetId = publish.plan.adset?.id ?? publish.progress.adset?.id ?? "";
-  const [changes, campaigns, adsets, ads] = await Promise.all([
+  const [changes, campaigns, adsets, ads, made] = await Promise.all([
     changeIds.length ? db.select({ id: adChange.id, state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(inArray(adChange.id, changeIds)) : [],
     db.select({ status: campaign.status }).from(campaign).where(eq(campaign.id, campaignId)),
     db.select({ status: adset.ownStatus }).from(adset).where(eq(adset.id, adsetId)),
     db.select({ status: ad.ownStatus, effective: ad.effectiveStatus }).from(ad).where(eq(ad.id, publish.progress.ad?.id ?? "")),
+    publish.briefId ? madeOf(publish.briefId) : null,
   ]);
   // A campaign's one status also says how it runs: every other one means that it is on.
   const off = (status: string | null | undefined) => status === "paused" || status === "archived" || status === "deleted";
@@ -1004,6 +1007,8 @@ export async function publishForPage(id: string, memberId: string) {
     ...publish,
     accountName: row.accountName ?? publish.adAccountId,
     memberName: row.memberName,
+    work: publishWork(publish),
+    madeBy: made?.id ?? null,
     continueRefused: jobRunning(publish.progress, changes) ? null : continueProblem({ createdById: publish.createdById, old: row.old }, memberId),
     access: changeAccess({ kind: row.kind, status: row.status, canWrite: row.canWrite }),
     steps: steps.map((step) => {

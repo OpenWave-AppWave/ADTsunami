@@ -1,9 +1,9 @@
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { PublishActions } from "@/app/(app)/generator/publish/[publishId]/publish-actions";
+import { PublishTide } from "@/app/(app)/generator/publish/[publishId]/publish-tide";
 import { AdPreview } from "@/components/ad-preview";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { TideProgress } from "@/components/tide-progress";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { publishForPage } from "@/lib/ad-publish";
@@ -22,34 +22,28 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
   const [t, all] = await Promise.all([getTranslations("oneAd.result"), getTranslations()]);
   const { plan, state, briefId } = detail;
   const ad = detail.objects.find((o) => o.type === "ad");
-  const running = state === "running" && detail.runningUntil !== null && detail.runningUntil > new Date();
+  const { work, madeBy } = detail;
   const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
   const reason = detail.errorCode && errorText(all, detail.errorCode, "oneAd");
   const paused = [...detail.above, ...detail.objects].some((o) => o.status === "paused");
   // What stands at Meta is not what was sent: nobody switches it on from here. Not read back yet is only said.
   const differs = state === "created" && detail.errorCode === "creative_differs";
-  const stopped = !running && state !== "created" && state !== "deleted";
+  const made = state === "created" && !work;
+  const stopped = !work && state !== "created" && state !== "deleted";
   const redo = detail.continueRefused !== null || detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
   const unsure = detail.errorCode === "outcome_unknown" || detail.errorCode === "change_unknown";
   const list = `/campaigns?${new URLSearchParams({ account: detail.adAccountId, level: "ad", adset: adsetId })}`;
   return (
     <div className="grid items-start gap-x-10 gap-y-10 @2xl/main:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] @5xl/main:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
       <section aria-labelledby="one-ad-result" className="grid min-w-0 justify-items-start gap-6">
-        {running ? (
+        {work ? (
           <>
             <AutoRefresh everyMs={3000} />
             <h2 id="one-ad-result" className="text-base font-medium">
-              {t("running")}
+              {work === "making" ? t("running") : all(`publish.progress.${work}`)}
             </h2>
             <div className="w-full">
-              <TideProgress
-                label={t("running")}
-                value={detail.steps.filter((s) => s.id).length}
-                of={detail.steps.length}
-                stages={detail.steps.map((s) => ({ key: s.step, label: all(`publish.result.steps.${s.step}`) }))}
-                current={detail.steps.find((s) => !s.id)?.step}
-                expect={all("publish.progress.expectPage")}
-              />
+              <PublishTide work={work} steps={detail.steps} />
             </div>
           </>
         ) : (
@@ -61,19 +55,19 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
             {ad && <Badge variant={ad.status === "active" ? "success" : "neutral"}>{all(`changes.values.${ad.status}`)}</Badge>}
           </div>
         )}
-        {reason && !running && (
+        {reason && !work && (
           <p role="alert" className={waiting || state === "created" ? "max-w-prose text-sm text-warning" : "max-w-prose text-sm text-destructive"}>
             {reason}
           </p>
         )}
-        {differs && ad && (
+        {differs && made && ad && (
           <a href={adsManagerUrl(detail.adAccountId, "ad", ad.id)} target="_blank" rel="noopener noreferrer" className={link}>
             {all("publish.result.openAdsManager")}
             <span className="sr-only"> {all("publish.result.opensNewTab")}</span>
           </a>
         )}
-        {detail.review && <p className="max-w-prose text-sm text-warning">{all(`publish.result.${detail.review}`)}</p>}
-        {state === "created" && (
+        {detail.review && !work && <p className="max-w-prose text-sm text-warning">{all(`publish.result.${detail.review}`)}</p>}
+        {made && (
           <div className="flex flex-wrap items-center gap-2">
             {ad && paused && !differs && detail.access === "ok" && <SwitchOnButton id={ad.id} name={ad.name} accountId={detail.adAccountId} currency={plan.currency} label={t("switchOn")} />}
             {briefId && <NextAd id={briefId} publish={detail.id} adsetId={adsetId} />}
@@ -82,14 +76,22 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
             </Link>
           </div>
         )}
-        {state === "created" && detail.access !== "ok" && <ChangeNotice access={detail.access} />}
+        {made && detail.access !== "ok" && <ChangeNotice access={detail.access} />}
         {stopped && (
           <>
-            {briefId && !unsure && (
+            {/* Only while nothing holds the draft: else its address leads back here. */}
+            {briefId && !unsure && madeBy === null && (
               <Link href={oneAdLink(adsetId, briefId)} className={buttonVariants({ variant: "secondary" })}>
                 {t("back")}
               </Link>
             )}
+            {madeBy !== null && madeBy !== detail.id && (
+              <Link href={`${oneAdLink(adsetId)}?made=${madeBy}`} className={buttonVariants({ variant: "secondary" })}>
+                {t("seeMade")}
+              </Link>
+            )}
+            {/* Nobody can finish it, so the draft goes on from here. */}
+            {briefId && madeBy === detail.id && (redo || unsure) && <NextAd id={briefId} publish={detail.id} adsetId={adsetId} />}
             <PublishActions id={detail.id} joined="adset" canContinue={!redo && !unsure} canDelete={detail.objects.length > 0} />
           </>
         )}

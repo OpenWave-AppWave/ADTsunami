@@ -503,3 +503,10 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
     ...(plan.instagramId && { instagramAccountId: plan.instagramId }),
   };
 }
+
+/**
+ * What goes on with a publish now, by its lease. A run says `running` from its first step to its last; on any other state
+ * the lease is a deletion's, or somebody asks Zernio about its job: that is only `working`. Null: nothing goes on.
+ */
+export const publishWork = ({ state, runningUntil }: { state: "running" | "created" | "failed" | "deleted"; runningUntil: Date | null }, now = new Date()): "making" | "working" | null =>
+  state === "deleted" || runningUntil === null || runningUntil <= now ? null : state === "running" ? "making" : "working";
