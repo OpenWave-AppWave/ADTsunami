@@ -113,7 +113,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Kolejną reklamę do zestawu robisz na jednym ekranie, otwieranym z widoku kampanii. Wpisz tekst i nagłówek, dodaj obraz
   i utwórz ją, albo napisz w dwóch zdaniach, co reklamujesz, a AI wypełni puste pola. Strona, formularz, przycisk i adres
   są już wzięte z najnowszej reklamy zestawu. Reklama dzieli z zestawem budżet, odbiorców i daty.
-- „Inna wersja” pokazuje po kolei teksty, które AI już napisało, bez opłat. Nowe zamawia osobny przycisk z ceną.
+- „Inna wersja” pokazuje po kolei teksty, które AI już napisało, bez opłat; Twoje własne zostają wśród nich. Nowe zamawia osobny przycisk z ceną.
 - Parametry śledzenia (UTM) w reklamach prowadzących na stronę: typowy zestaw jednym kliknięciem albo własne, a przed
   utworzeniem reklamy widzisz cały adres.
 - Zestaw do kampanii dodasz prosto z widoku kampanii.

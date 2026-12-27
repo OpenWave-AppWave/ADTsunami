@@ -298,7 +298,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   upload or order does (`keep` in `one-ad-form.tsx`; `PhotoUpload` and `VideoUpload` take a function for their place). The
   form keeps what is typed and what it started from, and only the difference is saved; the AI's words show in a field nobody has
   touched since. The AI fills what is empty or its own (`aiMayFill`); anything else only when ticked. A free button never
-  becomes a paid one in the same place (`other-version.tsx`). The result is the same address with `?made=<publish id>`. An ad that
+  becomes a paid one in the same place (`other-version.tsx`). Words of the member's own are saved (`single.own`, 5 of a kind)
+  before a version goes over them. The dialog shows the ad from the plan, never from the fields. A draft makes one ad until "Add
+  another" moves it on (`already_made`, `single.passed`); the page then goes to that ad. The result is the same address with `?made=<publish id>`. An ad that
   reads back unlike it was sent is `created` with `creative_differs`, and the result pages then offer no switch.
 - The goal of a new ad (feature 022, `ad-goals.ts`): leads, traffic, sales or messages, kept in `ad_brief.flow.goal` (none
   kept: leads). It picks the prompt, the buttons, what step 4 asks (`completeFor`: a form, a pixel with its event, a chat)

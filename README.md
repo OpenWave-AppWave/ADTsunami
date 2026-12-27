@@ -107,7 +107,7 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - One more ad for an ad set takes a single screen, opened from the campaigns view. Type the text and the headline, add a
   picture and create it, or say in two sentences what you advertise and let the AI fill the empty fields. The Page, the form,
   the button and the address come from the ad set's newest ad. The ad shares the ad set's budget, audience and dates.
-- "Another version" goes through the texts the AI has already written, at no cost. New ones are a separate button with its price.
+- "Another version" goes through the texts the AI has already written, at no cost; your own stay among them. New ones are a separate button with its price.
 - Tracking parameters (UTM) for ads that lead to a website: the usual set with one press, or your own, and the whole address
   before you create the ad.
 - Add an ad set to a campaign straight from the campaigns view.
