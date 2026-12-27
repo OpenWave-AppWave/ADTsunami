@@ -46,6 +46,7 @@ import { syncWindow } from "@/lib/ads-sync";
 import { listViews } from "@/lib/analysis-views";
 import { withoutQueryValues } from "@/lib/db";
 import type { LeadsUnread } from "@/lib/lead-access";
+import { CampaignChat } from "../../campaigns/[id]/chat-panel";
 import { chip, LaneBadge, standsStill } from "../analysis-parts";
 import { detailsHref } from "../links";
 import { AnalysisTable } from "./analysis-table";
@@ -150,11 +151,14 @@ export async function Analysis({ account, params, access, storedSince, syncedAt 
   return (
     <section aria-labelledby="analysis-title" className="group/live grid gap-10">
       <div className="grid gap-5">
-        <div className="grid gap-1">
-          <h2 id="analysis-title" className="text-base font-medium">
-            {t("title")}
-          </h2>
-          <p className="max-w-prose text-sm text-text-secondary">{t("intro", { range })}</p>
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="grid gap-1">
+            <h2 id="analysis-title" className="text-base font-medium">
+              {t("title")}
+            </h2>
+            <p className="max-w-prose text-sm text-text-secondary">{t("intro", { range })}</p>
+          </div>
+          {f.campaign && <CampaignChat key={f.campaign} campaignId={f.campaign} name={campaignName.get(f.campaign) ?? f.campaign} period={f.period} />}
         </div>
 
         <FilterBar

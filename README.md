@@ -68,6 +68,12 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
   archive it.
 - Pause and resume campaigns, ad sets and ads, and change budgets. Every change shows a live preview from Meta first,
   needs a member's confirmation and is recorded in the change history.
+- Ask the AI about one campaign, in your own words: "Ask AI" on the campaign's page and in the analysis opened on one
+  campaign. Claude Opus 5.6 (or another model you pick) gets the figures the app shows for 7, 30 or 90 days, budgets,
+  the last changes, the texts of the ads and the pictures of the 4 that spent most. The answer goes on being written when
+  you leave. Under it: what it cost, its period and the time of its data.
+- The AI changes nothing. A button under an answer (pause, change a budget) opens the usual question with the live
+  preview. The team sees every conversation, can go on with one or remove it.
 - Turn on an ad together with the ad set and campaign that hold it back, with one button. The dialog names every budget
   and other ad that starts with it, and the campaign goes on last.
 
@@ -278,10 +284,17 @@ followed Pages. All of Zernio's customers share one quota at Meta, so Zernio may
 
 Open **Ad accounts** and track the accounts you want to sync. An account you no longer need can be removed there.
 
-### Runware (new ads)
+### Runware (new ads, questions about campaigns)
 
 Save a Runware API key and a monthly budget in USD in **Integrations → Runware**. Generation stops once the month's
 budget is spent.
+
+Questions about a campaign ("Ask AI") go through this key and count towards the same budget. A conversation ends at
+2 USD, and a member can ask 30 questions an hour. No lead's data is sent: emails, phone numbers, addresses, PESEL and
+account numbers, and the names of the campaign's leads are replaced in a question before it is saved or sent. A name the
+app does not know is not recognised, so leave clients' names out. Runware does not train models on what it gets through
+its API, but its zero retention does not cover Claude: questions, figures and pictures of ads may be kept there for some
+time. Conversations are deleted 12 months after their last question.
 
 ### OpenRouter (call recordings, AI texts)
 
