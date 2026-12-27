@@ -3,13 +3,15 @@ import { accountSynced, createMember, expect, nextStep, openFields, saveKey, sig
 import { compose, knowLeads, sql } from "./mail";
 import { FAKE } from "./stack";
 
-// The page never scrolls sideways (DESIGN.md §5): every main page at six widths. Scroll boxes inside it (tables, tab rows,
+// The page never scrolls sideways (DESIGN.md §5), nor down past its content: every main page at six widths. Scroll boxes inside it (tables, tab rows,
 // carousels) may; the document may not. Every kind of record its detail pages open is made first: a tracked ad account
 // with its campaigns and ads, a lead, and a new ad published to the fake Meta.
 test.describe.configure({ mode: "serial" });
 
 const WIDTHS = [320, 390, 768, 1024, 1440, 1920];
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 function pages() {
   const one = (statement: string) => {
@@ -44,6 +46,9 @@ function pages() {
     `/ads/${ad}`,
     `/campaigns/${campaign}`,
     "/stats",
+    // The most rows a chart's hidden table has: a row a day up to 45 days, then one a week.
+    `/stats?period=custom&since=${daysAgo(44)}&until=${daysAgo(0)}`,
+    "/stats?period=90d",
     `/compare?a=${campaign}&b=${other}`,
     "/manager",
     "/manager?tab=tests",
@@ -97,6 +102,7 @@ test.beforeAll(async ({ browser }) => {
     `insert into lead (meta_lead_id, source, ad_id, adset_id, campaign_id, ad_account_id, created_time, intake_at, full_name, email) values ('e2e-responsive-${Date.now()}', 'native', '7101', '8101', '9001', '1001', now() at time zone 'utc', now(), 'Aleksandra Szeroka-Długonazwiskowa', 'aleksandra@example.com');`,
   );
   knowLeads();
+  sql("update ad_account set stored_since = current_date - 120 where id = '1001';");
 
   const { place, check, image, offer } = en.newAd;
   await page.goto("/generator/new?account=1001");
@@ -140,7 +146,7 @@ test.beforeAll(async ({ browser }) => {
   await context.close();
 });
 
-test("no page scrolls sideways at any width", async ({ page, browser }) => {
+test("no page scrolls sideways or past its end at any width", async ({ page, browser }) => {
   test.setTimeout(15 * 60_000);
   await signIn(page, createMember("responsive"));
   const wide: string[] = [];
@@ -151,6 +157,11 @@ test("no page scrolls sideways at any width", async ({ page, browser }) => {
       await target.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
       const over = await target.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (over > 0) wide.push(`${path} @${width}px: ${over}px wider`);
+      const below = await target.evaluate(() => {
+        const end = (document.querySelector("main")?.getBoundingClientRect().bottom ?? Infinity) + window.scrollY;
+        return Math.floor(document.documentElement.scrollHeight - Math.max(end, document.documentElement.clientHeight));
+      });
+      if (below > 0) wide.push(`${path} @${width}px: ${below}px of nothing below`);
     }
   };
   for (const path of pages()) await check(page, path);

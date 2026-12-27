@@ -160,19 +160,22 @@ export function DayBars({
           {t(table ? "hideTable" : "showTable")}
         </button>
       </div>
-      <table id={`${id}-table`} className={table ? "w-full max-w-sm text-sm tabular-nums" : "sr-only"}>
-        <caption className="sr-only">{label}</caption>
-        <tbody>
-          {points.map((p, i) => (
-            <tr key={i} className="border-b border-border">
-              <th scope="row" className="py-1 text-left font-normal text-text-secondary">
-                {name(i)}
-              </th>
-              <td className="py-1 text-right">{money(p.value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* The class sits on a box: a table with `sr-only` stays as tall as its rows and stretches the page unseen. */}
+      <div id={`${id}-table`} className={table ? undefined : "sr-only"}>
+        <table className="w-full max-w-sm text-sm tabular-nums">
+          <caption className="sr-only">{label}</caption>
+          <tbody>
+            {points.map((p, i) => (
+              <tr key={i} className="border-b border-border">
+                <th scope="row" className="py-1 text-left font-normal text-text-secondary">
+                  {name(i)}
+                </th>
+                <td className="py-1 text-right">{money(p.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }
