@@ -4034,6 +4034,7 @@
     "keys": "Enter wysyła, Shift+Enter zaczyna nową linię",
     "ask": "Zapytaj",
     "tooLong": "Pytanie ma {count} znaków, a może mieć najwyżej {max}. Skróć je.",
+    "thinking": "AI czyta dane i myśli",
     "writing": "AI pisze odpowiedź",
     "goesOn": "Możesz zamknąć to okno, odpowiedź i tak powstanie.",
     "finished": "Odpowiedź gotowa",

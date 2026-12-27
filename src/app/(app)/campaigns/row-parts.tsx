@@ -12,6 +12,7 @@ import type { Delivery, TreeLevel, TreeRow } from "@/lib/ads-tree";
 import { newAdLink } from "@/lib/new-ad-link";
 import { type FigureKey, STATS } from "@/lib/tree-stats";
 import type { ShowChange } from "./change-controls";
+import type { Range } from "./[id]/chat-panel";
 import { MaxCplButton } from "./max-cpl-dialog";
 import { ObjectMenu } from "./object-menu";
 import { VersusTarget } from "./versus-target";
@@ -26,6 +27,7 @@ export type ListContext = {
   target: number | null;
   /** Members may change this account's objects: switches, budgets and the selection. */
   changeable: boolean;
+  period: Range;
   /** This view's own address: editing a row comes back to it. */
   here: string;
   /** The open campaign or ad set already names the parent, so the rows do not repeat it. */
@@ -105,9 +107,10 @@ export function Budget({ row, level, currency, changeable, show }: Pick<ItemProp
   );
 }
 
-export function RowMenu({ row, level, accountId, currency, here, changeable, show }: ItemProps) {
+export function RowMenu({ row, level, accountId, currency, period, here, changeable, show }: ItemProps) {
   return (
     <ObjectMenu
+      period={period}
       type={level}
       id={row.id}
       name={row.name}

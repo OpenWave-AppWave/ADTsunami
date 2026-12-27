@@ -65,10 +65,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   022): `ad-content.ts` (pure: what of an ad may change, the new creative) and `ad-content-edit.ts` (preview and apply);
   members' own videos (feature 022): `ad-videos.ts` (upload, checking, files, deletion), `ad-video-library.ts` (into an ad
   account's library) and `media-files.ts` (parts, ffmpeg and byte ranges, shared with call recordings).
-- A chat about one campaign (feature 033, "Ask AI" on `/campaigns/<id>` and in the analysis opened on one campaign):
+- A chat about one campaign (feature 033, "Ask AI" on `/campaigns/<id>`, in a campaign's ⋯ menu, above its ad sets and ads, in the analysis of one):
   `src/lib/campaign-chat/`: `view.ts` (what the page and the server share), `context.ts` (what the AI gets, from `adAnalysis`),
   `hide.ts` (clients' data out of a question), `prompt.ts`, `answer.ts` (pure: the text to show and its suggestions), `price.ts`,
-  `chat.ts` (ask, answer in the worker, view, stop, remove). The panel: `chat-panel.tsx` beside the campaign's page.
+  `chat.ts` (ask, answer in the worker, view, stop, remove). The panel: `chat-panel.tsx` beside the campaign's page; it
+  asks twice a second while an answer is written, and `answer-flow.ts` (pure) lets what came flow in word by word.
 - Ads of other advertisers (feature 031, `/inspirations`): `ad-library.ts` (a member's search, followed Pages with their daily
   reading and news, saved ads, ideas, pictures, clean-up), `ad-library-rows.ts` (pure and client-safe: Zernio's rows, pasted
   links, days, orders), `ad-library-news.ts` (the news' texts), `copied-words.ts` (pure: 7 words in a row of another's ad).

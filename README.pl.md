@@ -73,10 +73,11 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
   jako kopię albo zarchiwizujesz.
 - Wstrzymujesz i wznawiasz kampanie, zestawy reklam i reklamy oraz zmieniasz budżety. Przed każdą zmianą widać
   aktualny podgląd z Meta. Zmiana wymaga potwierdzenia członka zespołu i trafia do historii zmian.
-- O kampanię zapytasz AI własnymi słowami: „Zapytaj AI” jest na stronie kampanii i w analizie otwartej na jednej kampanii.
-  Claude Opus 5.6 (albo inny model, który wybierzesz) dostaje wyniki z aplikacji za 7, 30 lub 90 dni, budżety, ostatnie zmiany,
-  teksty reklam i obrazy 4 reklam z największymi wydatkami. Odpowiedź powstaje dalej, gdy wyjdziesz ze strony. Pod nią
-  widać koszt, okres i godzinę danych.
+- O kampanię zapytasz AI własnymi słowami: „Zapytaj AI” jest na stronie kampanii, w menu ⋯ jej wiersza w **Kampaniach**,
+  tam też nad listą jej zestawów reklam i reklam oraz w analizie otwartej na jednej kampanii. Claude Opus 5.6 (albo inny
+  model, który wybierzesz) dostaje wyniki z aplikacji za 7, 30 lub 90 dni, budżety, ostatnie zmiany, teksty reklam i obrazy
+  4 reklam z największymi wydatkami. Odpowiedź pojawia się słowo po słowie i powstaje dalej, gdy wyjdziesz ze strony. Pod
+  nią widać koszt, okres i godzinę danych.
 - AI niczego nie zmienia. Przycisk pod odpowiedzią (wstrzymanie, zmiana budżetu) otwiera zwykłe pytanie o potwierdzenie z
   aktualnym podglądem. Rozmowy widzi cały zespół: można do nich wrócić albo je usunąć.
 - Reklamę, którą wstrzymuje też zestaw reklam albo kampania, włączysz jednym przyciskiem. Okno pokazuje budżety i inne
