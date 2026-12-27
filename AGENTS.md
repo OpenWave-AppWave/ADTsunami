@@ -173,7 +173,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   allowed, checked at every call; a token without a living grant opens nothing. Whatever ends a member's access
   (`revokeKeysOf` in `team.ts`) also calls `revokeGrantsOf`. The three allowed clients are listed there by the address of
   their document; there is no registration. `/oauth/consent` asks at every sign-in, and
-  only a session younger than 15 minutes (an older one signs in again first); pages that interrupt one (`/sign-in`,
+  only a session younger than 15 minutes (an older one signs in again first); the question can be answered for 10 minutes; pages that interrupt one (`/sign-in`,
   `/new-password`) start it again with `resumeAuthorize`. Local e2e gets the clients' documents from the fake server
   (`OAUTH_TEST_URL`).
 - `src/server/limit-requests.cjs` is loaded before the web server (Dockerfile) and shared by the Ocean apps: keep the

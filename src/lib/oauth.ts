@@ -3,7 +3,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
-import { ANSWER_MS, ASK_MS, ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, oauthPossible, origin, recordGrant, signedInWithin, TOKEN_PREFIX } from "@/lib/oauth-grants";
+import { ANSWER_MS, ASK_MS, ASKED_SESSION, clientName, endByToken, endDeadGrants, endReused, mcpResource, oauthPossible, origin, QUESTION_MS, recordGrant, signedInWithin, TOKEN_PREFIX } from "@/lib/oauth-grants";
 import { readBody } from "@/lib/ocean/signature";
 
 // Signing in to `/api/mcp` with OAuth: the library's settings and what of it is open to the network.
@@ -43,7 +43,9 @@ const grants = {
         matcher: (ctx) => ctx.path === "/oauth2/authorize",
         handler: createAuthMiddleware(async (ctx) => {
           const session = await getSessionFromCtx(ctx);
-          if (session && !signedInWithin(session.session, ASK_MS)) return { context: { query: { ...ctx.query, prompt: "login consent" } } };
+          // An answer ends in the same place, with its signed question: it has the question's time on top.
+          const limit = field(ctx.body, "oauth_query") ? ANSWER_MS : ASK_MS;
+          if (session && !signedInWithin(session.session, limit)) return { context: { query: { ...ctx.query, prompt: "login consent" } } };
         }),
       },
       {
@@ -91,6 +93,7 @@ export function oauthPlugins(): BetterAuthPlugin[] {
       consentPage: "/oauth/consent",
       scopes: ["mcp", "write", "offline_access"],
       grantTypes: ["authorization_code", "refresh_token"],
+      signedQueryExpiresIn: QUESTION_MS / 1000,
       // Tokens are looked up at every call: a signed one would work until it expires, whatever happened to the member.
       disableJwtPlugin: true,
       prefix: { opaqueAccessToken: TOKEN_PREFIX },

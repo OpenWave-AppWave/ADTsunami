@@ -9,7 +9,7 @@ import { approveProposal, propose } from "@/lib/connect/proposals";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { authRoute, OAUTH_ROUTES, SIGN_IN_ROUTES, wellKnown } from "@/lib/oauth";
-import { authenticateGrant, cleanUpOauth, mcpResource, origin, revokeGrant } from "@/lib/oauth-grants";
+import { authenticateGrant, cleanUpOauth, mcpResource, origin, questionOver, revokeGrant } from "@/lib/oauth-grants";
 import { changeOwnPassword, createMember, deactivateMember, reactivateMember, requestPasswordReset, resetPassword, setTemporaryPassword } from "@/lib/team";
 import { signedIn } from "@/test/signed-in";
 
@@ -193,11 +193,35 @@ describe("what a member allows", () => {
     // Neither with the address of the sign-in page, nor with a question it was shown while it was new.
     const answer = async (query: URL) => (await post("/oauth2/consent", { accept: true, scope: "mcp offline_access", oauth_query: query.search.slice(1) }, { cookie })).json;
     expect(await answer(page)).toMatchObject({ error: "invalid_request" });
-    await begun(31);
+    await begun(26);
     expect(await answer(asked)).toMatchObject({ error: "invalid_request" });
     expect(await db.select().from(oauthGrant)).toEqual([]);
     // With the password the same sign-in goes on to the question.
     expect(new URL((await signIn(page.search.slice(1))).url, origin()).pathname).toBe("/oauth/consent");
+  });
+
+  it("a question can be answered for 10 minutes, whenever in the 15 after the sign-in it was asked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.now();
+      const at = (minutes: number) => vi.setSystemTime(start + minutes * 60_000);
+      for (const [asked, answered, given] of [[0, 9, true], [0, 11, false], [14, 23, true], [14, 25, false]] as const) {
+        at(0);
+        await signIn();
+        at(asked);
+        const page = await authorize("mcp");
+        expect(page.pathname).toBe("/oauth/consent");
+        at(answered);
+        // The page shows no question whose answer would be refused.
+        expect(questionOver(page.searchParams.get("exp") ?? "")).toBe(!given);
+        const { json } = await post("/oauth2/consent", { accept: true, scope: "mcp", oauth_query: page.search.slice(1) }, { cookie });
+        // A code, not the way back to the sign-in page.
+        expect(json.url?.startsWith(LOOPBACK) ? new URL(json.url).searchParams.has("code") : false, `asked ${asked}, answered ${answered}`).toBe(given);
+      }
+      expect(questionOver("")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refusing gives nothing", async () => {
