@@ -259,6 +259,12 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                 <TableRow key={r.id} aria-current={r.id === editing?.id ? "true" : undefined} data-state={r.id === editing?.id ? "selected" : undefined}>
                   <TableCell className="font-medium">
                     <span className="block max-w-[min(16rem,100cqw_-_12rem)] min-w-16 truncate">{ruleName(r)}</span>
+                    {/* Where the column of the status has no room. */}
+                    {!r.active && (
+                      <span className="mt-1 block @sm:hidden">
+                        <Badge variant="neutral">{t("rules.off")}</Badge>
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="hidden @xl:table-cell">{ruleScope(r)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums @md:table-cell">{ruleThreshold(r)}</TableCell>

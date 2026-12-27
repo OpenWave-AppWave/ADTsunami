@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { accountEvent, adAccount, adDay, alert, alertRule, campaign, campaignGoal, lead } from "@/db/schema";
-import { deleteRule, evaluateAlerts, saveRule } from "@/lib/alerts";
+import { deleteRule, evaluateAlerts, listRules, saveRule } from "@/lib/alerts";
 import { campaignGoalForm, campaignGoalOf, saveCampaignGoal } from "@/lib/campaign-goal";
 import { db } from "@/lib/db";
 import { createMember } from "@/lib/team";
@@ -100,13 +100,12 @@ it("leaves a rule a member made by hand as the only one, and never changes or de
   await saveCampaignGoal(member, "251", null);
   expect(await rules()).toEqual([theirs]);
 
-  // Another limit has a rule of its own, which goes once it would say the same as theirs.
+  // Another limit has a rule of its own, which is off while it would say the same as theirs.
   await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
   expect((await rules()).map((r) => r.threshold).sort()).toEqual(["100.0000", "50.0000"]);
   expect(await campaignGoalForm("251")).toMatchObject({ goal: { maxCpl: 50, notify: true }, byHand: [100] });
   await saveCampaignGoal(member, "251", input);
-  expect(await rules()).toEqual([theirs]);
-  await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
+  expect((await rules()).filter((r) => r.active)).toEqual([theirs]);
   await saveCampaignGoal(member, "251", null);
   expect(await rules()).toEqual([theirs]);
 
@@ -146,12 +145,40 @@ it("never switches its own changed rule on beside a standard one made by hand", 
   expect(await own()).toMatchObject({ ...changed, active: false });
 });
 
-it("tells of a standard one made by hand also while its own is on, and leaves only that one", async () => {
+it("tells of a standard one made by hand also while its own is on, and leaves only that one on", async () => {
   await saveCampaignGoal(member, "251", input);
   const [theirs] = await db.insert(alertRule).values(standard).returning();
   expect(await campaignGoalForm("251")).toMatchObject({ goal: { notify: true }, byHand: [100] });
-  await saveCampaignGoal(member, "251", { ...input, notify: false });
-  expect(await rules()).toEqual([theirs]);
+  await saveCampaignGoal(member, "251", input);
+  expect((await rules()).filter((r) => r.active)).toEqual([theirs]);
+});
+
+it("keeps the alerts of its own rule while a standard one made by hand watches, and switches it on again after", async () => {
+  await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
+  const [{ id }] = await rules();
+  const own = async () => (await db.select().from(alertRule).where(eq(alertRule.id, id)))[0];
+  await db.insert(alert).values({ ruleId: id, subjectType: "campaign", subjectId: "251", value: "70", threshold: "50", resolvedAt: new Date() });
+  const [theirs] = await db.insert(alertRule).values(standard).returning();
+  await saveCampaignGoal(member, "251", input);
+  expect(await own()).toMatchObject({ threshold: "100.0000", active: false });
+  expect(await db.select().from(alert)).toMatchObject([{ ruleId: id }]);
+  // What the dialog ticks and locks: theirs watches. It sends that tick with the next limit.
+  expect(await campaignGoalForm("251")).toMatchObject({ goal: { notify: false }, byHand: [100] });
+
+  // In Alerts it is on the list as off. It cannot be switched on beside theirs, while theirs can be switched off.
+  const rule = { kind: "cpl_above", scope: "campaign:251", threshold: 100, windowDays: 7, channels: ["email", "slack"] };
+  expect((await listRules()).filter((r) => !r.active).map((r) => r.id)).toEqual([id]);
+  expect(await saveRule(member, id, { ...rule, active: true })).toEqual({ ok: false, error: "alert_rule_exists" });
+  expect(await saveRule(member, theirs.id, { ...rule, active: false })).toEqual({ ok: true });
+  expect(await saveRule(member, theirs.id, { ...rule, active: true })).toEqual({ ok: true });
+
+  await saveCampaignGoal(member, "251", { ...input, closeRate: 5 });
+  expect(await own()).toMatchObject({ threshold: "50.0000", active: true });
+  expect(await db.select().from(alert)).toMatchObject([{ ruleId: id }]);
+  // Without a limit there is no rule of its own, nor its alerts.
+  await saveCampaignGoal(member, "251", null);
+  expect((await rules()).map((r) => r.id)).toEqual([theirs.id]);
+  expect(await db.select().from(alert)).toEqual([]);
 });
 
 it("waits for a rule somebody is just adding by hand, and then makes none of its own", async () => {

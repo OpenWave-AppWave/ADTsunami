@@ -1512,7 +1512,7 @@
     "alert_threshold_invalid": "Enter a threshold above zero. Frequency and percent can be at most 100.",
     "alert_channels_required": "Choose at least one channel.",
     "alert_scope_invalid": "This account or campaign is no longer tracked. Refresh the page.",
-    "alert_rule_exists": "The same rule is already on the list.",
+    "alert_rule_exists": "The same rule is already on the list and switched on.",
     "write_not_allowed": "This connection is read-only. Generate a token with the ads_management permission and save it in Integrations.",
     "no_write_permission": "No permission to make changes. Ask for advertiser access to this ad account at Meta.",
     "change_in_progress": "This is being changed right now. Wait a moment and check the result.",

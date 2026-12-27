@@ -1512,7 +1512,7 @@
     "alert_threshold_invalid": "Podaj próg większy od zera. Częstotliwość i procent mogą wynosić najwyżej 100.",
     "alert_channels_required": "Wybierz co najmniej jeden kanał.",
     "alert_scope_invalid": "To konto albo ta kampania nie jest już śledzona. Odśwież stronę.",
-    "alert_rule_exists": "Taka sama reguła już jest na liście.",
+    "alert_rule_exists": "Taka sama reguła już jest na liście i jest włączona.",
     "write_not_allowed": "Ta integracja ma tylko odczyt. Wygeneruj token z uprawnieniem ads_management i zapisz go w Integracjach.",
     "no_write_permission": "Brak uprawnień do zmian. Poproś w Meta o dostęp reklamodawcy do tego konta.",
     "change_in_progress": "To jest właśnie zmieniane. Poczekaj chwilę i sprawdź wynik.",
