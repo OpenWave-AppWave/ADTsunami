@@ -6,11 +6,12 @@ import { adAnalysis, parseAnalysisFilters } from "@/lib/ad-analysis";
 import { saveRunwareKey, setRunwareBudget } from "@/lib/ad-generator/service";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { syncWindow } from "@/lib/ads-sync";
+import { reserveCost } from "@/lib/ai-text";
 import { db } from "@/lib/db";
 import { pruneOld } from "@/lib/notifications";
 import { addDays } from "@/lib/report-period";
 import type { messages, MessageOutcome } from "@/lib/runware";
-import { createMember, deactivateMember, reactivateMember } from "@/lib/team";
+import { createMember, deactivateMember, reactivateMember, type Tx } from "@/lib/team";
 import { knowLeads } from "@/test/leads-known";
 import { signedIn } from "@/test/signed-in";
 import { askCampaign, chatOf, type ChatQuestion, MAX_CHAT_USD, QUESTIONS_PER_HOUR, removeChat, runAnswer, stopAnswer, waitingQuestions } from "./chat";
@@ -283,6 +284,22 @@ describe("an answer", () => {
     expect(ai.calls).toHaveLength(1);
     const refused = (await Promise.all([one, two].map(turnOf))).find((t) => t.state === "failed");
     expect(refused).toMatchObject({ error: "budget_reached", costUsd: 0, costKnown: true });
+  });
+
+  it("waits with its reservation for one that is being made, so two never share the last of the budget", async () => {
+    const reserve = (tx: Tx) => reserveCost(tx, { name: "runware", budgetUsd: 0.5 }, { kind: "chat", memberId, taskUuid: randomUUID() }, 0.3);
+    const [made, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const first = db.transaction(async (tx) => {
+      const id = await reserve(tx);
+      made.resolve();
+      await commit.promise;
+      return id;
+    });
+    await made.promise;
+    const second = db.transaction(reserve);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    commit.resolve();
+    expect([typeof (await first), await second]).toEqual(["string", null]);
   });
 
   it("is not begun once its member's access was ended, also when they are back", async () => {
