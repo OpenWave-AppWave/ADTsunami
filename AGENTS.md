@@ -24,7 +24,7 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 | Data-layer tests | `pnpm test:db` (needs the compose db) |
 | Smoke / e2e | `pnpm test:smoke`, `pnpm test:e2e` (need the local stack; `BASE_URL` for another target) |
 | Everything before a release | `scripts/gate.sh` (the current commit on stacks of its own; `--part 2` for one part of the e2e specs) |
-| New migration | edit `src/db/schema.ts`, then `pnpm db:generate`; custom SQL: `pnpm db:generate --custom --name <name>` |
+| New migration | edit `src/db/schema.ts`, then `pnpm db:generate`; custom SQL: `pnpm db:generate --custom --name <name>`; one that drops a table or column needs a yes and its name in `MAY_DROP` (`src/db/journal.test.ts`) |
 | Create a member | `docker compose exec web node cli.mjs create-member --email <email> --name <name>` |
 | One sync round now (and the ad scores and older-data reads it makes due) | `docker compose exec web node cli.mjs ads-sync` |
 | Evaluate alert rules now | `docker compose exec web node cli.mjs evaluate-alerts` |
