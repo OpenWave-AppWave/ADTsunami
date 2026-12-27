@@ -383,7 +383,7 @@ w drugiej wklejasz go razem z adresem pierwszej. Kod działa raz, tylko dla tego
 - **Usuń dane osobowe** przy leadzie zawiadamia też aplikacje, które go dostały, i ktoś decyduje tam o usunięciu. Osoba
   usunięta w Hydrophone albo MailOcean zostaje tu leadem i nikt nie dostaje o tym informacji. Kto wysyła ją tam
   ponownie, widzi, kiedy ją usunięto: tego samego leada tamta aplikacja już nie przyjmie, a inny lead z tym samym
-  e-mailem lub telefonem wyjdzie tylko po zaznaczeniu.
+  e-mailem lub telefonem wyjdzie tylko po zaznaczeniu, dopóki dane pierwszego leada są jeszcze tutaj.
 
 ### Slack i powiadomienia
 

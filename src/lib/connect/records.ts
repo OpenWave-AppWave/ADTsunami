@@ -61,7 +61,8 @@ export const printsOf = (composed: Composed): string[] => derivedKeys("ocean_out
 export type ErasedThere = { at: Date; own: boolean };
 
 const digits = (phone: SQLWrapper) => sql`nullif(right(regexp_replace(${phone}, '\\D', '', 'g'), 9), '')`;
-const folded = (email: SQLWrapper) => sql`nullif(lower(trim(${email})), '')`;
+// Without what nobody sees in an address (`line` hides it from the member as well).
+const folded = (email: SQLWrapper) => sql`nullif(lower(regexp_replace(${email}, '[\\u0001-\\u0020\\u007f-\\u00a0\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202f\\u2060-\\u206f\\ufeff]', '', 'g')), '')`;
 
 /** The leads whose person the app that is connected now has erased, and when it last did. */
 export async function erasedThere(app: PeerApp, leadIds: string[], conn: Tx | typeof db = db): Promise<Map<string, ErasedThere>> {

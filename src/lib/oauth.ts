@@ -197,10 +197,10 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
       if (!clients.length || !clients.every((id) => typeof id === "string" && clientName(id))) return Response.json({ error: "invalid_client" }, { status: 401 });
       // Plain bearer tokens only (`/api/mcp` checks no DPoP proof), no client has a password, and nothing depends on a cookie.
       for (const name of ["dpop", "cookie", "authorization"]) headers.delete(name);
-      // A refresh may name what the client asked for at the start.
-      const scope = sent.get("scope");
-      if (scope?.includes("mcp")) {
-        sent.set("scope", reading(scope).join(" "));
+      // A refresh may name what the client asked for at the start. Without a scope it means "as before": one named with
+      // less than was given would lose the refresh token.
+      if (sent.get("scope")?.includes("mcp")) {
+        sent.delete("scope");
         body = sent.toString();
       }
     }

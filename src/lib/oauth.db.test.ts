@@ -107,10 +107,13 @@ describe("what a member allows", () => {
     // One that knows the old tools hears that there is none, and is not sent to sign in once more.
     const old = await rpc(t, "tools/call", { name: "propose_note", arguments: { id: randomUUID(), text: "x" } });
     expect([old.status, old.json.result.isError, JSON.parse(old.json.result.content[0].text)]).toEqual([200, true, { error: { code: "unknown_tool" } }]);
-    // It may name the same again when it refreshes.
-    const next = await refresh(t, CODE, { scope: "mcp write offline_access" });
-    expect([next.status, next.scope?.split(" ").sort()]).toEqual([200, ["mcp", "offline_access"]]);
-    expect((await who(next))?.scopes).toEqual(["mcp"]);
+    // It may name the same again when it refreshes, also without `offline_access`, which we added: it stays signed in.
+    let next = t;
+    for (const scope of ["mcp write offline_access", "mcp write", "mcp write", "mcp write"]) {
+      next = await refresh(next, CODE, { scope });
+      expect([next.status, next.scope?.split(" ").sort()]).toEqual([200, ["mcp", "offline_access"]]);
+      expect((await who(next))?.scopes).toEqual(["mcp"]);
+    }
   });
 
   it("a sign-in from before 034 that could propose goes on reading, and what it proposed is closed with it", async () => {

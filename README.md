@@ -372,7 +372,8 @@ with the first app's address. The code works once, for that address only, within
   transcript and summary. Hydrophone fetches the file and keeps its own copy.
 - **Erase personal data** on a lead also tells the apps that got it, and someone decides there. A person erased in
   Hydrophone or MailOcean stays a lead here, and nobody is told. Whoever sends them there again sees when they were
-  erased: that app does not take the same lead back, and another lead with the same email or phone goes only if you tick it.
+  erased: that app does not take the same lead back, and another lead with the same email or phone goes only if you tick it, as
+  long as the first lead's data are still here.
 
 ### Slack and notifications
 

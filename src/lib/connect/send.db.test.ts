@@ -779,8 +779,8 @@ describe("a person erased in one of the apps", () => {
     const first = await addLead();
     await send(first.id);
     await runOutbox();
-    // The same email, or the same phone written in another way; and somebody else.
-    const [byEmail, byPhone, stranger] = [await addLead({ email: " CELINA@klient.example", phone: null }), await addLead({ email: null, phone: "501-502-503" }), await addLead({ email: "inna@klient.example", phone: null })];
+    // The same email with signs nobody sees, or the same phone written in another way; and somebody else.
+    const [byEmail, byPhone, stranger] = [await addLead({ email: " \u200bCELINA@klient.exam\u00adple\ufeff", phone: null }), await addLead({ email: null, phone: "501-502-503" }), await addLead({ email: "inna@klient.example", phone: null })];
     await tellErased(p1(first.id));
     const preview = await previewed(byEmail.id, byPhone.id, stranger.id);
     expect(preview.left).toEqual([]);
