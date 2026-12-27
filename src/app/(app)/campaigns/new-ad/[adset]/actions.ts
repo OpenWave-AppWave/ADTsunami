@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { discardOneAd, nextOneAd, orderOneAd, previewOneAd, saveOneAd, stopOneAd } from "@/lib/ad-generator/one-ad";
-import { AI_FIELDS, type OneAdActions, oneAdFields } from "@/lib/ad-generator/one-ad-view";
+import { AI_FIELDS, type OneAdActions, oneAdFields, ownWords } from "@/lib/ad-generator/one-ad-view";
 import { withoutQueryValues } from "@/lib/db";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -15,13 +15,13 @@ const id = z.uuid();
 const invalid = { ok: false, error: "invalid" } as const;
 const limited = { ok: false, error: "rate_limited" } as const;
 
-const save = z.tuple([z.strictObject({ id: id.nullable(), adsetId: z.string().regex(/^\d{1,32}$/) }), oneAdFields, oneAdFields.optional(), oneAdFields.optional()]);
+const save = z.tuple([z.strictObject({ id: id.nullable(), adsetId: z.string().regex(/^\d{1,32}$/) }), oneAdFields, oneAdFields.optional(), oneAdFields.optional(), ownWords.optional()]);
 export async function saveOneAdAction(...sent: Parameters<OneAdActions["saveOneAd"]>): ReturnType<OneAdActions["saveOneAd"]> {
   const { user } = await requireMember();
   const parsed = save.safeParse(sent);
   if (!parsed.success) return invalid;
-  const [at, fields, base, last] = parsed.data;
-  return withoutQueryValues(saveOneAd(at, fields, user.id, user.locale === "en" ? "en" : "pl", base, last));
+  const [at, fields, base, last, own] = parsed.data;
+  return withoutQueryValues(saveOneAd(at, fields, user.id, user.locale === "en" ? "en" : "pl", base, last, own));
 }
 
 const press = z.strictObject({ key: z.uuid({ version: "v4" }), what: z.enum(["all", "texts", "picture"]), over: z.array(z.enum(AI_FIELDS)).max(AI_FIELDS.length) });
@@ -50,7 +50,7 @@ export async function discardOneAdAction(draft: string): ReturnType<OneAdActions
   return id.safeParse(draft).success ? withoutQueryValues(discardOneAd(draft, user.id)) : invalid;
 }
 
-export async function nextOneAdAction(draft: string): ReturnType<OneAdActions["nextOneAd"]> {
+export async function nextOneAdAction(draft: string, publish: string): ReturnType<OneAdActions["nextOneAd"]> {
   const { user } = await requireMember();
-  return id.safeParse(draft).success ? withoutQueryValues(nextOneAd(draft, user.id)) : invalid;
+  return id.safeParse(draft).success && id.safeParse(publish).success ? withoutQueryValues(nextOneAd(draft, publish, user.id)) : invalid;
 }

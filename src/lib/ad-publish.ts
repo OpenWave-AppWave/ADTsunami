@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, adVideo, campaign, metaConnection, user } from "@/db/schema";
 import { adShape } from "@/lib/ad-content";
@@ -244,13 +244,15 @@ export async function previewPublish(memberId: string, input: PublishInput): Pro
 /** `later`: runs the work of a publish with a video after the answer (it may take minutes); without it, before. `videoWaitMs`: how long to wait for Meta to process it. */
 export type RunOptions = { later?: (work: () => Promise<unknown>) => void; videoWaitMs?: number };
 
+/** `publish`: with `already_made`, the one that made the ad of this draft. */
+export type Started = { ok: true; id: string } | { ok: false; error: string; publish?: string };
 /**
  * Starts a publish the member confirmed: needs the summary the member saw under the input's key (`previewPublish`),
  * checks the package, image and choices, builds the plan (refused while a compliance note is unticked), records it with
  * the Page's addresses, then runs it; refused when another publish of the same ad started since. The key is the publish id, so sending it twice starts it once. Answers the
  * publish id whenever one exists, even when a step failed.
  */
-export async function startPublish(memberId: string, input: PublishInput, options: RunOptions = {}, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result<{ id: string }>> {
+export async function startPublish(memberId: string, input: PublishInput, options: RunOptions = {}, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Started> {
   const [known] = await db.select({ createdById: adPublish.createdById }).from(adPublish).where(eq(adPublish.id, input.key));
   if (known) return known.createdById === memberId ? { ok: true, id: input.key } : { ok: false, error: "invalid" };
   const shown = await shownPreview(input.key, "publish", memberId, "ad_account", input.adAccountId);
@@ -260,6 +262,7 @@ export async function startPublish(memberId: string, input: PublishInput, option
   const { account, source, connectionId, version, plan } = prepared;
   if (shown.value !== summaryDigest(input, plan)) return { ok: false, error: "preview_expired" };
   let overtaken = false;
+  let made: string | undefined;
   // What goes on after the answer asks this before each write.
   let stands: Allowed | null = null;
   try {
@@ -268,6 +271,8 @@ export async function startPublish(memberId: string, input: PublishInput, option
       if (!stands) return;
       // One publish of an ad at a time: whoever saw the summary before another one started looks again.
       await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, version.briefId)).for("update");
+      made = (await madeOf(version.briefId, tx))?.id;
+      if (made) return;
       const { rows } = await tx.execute(sql`
         select 1 from ad_publish p, change_preview c
         where c.key = ${input.key} and c.field = 'publish' and p.brief_id = ${version.briefId} and p.id <> ${input.key} and p.created_at > c.expires_at - ${PREVIEW_FOR}::interval limit 1`);
@@ -294,9 +299,25 @@ export async function startPublish(memberId: string, input: PublishInput, option
     return { ok: true, id: input.key };
   }
   if (!stands) return { ok: false, error: "unauthorized" };
+  if (made) return made === input.key ? { ok: true, id: made } : { ok: false, error: "already_made", publish: made };
   if (overtaken) return { ok: false, error: "preview_expired" };
   await runPublish(memberId, input.key, options, stands);
   return { ok: true, id: input.key };
+}
+
+/**
+ * Whether the publish `p` made the ad of a draft of one screen (feature 035), or is making it: only until the draft moves on
+ * (`single.passed`), and not one that failed, broke off with its server or was deleted. The five steps have no such draft.
+ */
+export const madeFrom = (brief: SQL) => sql`p.brief_id = ${brief}.id and not (${brief}.flow->'single'->'passed' ? p.id::text) and (
+  p.state = 'created' or (p.state <> 'deleted' and p.progress->'ad'->>'id' is not null)
+  or (p.state = 'running' and (coalesce(p.running_until > now(), false) or p.updated_at > now() - ${LEASE}::interval))
+  or (p.state = 'failed' and p.error_code = 'publish_waiting'))`;
+/** That publish of a draft; null when it may still make its ad. */
+export async function madeOf(briefId: string, on: Tx | typeof db = db): Promise<{ id: string; state: "running" | "created"; mine: string } | null> {
+  const { rows } = await on.execute<{ id: string; done: boolean; mine: string }>(sql`
+    select p.id, p.state = 'created' or p.progress->'ad'->>'id' is not null done, p.created_by_id mine from ad_brief b join ad_publish p on ${madeFrom(sql`b`)} where b.id = ${briefId} order by p.created_at desc limit 1`);
+  return rows[0] ? { id: rows[0].id, state: rows[0].done ? "created" : "running", mine: rows[0].mine } : null;
 }
 
 /** The account, connection, version and plan of an input, or why it cannot be published (nothing is sent); `ticked`: as if every compliance note was. */
@@ -397,8 +418,11 @@ const jobRunning = ({ ad }: Progress, changes: { id: string; state: string }[]) 
 export async function continuePublish(memberId: string, id: string, options: RunOptions = {}, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result<{ running: boolean }>> {
   const stands = await db.transaction((tx) => confirmed(tx, memberId, allowed));
   if (!stands) return { ok: false, error: "unauthorized" };
-  const [row] = await db.select({ createdById: adPublish.createdById, old: tooOld }).from(adPublish).where(eq(adPublish.id, id));
-  return row ? runPublish(memberId, id, options, stands, continueProblem(row, memberId)) : { ok: false, error: "not_found" };
+  const [row] = await db.select({ createdById: adPublish.createdById, briefId: adPublish.briefId, old: tooOld }).from(adPublish).where(eq(adPublish.id, id));
+  if (!row) return { ok: false, error: "not_found" };
+  // Another try of the same draft made the ad meanwhile.
+  const made = row.briefId && (await madeOf(row.briefId));
+  return runPublish(memberId, id, options, stands, continueProblem(row, memberId) ?? (made && made.id !== id ? "already_made" : null));
 }
 
 /**
@@ -459,27 +483,30 @@ async function runSteps(memberId: string, row: Row, videoWaitMs: number, stands:
 }
 
 /**
- * Whether the ad shows what was sent (feature 035): its button, its form or address with the parameters, and one text. A
- * code beside "created" says that it does not. Not known (it cannot be read yet, or in a shape this app does not know) is no difference.
+ * Whether the ad shows what was sent (feature 035): its button, its form or address with the parameters, and one text. A code
+ * beside "created" says that it does not (`creative_differs`), or that nobody knows (`creative_unread`): it cannot be read
+ * yet, has a shape this app does not know, or a value is not there (Zernio may answer a creative that is not whole yet).
+ * But a lead ad that has its button and no form differs: nobody could leave a contact.
  */
-async function readsBack({ plan }: Row, progress: Progress, source: Source): Promise<"creative_differs" | null> {
+async function readsBack({ plan }: Row, progress: Progress, source: Source): Promise<"creative_differs" | "creative_unread" | null> {
   const adId = progress.ad?.id ?? "";
   const live = source.kind === "native" ? await graph.readEditableAd(source.credentials, adId) : await zernio.readEditableAd(source.key, source.accountId, adId);
-  if (!live.ok || !live.value.creative) return null;
+  if (!live.ok || !live.value.creative) return "creative_unread";
   const { fixed, values } = adShape(live.value.creative, source.kind);
-  if (fixed) return fixed === "dynamic" ? "creative_differs" : null;
-  const { goal = "leads" } = plan;
-  const site = goal === "traffic" || goal === "sales";
+  if (fixed) return fixed === "dynamic" ? "creative_differs" : "creative_unread";
+  const { goal = "leads", urlTags = [] } = plan;
   const { url_tags: tags } = live.value.creative;
-  const same =
-    values.button === plan.cta &&
-    (goal !== "leads" || values.form === formId(plan, progress)) &&
-    (!site || (sameAddress(values.link, plan.websiteUrl) && sameTags(String(tags ?? ""), tagsText(plan.urlTags ?? []))));
-  return same ? null : "creative_differs";
+  const parts: { there: boolean; same: () => boolean }[] = [{ there: values.button !== null, same: () => values.button === plan.cta }];
+  if (goal === "leads") parts.push({ there: values.form !== null || values.button !== null, same: () => values.form === formId(plan, progress) });
+  if (goal === "traffic" || goal === "sales") {
+    parts.push({ there: values.link !== null, same: () => sameAddress(values.link ?? "", plan.websiteUrl) });
+    parts.push({ there: typeof tags === "string" || !urlTags.length, same: () => sameTags(typeof tags === "string" ? tags : "", tagsText(urlTags)) });
+  }
+  return parts.some(({ there, same }) => there && !same()) ? "creative_differs" : parts.every(({ there }) => there) ? null : "creative_unread";
 }
 /** By what they say: each side may encode a character the other leaves as it is, and what was read need not be what we would write. */
 const sameTags = (a: string, b: string) => canonical([...new URLSearchParams(a)]) === canonical([...new URLSearchParams(b)]);
-const sameAddress = (a: string | null, b: string) => a !== null && URL.canParse(a) && new URL(a).href === new URL(b).href;
+const sameAddress = (a: string, b: string) => URL.canParse(a) && new URL(a).href === new URL(b).href;
 
 /** Notes how far a run got, and that it goes on. */
 const saveProgress = (id: string, progress: Progress, tx: Tx | typeof db = db) => tx.update(adPublish).set({ progress, runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date() }).where(eq(adPublish.id, id));

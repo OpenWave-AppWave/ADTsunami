@@ -6,7 +6,7 @@ import { readLive } from "@/lib/ad-content-edit";
 import { currencyProblem, reachable, type Source } from "@/lib/ad-changes";
 import { record } from "@/lib/ad-edit-text";
 import { adStatus } from "@/lib/ad-preview";
-import { type PageTarget, pageTargets, type PublishAccount } from "@/lib/ad-publish";
+import { madeFrom, madeOf, type PageTarget, pageTargets, type PublishAccount } from "@/lib/ad-publish";
 import { CHAT_APPS, CHAT_LIMITS, type ChatApp, placeInput } from "@/lib/ad-publish-plan";
 import { reservationUsd, reserveCost } from "@/lib/ai-text";
 import { briefVideos } from "@/lib/ad-videos";
@@ -20,8 +20,8 @@ import { tagsOf } from "@/lib/url-tags";
 import { COPY_ESTIMATE_USD, IMAGE_MODELS, UPLOAD } from "./constants";
 import { cut } from "./enforce";
 import { adPictures, corrected, dropUnused, type Joinable, lastUsed, lockedAd, ownAd, packageOf, readJoin, type Summary, summaryOf, textWriter, versionIn, withAd, wordsOf } from "./flow";
-import { byOf, fieldsOf, ONE_AD_FORMAT, withFields, withoutMedia, withPicture } from "./one-ad-flow";
-import { AI_FIELDS, type AiField, aiMayFill, ctaOf, type Missing, missingOf, type OneAd, type OneAdField, type OneAdFields, type OneAdStart } from "./one-ad-view";
+import { byOf, fieldsOf, ONE_AD_FORMAT, withFields, withOwn, withoutMedia, withPicture } from "./one-ad-flow";
+import { AI_FIELDS, type AiField, aiMayFill, ctaOf, type Missing, missingOf, type OneAd, type OneAdField, type OneAdFields, type OneAdStart, type OwnWords } from "./one-ad-view";
 import { type OneAdOrder, pictureTask } from "./parts";
 import { systemPrompt, userMessage } from "./prompt";
 import type { Brief } from "./schema";
@@ -175,7 +175,7 @@ async function prices(): Promise<OneAdStart["prices"]> {
   return { texts: writer === "openrouter" || (writer === "runware" && left) ? COPY_ESTIMATE_USD : null, picture: left ? IMAGE_MODELS[0].priceUsd : null };
 }
 
-/** The unfinished draft of a member in an ad set: nothing was made of it since they last worked on it, and they did not put it away. */
+/** The unfinished draft of a member in an ad set: no ad was made of it that it has not moved on from, and they did not put it away. */
 async function draftFor(memberId: string, adsetId: string, on: Tx | typeof db = db): Promise<string | null> {
   const [row] = await on
     .select({ id: adBrief.id })
@@ -185,7 +185,7 @@ async function draftFor(memberId: string, adsetId: string, on: Tx | typeof db = 
         eq(adBrief.createdById, memberId),
         sql`${adBrief.flow}->'single'->>'adsetId' = ${adsetId}`,
         sql`${adBrief.flow}->'single'->>'closed' = 'false'`,
-        sql`not exists (select 1 from ad_publish p where p.brief_id = "ad_brief"."id" and p.state <> 'failed' and p.created_at >= "ad_brief"."updated_at")`,
+        sql`not exists (select 1 from ad_publish p where ${madeFrom(sql`"ad_brief"`)})`,
       ),
     )
     .orderBy(desc(adBrief.updatedAt))
@@ -240,11 +240,12 @@ export async function oneAd(id: string, deps: ImageDeps = {}): Promise<{ ad: One
   await endDead(id);
   const pending = await db.select({ id: adImage.id }).from(adImage).where(and(eq(adImage.briefId, id), eq(adImage.status, "pending")));
   await Promise.all(pending.map((image) => refreshImage(image.id, deps)));
-  const [found, videos, [run], [last]] = await Promise.all([
+  const [found, videos, [run], [last], made] = await Promise.all([
     getBrief(id),
     briefVideos(id),
     db.select().from(adWriting).where(and(eq(adWriting.briefId, id), eq(adWriting.kind, "texts"))).orderBy(desc(adWriting.createdAt)).limit(1),
     db.select({ id: adPublish.id, state: adPublish.state, createdAt: adPublish.createdAt }).from(adPublish).where(eq(adPublish.briefId, id)).orderBy(desc(adPublish.createdAt)).limit(1),
+    madeOf(id),
   ]);
   if (!found || !isSingle(found.flow)) return null;
   const { single } = found.flow;
@@ -253,7 +254,8 @@ export async function oneAd(id: string, deps: ImageDeps = {}): Promise<{ ad: One
   const { order } = run?.parts ?? {};
   const pictureNext = run?.state === "done" && order?.picture === true;
   const pictures = found.images.map(({ id: imageId, status, error, format }) => ({ id: imageId, status, error, own: format === UPLOAD }));
-  const publish = outcomeOf(last, found.updatedAt);
+  // One that broke off with its server still says it runs.
+  const failed = !made && last && !single.passed.includes(last.id) && outcomeOf(last, found.updatedAt);
   return {
     adsetId: single.adsetId,
     ad: {
@@ -264,9 +266,10 @@ export async function oneAd(id: string, deps: ImageDeps = {}): Promise<{ ad: One
       busy: active || pictureNext || pictures.some((picture) => picture.status === "pending"),
       run: run && order ? { id: run.id, state: run.state, error: run.error, into: AI_FIELDS.filter((field) => field in order.into), text: run.state === "done" ? null : (run.parts.ads?.[0]?.text ?? null), pictureNext } : null,
       versions: found.versions.filter((v) => !v.edited).flatMap((v) => v.pkg.ads.map(wordsOf)),
+      own: single.own,
       pictures,
       videos,
-      publish: publish && { id: publish.id, state: publish.state },
+      publish: made ? { id: made.id, state: made.state } : failed ? { id: failed.id, state: "failed" } : null,
     },
   };
 }
@@ -287,7 +290,7 @@ const ownPicture = async (tx: Tx, id: string, { imageId, videoId }: NonNullable<
  * Keeps what a member filled; see `OneAdActions.saveOneAd`. A first save makes the draft, one per member and ad set: what
  * a second tab sends goes into the one the first made, field by field.
  */
-export async function saveOneAd(at: { id: string | null; adsetId: string }, fields: OneAdFields, memberId: string, locale: Brief["language"], base?: OneAdFields, sent?: OneAdFields): Promise<Result<{ ad: OneAd; conflicts: OneAdField[] }>> {
+export async function saveOneAd(at: { id: string | null; adsetId: string }, fields: OneAdFields, memberId: string, locale: Brief["language"], base?: OneAdFields, sent?: OneAdFields, own?: OwnWords): Promise<Result<{ ad: OneAd; conflicts: OneAdField[] }>> {
   const home = await adsetFor(at.adsetId);
   if (!home || (at.id !== null && !isId(at.id))) return notFound;
   const target = at.id === null ? await goalFor(home) : null;
@@ -301,7 +304,8 @@ export async function saveOneAd(at: { id: string | null; adsetId: string }, fiel
     }
     const locked = id && (await lockedSingle(tx, id));
     if (!id || !locked || locked.flow.single.adsetId !== home.id) return notFound;
-    const { flow } = locked;
+    const flow = withOwn(locked.flow, own);
+    if (flow !== locked.flow) await tx.update(adBrief).set({ flow }).where(eq(adBrief.id, id));
     const now = fieldsOf(flow);
     const { merged, conflicts } = base ? mergeFields(base, fields, now, flow.single.ai, sent) : { merged: fields, conflicts: [] };
     if (same(merged, now)) return { ok: true, id, conflicts };
@@ -310,14 +314,20 @@ export async function saveOneAd(at: { id: string | null; adsetId: string }, fiel
     const next = withFields(flow, merged);
     // One of the AI's texts brings its notes along, and stays the origin while its words are corrected.
     if (next.single && !same(merged.texts, now.texts)) next.single = { ...next.single, origin: merged.texts[0].trim() ? ((await writtenAs(tx, id, (text) => text.primaryText === merged.texts[0])) ?? flow.single.origin) : null };
-    // Words typed into one that was put away (an older tab) bring it back.
-    await keep(tx, id, { ...next, single: next.single && { ...next.single, closed: false } }, memberId);
+    // Words typed into one that was put away (an older tab) bring it back, for another ad than the one it made.
+    await keep(tx, id, flow.single.closed ? await movedOn(tx, id, next) : next, memberId);
     await tx.update(adBrief).set({ name: nameOf(merged, home), brief: { ...locked.brief, offer: offerOf(merged, home) } }).where(eq(adBrief.id, id));
     return { ok: true, id, conflicts };
   });
   if (!saved.ok) return saved;
   const now = await answer(saved.id);
   return now.ok ? { ...now, conflicts: saved.conflicts } : now;
+}
+
+/** The draft for its next ad: whatever was published of it until now no longer stands in its way. */
+async function movedOn(tx: Tx, id: string, flow: Flow): Promise<Flow> {
+  const publishes = await tx.select({ id: adPublish.id }).from(adPublish).where(eq(adPublish.briefId, id));
+  return { ...flow, single: flow.single && { ...flow.single, closed: false, passed: publishes.map((publish) => publish.id) } };
 }
 
 /** A draft with the fields as they start; what a member filled comes on top of it. */
@@ -327,7 +337,7 @@ async function newDraft(tx: Tx, home: Home, goal: Flow["goal"], start: OneAdFiel
   const words: AdText = { primaryText: "", headline: "", description: "", cta: ctaOf(goal, null) };
   const versionId = await insertVersion(id, { content: packageOf([ownAd(words, brief)], words, brief, goal), flags: [], edited: true, model: "own", cost: 0, createdById: memberId }, tx);
   if (!versionId) return null;
-  await keep(tx, id, { ...NO_FLOW, goal, accountId: home.account.id, join: { campaignId: home.campaign.id, adsetId: home.id }, single: { ...withoutMedia.parse(start), adsetId: home.id, ai: {}, home: versionId, origin: null, closed: false } }, memberId);
+  await keep(tx, id, { ...NO_FLOW, goal, accountId: home.account.id, join: { campaignId: home.campaign.id, adsetId: home.id }, single: { ...withoutMedia.parse(start), adsetId: home.id, ai: {}, home: versionId, origin: null, closed: false, passed: [], own: { texts: [], headlines: [] } } }, memberId);
   return id;
 }
 
@@ -482,10 +492,12 @@ export async function stopOneAd(id: string, memberId: string): Promise<Result<{ 
  * What will be made, as `summaryOf` shows it: the fields become a version of the ad's words, with the notes of the text
  * they come from, and its place. Everything live is read again there and once more before the first write.
  */
-export async function previewOneAd(id: string, memberId: string): Promise<({ ok: true } & Summary) | { ok: false; error: string; missing?: Missing }> {
+export async function previewOneAd(id: string, memberId: string): Promise<({ ok: true } & Summary) | { ok: false; error: string; missing?: Missing; publish?: string }> {
   const now = await oneAd(id);
   const home = now && (await adsetFor(now.adsetId));
   if (!now || !home) return notFound;
+  const made = await madeOf(id);
+  if (made) return { ok: false, error: "already_made", publish: made.id };
   if (now.ad.run?.state === "waiting" || now.ad.run?.state === "writing" || now.ad.run?.pictureNext) return { ok: false, error: "ai_busy" };
   const found = await goalFor(home);
   if ("error" in found) return { ok: false, error: found.error ?? "not_found" };
@@ -569,12 +581,12 @@ export async function discardOneAd(id: string, memberId: string): Promise<Result
 }
 
 /** "Dodaj następną": the same draft goes on as the next ad of its ad set, with its texts, pictures and settings but no name. */
-export async function nextOneAd(id: string, memberId: string): Promise<Result<{ ad: OneAd }>> {
+export async function nextOneAd(id: string, publish: string, memberId: string): Promise<Result<{ ad: OneAd }>> {
   const opened = await db.transaction(async (tx) => {
     const locked = await lockedSingle(tx, id);
     if (!locked) return false;
-    const next = withFields(locked.flow, { name: "" });
-    await keep(tx, id, { ...next, single: next.single && { ...next.single, closed: false } }, memberId);
+    // Pressed at an older ad of it: it is somebody's next one already, with a name of its own.
+    if ((await madeOf(id, tx))?.id === publish) await keep(tx, id, await movedOn(tx, id, withFields(locked.flow, { name: "" })), memberId);
     return true;
   });
   return opened ? answer(id) : notFound;

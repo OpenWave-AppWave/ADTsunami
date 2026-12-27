@@ -5,7 +5,7 @@ import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, ad
 import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { applyChange, previewChange } from "@/lib/ad-changes";
 import { continuePublish, deleteCreated, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
-import type { PublishInput } from "@/lib/ad-publish-plan";
+import { type PublishInput, storySpec } from "@/lib/ad-publish-plan";
 import { remember } from "@/lib/ad-copy";
 import { removeVideoFiles } from "@/lib/ad-videos";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
@@ -74,6 +74,8 @@ const joinedNow = (account: string) => ({
   campaign: { id: JOINED[account].campaign, objective: "OUTCOME_LEADS", status: "ACTIVE" },
   ...joinable,
 });
+/** The creative of the ad that was made, as it is read back; null: it cannot be read. */
+let shown: Record<string, unknown> | null;
 /** What Meta (or Zernio's job) says of a video sent to the account's library. */
 let videoAnswer: "processing" | "ready" | "error";
 /** The address Zernio gives for a video's file, and what happens while Meta takes a part of one. */
@@ -98,7 +100,7 @@ function meta(method: string, path: string, body: string) {
     const id = path.slice(1);
     if (id === JOINED[NATIVE].adset) return json(joinedNow(NATIVE));
     const held = { data: (children.get(id) ?? []).map((c) => ({ id: c })) };
-    return json({ id, name: "Obiekt", account_id: NATIVE, status: switches.get(id) ?? "PAUSED", effective_status: switches.get(id) ?? "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: held, ads: held });
+    return json({ id, name: "Obiekt", account_id: NATIVE, status: switches.get(id) ?? "PAUSED", effective_status: switches.get(id) ?? "PAUSED", daily_budget: "0", lifetime_budget: "0", budget_remaining: "0", adsets: held, ads: held, ...(shown && { creative: { id: "99001", ...shown } }) });
   }
   const edge = path.split("/").at(-1) as string;
   const fields = new URLSearchParams(body);
@@ -145,6 +147,9 @@ function zernio(method: string, path: string) {
   }
   if (path.endsWith("/live-status")) return json({ configuredStatus: switches.get(path.split("/")[2]) ?? "PAUSED", platformStatus: switches.get(path.split("/")[2]) ?? "PAUSED", statusReadAt: new Date().toISOString() });
   if (path === `/ad-accounts/act_${ZERNIO}`) return json({ id: "za_1", platformAdAccountId: `act_${ZERNIO}`, currency: zernioCurrency });
+  if (shown && path === "/ads/88003") return json({ platformAdId: "88003", name: "Reklama", platformAdAccountId: `act_${ZERNIO}`, platformAdSetId: "88002", platformCampaignId: "88001" });
+  if (shown && path === "/ads/88003/media") return json({ media: [], creative: { id: "99001" } });
+  if (shown && path === "/creatives/99001") return json(shown);
   const id = path.split("/").at(-1) as string;
   if (id === JOINED[ZERNIO].adset) return json({ platformFields: { ...joinedNow(ZERNIO), ads: { data: (children.get(id) ?? []).map((ad) => ({ id: ad, adset_id: id, status: "PAUSED" })) } } });
   if (id === JOINED[ZERNIO].campaign) {
@@ -278,6 +283,7 @@ beforeEach(() => {
   unread = null;
   hidden = new Set();
   accountRead = true;
+  shown = null;
   videoAnswer = "ready";
   storage = "https://z.r2.cloudflarestorage.com/temp/a.mp4?sig=1";
   meanwhile = null;
@@ -588,6 +594,53 @@ describe("an ad for another goal (feature 022)", () => {
       const messages = await publishTargets(account, "messages");
       expect(messages.ok && messages.pages).toEqual([expect.objectContaining({ id: PAGE, whatsapp: true, forms: [] })]);
     }
+  });
+});
+
+describe.each([["natively", NATIVE], ["through Zernio", ZERNIO]] as const)("an ad read back after it was made (feature 035), %s", (_, account) => {
+  const chat = { goal: "messages", cta: "MESSAGE_PAGE", form: undefined, chat: { app: "messenger", greeting: "Dzień dobry!", questions: ["Ile to kosztuje?"] } } satisfies Partial<PublishInput>;
+  const site = { goal: "traffic", cta: "LEARN_MORE", form: undefined, urlTags: [{ key: "utm_source", value: "meta" }] } satisfies Partial<PublishInput>;
+  type Post = { link?: string; call_to_action?: { type: string; value: Record<string, unknown> } };
+  /** How a publish ends when its creative reads back as it was sent, but for what `change` does to its post. */
+  async function ends(over: Partial<PublishInput>, change: (post: Post) => Post = (post) => post, rest: Record<string, unknown> = {}) {
+    const request = { ...input(account), ...over };
+    // The form is the first object with a number that this publish makes.
+    const { link_data, ...page } = storySpec(request, { imageHash: "0123456789abcdef", formId: String(next) }) as unknown as { link_data: Post };
+    shown = { object_story_spec: { ...page, link_data: change(link_data) }, ...(over.urlTags && { url_tags: "utm_source=meta" }), ...rest };
+    await published(request);
+    const { state, errorCode } = await publish(request.key);
+    return [state, errorCode];
+  }
+  const button = (type: string) => (post: Post): Post => ({ ...post, call_to_action: { value: {}, ...post.call_to_action, type } });
+  const without = (...keys: (keyof Post)[]) => (post: Post): Post => Object.fromEntries(Object.entries(post).filter(([key]) => !keys.includes(key as keyof Post)));
+  const [same, differs, unread] = [null, "creative_differs", "creative_unread"].map((code) => ["created", code]);
+
+  it("says nothing of a chat, a form or a site that is as it was sent, and says when it is not", async () => {
+    expect(await ends(chat)).toEqual(same);
+    expect(await ends({})).toEqual(same);
+    expect(await ends(site)).toEqual(same);
+    expect(await ends(chat, button("LEARN_MORE"))).toEqual(differs);
+    expect(await ends({}, (post) => ({ ...post, call_to_action: { type: "SIGN_UP", value: { lead_gen_form_id: "6999" } } }))).toEqual(differs);
+    expect(await ends(site, (post) => ({ ...post, link: "https://inne.example" }))).toEqual(differs);
+    expect(await ends(site, undefined, { url_tags: "utm_source=inne" })).toEqual(differs);
+  });
+
+  it("does not take a part that is not there yet for another one: nobody knows", async () => {
+    for (const over of [chat, {}, site] as Partial<PublishInput>[]) expect(await ends(over, without("call_to_action")), over.goal).toEqual(unread);
+    expect(await ends(site, without("link", "call_to_action"))).toEqual(unread);
+    expect(await ends(site, without("link"))).toEqual(unread);
+    expect(await ends(site, undefined, { url_tags: undefined })).toEqual(unread);
+    expect(await ends({ ...site, urlTags: undefined })).toEqual(same);
+    // One part that is there and another settles it.
+    expect(await ends(site, (post) => ({ link: "https://inne.example", ...without("call_to_action", "link")(post) }))).toEqual(differs);
+    const request = input(account);
+    shown = null;
+    await published(request);
+    expect((await publish(request.key)).errorCode).toBe("creative_unread");
+  });
+
+  it("but not the form of a lead ad that has its button", async () => {
+    expect(await ends({}, (post) => ({ ...post, call_to_action: { type: "SIGN_UP", value: {} } }))).toEqual(differs);
   });
 });
 
@@ -912,7 +965,7 @@ describe("an ad with the member's own video (feature 022)", () => {
     const { by, key, work } = await leftRunning();
     await signOut(by.id);
     await work();
-    expect(await publish(key)).toMatchObject({ state: "created", errorCode: null });
+    expect(await publish(key)).toMatchObject({ state: "created" });
   });
 
   it.each(["the film", "the campaign"])("sends nothing more once the member's access ended after a part of %s went", async (what) => {

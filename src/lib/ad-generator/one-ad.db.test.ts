@@ -4,6 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adBrief, adImage, adPublish, adset, adWriting, appSetting, campaign, generationCost, metaConnection } from "@/db/schema";
 import type { AiJsonInput, aiJson } from "@/lib/ai-text";
+import { continuePublish } from "@/lib/ad-publish";
 import { db } from "@/lib/db";
 import type { textInference } from "@/lib/runware";
 import { encryptSecret } from "@/lib/secrets";
@@ -12,7 +13,7 @@ import { samplePng } from "@/test/media-samples";
 import { signedIn } from "@/test/signed-in";
 import { createAd, listAds } from "./flow";
 import { discardOneAd, nextOneAd, type OneAdAsk, oneAd, oneAdStart, orderOneAd, previewOneAd, saveOneAd, stopOneAd } from "./one-ad";
-import type { OneAdFields } from "./one-ad-view";
+import type { OneAdFields, OwnWords } from "./one-ad-view";
 import { pictureTask } from "./parts";
 import type { CopyPackage } from "./schema";
 import { deleteBrief, saveRunwareKey, setRunwareBudget, storePhoto } from "./service";
@@ -271,6 +272,22 @@ describe("the draft", () => {
     expect((await start(id)).draft?.id).toBe(id);
   });
 
+  it("keeps the member's own words a version took the place of: only added, each once, the newest five", async () => {
+    const { id, fields } = (await save({ texts: ["Moje słowa"] })).ad;
+    const send = async (own: OwnWords, change: Partial<OneAdFields> = {}) => {
+      const saved = await saveOneAd({ id, adsetId: ADSET }, { ...fields, ...change }, memberId, "pl", fields, undefined, own);
+      if (!saved.ok) throw new Error(saved.error);
+      return saved.ad;
+    };
+    expect(await send({ texts: ["Moje słowa"], headlines: [] }, { texts: ["Wersja"] })).toMatchObject({ fields: { texts: ["Wersja"] }, own: { texts: ["Moje słowa"], headlines: [] } });
+    // Nothing else changed.
+    expect((await send({ texts: [" Moje słowa ", " "], headlines: ["A"] }, { texts: ["Wersja"] })).own).toEqual({ texts: ["Moje słowa"], headlines: ["A"] });
+    for (const text of ["2", "3", "4", "5", "6"]) await send({ texts: [text], headlines: [] }, { texts: ["Wersja"] });
+    expect((await now(id)).own).toEqual({ texts: ["6", "5", "4", "3", "2"], headlines: ["A"] });
+    await save({ headlines: ["B"] }, id);
+    expect((await start()).draft?.own.texts).toHaveLength(5);
+  });
+
   it("takes only pictures of its own", async () => {
     const [mine, theirs] = [await described(), (await saveOneAd({ id: null, adsetId: ADSET }, (await start()).prefilled, await newMember(), "pl"))];
     if (!theirs.ok) throw new Error(theirs.error);
@@ -286,7 +303,7 @@ describe("the draft", () => {
     expect(await createAd(id, memberId, shown.key, [])).toEqual({ ok: true, id: shown.key });
     expect((await now(id)).publish).toEqual({ id: shown.key, state: "created" });
     expect((await start()).draft).toBeNull();
-    expect(await nextOneAd(id, memberId)).toMatchObject({ ok: true, ad: { id, publish: null, fields: { name: "", texts: ["Podlewa się sam."], media: { imageId: expect.any(String) } } } });
+    expect(await nextOneAd(id, shown.key, memberId)).toMatchObject({ ok: true, ad: { id, publish: null, fields: { name: "", texts: ["Podlewa się sam."], media: { imageId: expect.any(String) } } } });
     expect((await start()).draft?.id).toBe(id);
     // Its ad's page needs it still.
     expect(await discardOneAd(id, memberId)).toEqual({ ok: true });
@@ -526,6 +543,79 @@ describe("creating it", () => {
     expect(writes).toHaveLength(3);
   });
 
+  it("makes one ad until the draft moves on: no other tab, key or word typed since makes a second", async () => {
+    const id = await byHand({ formId: "6351" });
+    const preview = async () => {
+      const shown = await previewOneAd(id, memberId);
+      if (!shown.ok) throw new Error(shown.error);
+      return shown.key;
+    };
+    const [one, two] = [await preview(), await preview()];
+    const both = await Promise.all([createAd(id, memberId, one, []), createAd(id, memberId, two, [])]);
+    const [{ id: made }, ...more] = await db.select({ id: adPublish.id }).from(adPublish);
+    expect(more).toEqual([]);
+    const refused = { ok: false, error: "already_made", publish: made };
+    expect(both).toEqual([one, two].map((key) => (key === made ? { ok: true, id: made } : refused)));
+    expect(await previewOneAd(id, memberId)).toEqual(refused);
+    // Typed in a tab that knows nothing of it: kept, and still the same ad.
+    await save({ headlines: ["Dopisane"] }, id);
+    expect((await now(id)).publish).toEqual({ id: made, state: "created" });
+    expect(await previewOneAd(id, memberId)).toEqual(refused);
+    expect(await createAd(id, memberId, randomUUID(), [])).toEqual(refused);
+    // The answer that got lost.
+    expect(await createAd(id, memberId, made, [])).toEqual({ ok: true, id: made });
+    expect((await start()).draft).toBeNull();
+    expect(writes.filter((w) => w.edge === "ads")).toHaveLength(1);
+
+    // One still being made counts, one that broke off or failed does not; an ad that has its number is there.
+    await db.update(adPublish).set({ state: "running", runningUntil: sql`now() + interval '1 minute'`, progress: {} });
+    expect((await now(id)).publish).toEqual({ id: made, state: "running" });
+    expect(await previewOneAd(id, memberId)).toEqual(refused);
+    await db.update(adPublish).set({ runningUntil: sql`now() - interval '1 minute'`, updatedAt: sql`now() - interval '20 minutes'` });
+    expect((await previewOneAd(id, memberId)).ok).toBe(true);
+    await db.update(adPublish).set({ progress: { ad: { id: "9" } } });
+    expect(await previewOneAd(id, memberId)).toEqual(refused);
+    for (const state of ["failed", "deleted"] as const) {
+      await db.update(adPublish).set({ state, progress: {} });
+      expect((await previewOneAd(id, memberId)).ok, state).toBe(true);
+    }
+    await db.update(adPublish).set({ state: "failed", errorCode: "publish_waiting" });
+    expect(await previewOneAd(id, memberId)).toEqual(refused);
+  });
+
+  it("shows a publish that broke off as failed, and does not finish it once another one made the ad", async () => {
+    const id = await byHand({ formId: "6351" });
+    const create = async () => {
+      const shown = await previewOneAd(id, memberId);
+      if (!shown.ok) throw new Error(shown.error);
+      await createAd(id, memberId, shown.key, []);
+      return shown.key;
+    };
+    const first = await create();
+    await db.update(adPublish).set({ state: "running", progress: {}, runningUntil: sql`now() - interval '1 minute'`, updatedAt: sql`now() - interval '20 minutes'` });
+    expect((await now(id)).publish).toEqual({ id: first, state: "failed" });
+    const second = await create();
+    const sent = writes.length;
+    expect(await continuePublish(memberId, first)).toEqual({ ok: false, error: "already_made" });
+    expect(writes).toHaveLength(sent);
+    expect((await now(id)).publish).toEqual({ id: second, state: "created" });
+  });
+
+  it("goes on as the next one only from the ad it made last, and keeps the next one's name", async () => {
+    const id = await byHand({ formId: "6351", name: "Pierwsza" });
+    const shown = await previewOneAd(id, memberId);
+    if (!shown.ok) throw new Error(shown.error);
+    await createAd(id, memberId, shown.key, []);
+    expect(await nextOneAd(id, randomUUID(), memberId)).toMatchObject({ ok: true, ad: { fields: { name: "Pierwsza" }, publish: { id: shown.key } } });
+    expect(await nextOneAd(id, shown.key, memberId)).toMatchObject({ ok: true, ad: { fields: { name: "" }, publish: null } });
+    await save({ name: "Druga" }, id);
+    expect(await nextOneAd(id, shown.key, await newMember())).toMatchObject({ ok: true, ad: { id, fields: { name: "Druga" } } });
+    const again = await previewOneAd(id, memberId);
+    if (!again.ok) throw new Error(again.error);
+    expect(await createAd(id, memberId, again.key, [])).toEqual({ ok: true, id: again.key });
+    expect(await createAd(id, memberId, shown.key, [])).toMatchObject({ error: "already_made", publish: again.key });
+  });
+
   it("reads it back, and says when Meta shows something else than was sent", async () => {
     await goal("OUTCOME_TRAFFIC");
     const urlTags = [{ key: "utm_source", value: "{{site_source_name}}" }, { key: "utm_term", value: "a%28b%29%21+%C5%82" }];
@@ -538,7 +628,7 @@ describe("creating it", () => {
     };
     expect(await create()).toEqual({ state: "created", errorCode: null });
     for (const other of [
-      { url_tags: undefined },
+      { url_tags: "utm_source=inne" },
       { url_tags: "utm_source={{site_source_name}}&utm_term=a(b)?%20%C5%82" },
       { object_story_spec: story({ link: LINK }, "LEARN_MORE") },
       { object_story_spec: story({ link: "https://ogrody.example" }, "SHOP_NOW", "https://ogrody.example") },
@@ -552,7 +642,7 @@ describe("creating it", () => {
     expect(await create()).toEqual({ state: "created", errorCode: null });
     // In a shape this app does not know, nobody can tell.
     readBack = { object_story_id: "1_2" };
-    expect(await create()).toEqual({ state: "created", errorCode: null });
+    expect(await create()).toEqual({ state: "created", errorCode: "creative_unread" });
     await goal("OUTCOME_LEADS");
     const opens = (form: string) => ({ object_story_spec: story({ lead_gen_form_id: form }, "LEARN_MORE") });
     readBack = opens("6351");

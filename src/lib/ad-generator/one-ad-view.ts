@@ -50,6 +50,10 @@ export const oneAdFields = z.strictObject({
   name: z.string().max(255),
 });
 export type OneAdFields = z.infer<typeof oneAdFields>;
+/** How many texts and headlines of a member's own are kept beside the AI's. */
+export const MAX_OWN = 5;
+export const ownWords = z.strictObject({ texts: z.array(z.string().max(3000)).max(MAX_OWN), headlines: z.array(z.string().max(LIMITS.headline)).max(MAX_OWN) });
+export type OwnWords = z.infer<typeof ownWords>;
 export type OneAdField = keyof OneAdFields;
 
 /** What the AI may fill, and what it filled: a field that reads otherwise now is the member's. */
@@ -123,10 +127,15 @@ export type OneAd = {
   run: OneAdRun | null;
   /** Every whole text the AI wrote, the newest set first: free to go through ("Inna wersja"). */
   versions: AdText[];
+  /** Words of the member's own that a version took the place of, newest first (`saveOneAd` keeps them). */
+  own: OwnWords;
   /** Drawn and own pictures, newest first; `error`: why one was not drawn. */
   pictures: { id: string; status: "pending" | "done" | "refused" | "failed"; error: string | null; own: boolean }[];
   videos: OwnVideo[];
-  /** What the last "Utwórz" made, while this is still that ad: `/generator/publish/<id>` shows it. */
+  /**
+   * What the last "Utwórz" made (`created`) or is making (`running`): until "Dodaj następną" no other ad can be made of the
+   * draft, also when somebody types on. `failed`: it broke off, and nothing was changed since; another preview may follow.
+   */
   publish: { id: string; state: "running" | "created" | "failed" } | null;
 };
 export type OneAdRun = {
@@ -149,9 +158,10 @@ export type OneAdActions = {
   /**
    * Keeps the fields. Without `id` it makes the draft, or goes on with the one another tab made. `base`: the fields as
    * this page knew them kept (at first `OneAdStart.prefilled` or the draft's); `sent`: what it sent last and had no answer
-   * for. Fields somebody else changed meanwhile stay and come back in `conflicts`. Errors: `target_gone`, `target_goal`, `write_not_allowed`, `reconnect_required`.
+   * for. Fields somebody else changed meanwhile stay and come back in `conflicts`. `own`: words of the member's
+   * own to keep before a version goes over them; they are only added, the newest `MAX_OWN` of a kind stay. Errors: `target_gone`, `target_goal`, `write_not_allowed`, `reconnect_required`.
    */
-  saveOneAd: (ad: { id: string | null; adsetId: string }, fields: OneAdFields, base?: OneAdFields, sent?: OneAdFields) => Promise<Result<{ ad: OneAd; conflicts: OneAdField[] }>>;
+  saveOneAd: (ad: { id: string | null; adsetId: string }, fields: OneAdFields, base?: OneAdFields, sent?: OneAdFields, own?: OwnWords) => Promise<Result<{ ad: OneAd; conflicts: OneAdField[] }>>;
   /**
    * One paid order under the key of its press (`useSendingKey`): `all`: "Przygotuj z AI", texts and then a picture; `texts`:
    * "Napisz nowe"; `picture`: "Narysuj nowy". `over`: fields it may write over although they are the member's: corrected
@@ -161,12 +171,12 @@ export type OneAdActions = {
   orderOneAd: (id: string, order: { key: string; what: "all" | "texts" | "picture"; over: AiField[] }) => Promise<Result<{ ad: OneAd }>>;
   /** Stops the texts and the picture; what is written and drawn already stays free to pick. */
   stopOneAd: (id: string) => Promise<Result<{ ad: OneAd }>>;
-  /** What will be made and the notes to tick, read live; only this can be created, for 10 minutes. Errors: `incomplete` (with `missing`), `ai_busy`, `changed_elsewhere` (a field was saved while this was read: ask again), those of `Refusal`. */
-  previewOneAd: (id: string) => Promise<({ ok: true } & Summary) | { ok: false; error: string; missing?: Missing }>;
-  /** Creates it paused; answers the publish. Errors: `preview_expired` (something changed: preview again), `compliance_unconfirmed`. The same action as in the five steps. */
-  createAd: (id: string, key: string, acknowledged: number[]) => Promise<Result<{ id: string }>>;
+  /** What will be made and the notes to tick, read live; only this can be created, for 10 minutes. Errors: `incomplete` (with `missing`), `ai_busy`, `changed_elsewhere` (a field was saved while this was read: ask again), `already_made` (with `publish`), those of `Refusal`. */
+  previewOneAd: (id: string) => Promise<({ ok: true } & Summary) | { ok: false; error: string; missing?: Missing; publish?: string }>;
+  /** Creates it paused; answers the publish. Errors: `preview_expired` (something changed: preview again), `compliance_unconfirmed`, `already_made` (with `publish`). The same action as in the five steps. */
+  createAd: (id: string, key: string, acknowledged: number[]) => Promise<{ ok: true; id: string } | { ok: false; error: string; publish?: string }>;
   /** "Zacznij od nowa": the draft goes; the page then opens with `prefilled`. */
   discardOneAd: (id: string) => Promise<Result>;
-  /** "Dodaj następną": the created ad's texts, pictures and settings as the next draft of its ad set, without its name. */
-  nextOneAd: (id: string) => Promise<Result<{ ad: OneAd }>>;
+  /** "Dodaj następną": the created ad's texts, pictures and settings as the next draft of its ad set, without its name. `publish`: the one it was pressed at; a draft that has moved on since comes back as it is. */
+  nextOneAd: (id: string, publish: string) => Promise<Result<{ ad: OneAd }>>;
 };

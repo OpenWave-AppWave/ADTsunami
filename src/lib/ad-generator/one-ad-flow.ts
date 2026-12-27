@@ -1,6 +1,6 @@
 import type { Format } from "./constants";
 import type { OneAdOrder } from "./parts";
-import { AI_FIELDS, type AiField, type OneAdBy, oneAdFields, type OneAdFields } from "./one-ad-view";
+import { AI_FIELDS, type AiField, type OneAdBy, oneAdFields, type OneAdFields, MAX_OWN, type OwnWords } from "./one-ad-view";
 import type { CopyPackage } from "./schema";
 import { type Flow, type Picked, same } from "./steps";
 
@@ -25,6 +25,17 @@ export function byOf(fields: OneAdFields, ai: NonNullable<Flow["single"]>["ai"])
 export function withFields(flow: Flow, { media, ...fields }: Partial<OneAdFields>, ai: Partial<Pick<OneAdFields, AiField>> = {}): Flow {
   if (!flow.single) return flow;
   return { ...flow, ...(media !== undefined && { imageId: media?.imageId ?? null, videoId: media?.videoId ?? null }), pick: null, place: null, single: { ...flow.single, ...fields, ai: { ...flow.single.ai, ...ai } } };
+}
+
+/** Keeps words of the member's own beside the versions: each once, the newest first. The same flow when it has them all. */
+export function withOwn<T extends Flow & { single: NonNullable<Flow["single"]> }>(flow: T, own?: OwnWords): T {
+  const { own: kept } = flow.single;
+  const added = (have: string[], more: string[] = []) => {
+    const all = [...new Set([...more.map((words) => words.trim()).filter((words) => words && !have.includes(words)), ...have])];
+    return all.slice(0, MAX_OWN);
+  };
+  const next = { texts: added(kept.texts, own?.texts), headlines: added(kept.headlines, own?.headlines) };
+  return same(next, kept) ? flow : { ...flow, single: { ...flow.single, own: next } };
 }
 
 /** The first text of a new set in the fields its press was for, unless somebody changed them since; the others stay free to pick. */

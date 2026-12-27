@@ -5,7 +5,7 @@ import type { CopiedPlace } from "@/lib/copied-words";
 import { majorToMetaAmount } from "@/lib/meta-currency";
 import { LAST_TEXT, type OwnVideo } from "./constants";
 import { cut, LIMITS } from "./enforce";
-import { oneAdFields } from "./one-ad-view";
+import { oneAdFields, ownWords } from "./one-ad-view";
 import { type Brief, type CopyPackage, type Cta, CTAS } from "./schema";
 
 // Feature 024, pure and client-safe: the steps of a new ad and what is kept of each one (`ad_brief.flow`).
@@ -73,6 +73,10 @@ export const flowSchema = z.object({
       origin: pickShape.nullable(),
       /** Put away by the member after an ad was made of it. */
       closed: z.boolean(),
+      /** The publishes it has moved on from ("Dodaj następną"): any other one that made an ad, or is making it, keeps it from making a second. */
+      passed: z.array(z.uuid()).default([]),
+      /** Words of the member's own that a version took the place of, newest first. */
+      own: ownWords.default({ texts: [], headlines: [] }),
     }),
   ),
 });

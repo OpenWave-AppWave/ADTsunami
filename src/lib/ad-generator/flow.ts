@@ -7,7 +7,7 @@ import { fittingCta, type Goal, GOALS, OBJECTIVES } from "@/lib/ad-goals";
 import { chatAppOf, type JoinedAdset, joinedPart } from "@/lib/ad-join";
 import type { PreviewFormat } from "@/lib/ad-preview";
 import { mediaFor } from "@/lib/ad-previews";
-import { joinableAdset, type JoinableCampaign, type PageTarget, previewPublish, publishAccounts, type PublishAccount, publishPreview, publishTargets, type RunOptions, startPublish } from "@/lib/ad-publish";
+import { joinableAdset, type JoinableCampaign, madeOf, type PageTarget, previewPublish, publishAccounts, type PublishAccount, publishPreview, publishTargets, type RunOptions, type Started, startPublish } from "@/lib/ad-publish";
 import { CHAT_APPS, type ChatApp, completeFor, missingAcknowledgements, nextDay, type Place, placeInput, proposalOf, type PublishInput, publishInput, type PublishPlan, SALE_EVENTS } from "@/lib/ad-publish-plan";
 import type { AdPixel } from "@/lib/ads-types";
 import { aiTextStatus } from "@/lib/ai-text";
@@ -724,7 +724,10 @@ export async function metaPreview(id: string, format: PreviewFormat): Promise<Re
 }
 
 /** Creates the ad a member confirmed, paused (015), if it is still what the summary under `key` showed. */
-export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions, allowed?: Allowed): Promise<Result<{ id: string }>> {
+export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions, allowed?: Allowed): Promise<Started> {
+  // Whatever was typed since: a draft of one screen makes one ad until it moves on. The same press again gets its own answer.
+  const made = isId(id) ? await madeOf(id) : null;
+  if (made) return made.id === key && made.mine === memberId ? { ok: true, id: key } : { ok: false, error: "already_made", publish: made.id };
   const ready = await publishable(id, key, acknowledged);
   if (!ready) {
     // On one screen a change of any field takes its preview back (`withFields`).
