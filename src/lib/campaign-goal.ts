@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, adAccount, alertRule, campaign, campaignGoal } from "@/db/schema";
-import { campaignRule, keepCampaignRule } from "@/lib/alerts";
+import { campaignRule, campaignRuleByHand, keepCampaignRule } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { closeRate90 } from "@/lib/manager/view";
 import { maxCpl } from "@/lib/max-cpl";
@@ -26,14 +26,17 @@ async function trackedCampaign(id: unknown) {
   return row ?? null;
 }
 
-/** The campaign's assumptions, its maximum and whether the team hears when it is passed; null without any. */
+/** The campaign's assumptions, its maximum and whether the team hears when it is passed (`byHand`: from a rule a member made in Alerts, which is changed only there); null without any. */
 export async function campaignGoalOf(campaignId: string) {
   const [row] = await db
-    .select({ customerValue: campaignGoal.customerValue, marketingPct: campaignGoal.marketingPct, closeRate: campaignGoal.closeRate, maxCpl: campaignGoal.maxCpl, notify: sql<boolean>`coalesce(${alertRule.active}, false)` })
+    .select({ customerValue: campaignGoal.customerValue, marketingPct: campaignGoal.marketingPct, closeRate: campaignGoal.closeRate, maxCpl: campaignGoal.maxCpl, notify: sql<boolean>`coalesce(${alertRule.active}, false)`, accountId: campaign.adAccountId })
     .from(campaignGoal)
+    .innerJoin(campaign, eq(campaign.id, campaignGoal.campaignId))
     .leftJoin(alertRule, and(eq(alertRule.id, campaignGoal.alertRuleId), campaignRule(campaignId, campaignGoal.maxCpl)))
     .where(eq(campaignGoal.campaignId, campaignId));
-  return row ? { customerValue: Number(row.customerValue), marketingPct: Number(row.marketingPct), closeRate: Number(row.closeRate), maxCpl: Number(row.maxCpl), notify: row.notify } : null;
+  if (!row) return null;
+  const byHand = !row.notify && (await db.$count(alertRule, campaignRuleByHand(row.accountId, campaignId, row.maxCpl))) > 0;
+  return { customerValue: Number(row.customerValue), marketingPct: Number(row.marketingPct), closeRate: Number(row.closeRate), maxCpl: Number(row.maxCpl), notify: row.notify || byHand, byHand };
 }
 
 /** What the dialog starts from: what is set, and the share of leads won in the last 90 days as a hint (the campaign's, else its account's). */

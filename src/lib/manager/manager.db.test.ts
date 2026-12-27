@@ -1655,7 +1655,7 @@ describe("autopilot", () => {
     expect(await allowAutopilot(memberId, seen)).toEqual({ ok: true });
   });
 
-  it("names what keeps an account from starting at once: no right to write, no cap, its own stop of today", async () => {
+  it("names what keeps an account from starting at once: no right to write, a connection that does not work, no cap, its own stop of today", async () => {
     await turnOn(["pause_ad"]);
     const waits = async () => (await teamAutopilot()).on.map((a) => a.waits);
     expect(await waits()).toEqual([null]);
@@ -1670,8 +1670,16 @@ describe("autopilot", () => {
     await db.update(metaConnection).set({ canWrite: false }).where(eq(metaConnection.id, connectionId));
     try {
       expect(await waits()).toEqual(["access"]);
+      // Whatever it may do, it has to be connected anew first; through Zernio there is nothing else to say.
+      for (const broken of [{ status: "needs_reconnect" as const }, { canWrite: true, status: "needs_reconnect" as const }]) {
+        await db.update(metaConnection).set(broken).where(eq(metaConnection.id, connectionId));
+        expect(await waits()).toEqual(["connection"]);
+      }
+      await db.update(adAccount).set({ connectionId: null }).where(eq(adAccount.id, ACCOUNT));
+      expect(await waits()).toEqual(["connection"]);
     } finally {
-      await db.update(metaConnection).set({ canWrite: true }).where(eq(metaConnection.id, connectionId));
+      await db.update(adAccount).set({ connectionId }).where(eq(adAccount.id, ACCOUNT));
+      await db.update(metaConnection).set({ canWrite: true, status: "ok" }).where(eq(metaConnection.id, connectionId));
     }
   });
 
