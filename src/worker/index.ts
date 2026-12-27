@@ -1,4 +1,5 @@
 import { type JobWithMetadata, PgBoss } from "pg-boss";
+import { endLostJobs } from "@/lib/ad-publish";
 import { deleteUnusedPhotos, pollPendingImages } from "@/lib/ad-generator/service";
 import { runWriting, waitingRuns } from "@/lib/ad-generator/writing";
 import { closeInterrupted } from "@/lib/ad-changes";
@@ -94,6 +95,8 @@ await boss.schedule("changes-lost", "* * * * *", null, { tz: "UTC" });
 await boss.work("changes-lost", beating(async () => {
   const closed = await withoutQueryValues(closeInterrupted());
   if (closed) console.log(`changes-lost: ${closed} interrupted changes closed`);
+  const ended = await withoutQueryValues(endLostJobs());
+  if (ended) console.log(`changes-lost: ${ended} ads nobody learned the outcome of`);
 }));
 // Every minute, on its own queue: lead polls when due (each source every 5 minutes), then ads and thumbnails of new leads.
 await boss.createQueue("leads-sync", { expireInSeconds: 600 });

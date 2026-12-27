@@ -659,7 +659,7 @@ describe("creating it", () => {
         await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, id)).for("update");
         const continued = continuePublish(memberId, first);
         await sleep(300);
-        await tx.insert(adPublish).values({ ...old, id: second, state: "running", errorCode: null, progress: {}, createdAt: new Date(), updatedAt: new Date() });
+        await tx.insert(adPublish).values({ ...old, id: second, state: "running", errorCode: null, progress: {}, runningUntil: sql`now() + interval '1 minute'`, createdAt: new Date(), updatedAt: new Date() });
         // Inside an object: a promise returned from here would be waited for before the lock goes.
         return { continued };
       });
