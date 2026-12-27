@@ -23,10 +23,11 @@ export const PARALLEL = [
 // others; on one stack the parts follow each other.
 export const PARTS = [
   [
-    // Campaigns: scores, changes, the campaigns view, editing, lead forms; the start page.
+    // Campaigns: scores, changes, the campaigns view, questions to the AI, editing, lead forms; the start page.
     "winners.spec.ts",
     "campaign-control.spec.ts",
     "campaigns.spec.ts",
+    "campaign-chat.spec.ts",
     "ad-edit.spec.ts",
     "lead-forms.spec.ts",
     "dashboard.spec.ts",
