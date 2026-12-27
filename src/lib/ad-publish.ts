@@ -301,23 +301,34 @@ export async function startPublish(memberId: string, input: PublishInput, option
   if (!stands) return { ok: false, error: "unauthorized" };
   if (made) return made === input.key ? { ok: true, id: made } : { ok: false, error: "already_made", publish: made };
   if (overtaken) return { ok: false, error: "preview_expired" };
-  await runPublish(memberId, input.key, options, stands);
+  await runPublish(memberId, await claim(input.key, UNFINISHED), options, stands);
   return { ok: true, id: input.key };
 }
 
 /**
  * Whether the publish `p` made the ad of a draft of one screen (feature 035), or is making it: only until the draft moves on
- * (`single.passed`), and not one that failed, broke off with its server or was deleted. The five steps have no such draft.
+ * (`single.passed`), and not one that failed, broke off with its server or was deleted. Whatever its state, one somebody works
+ * on now (its lease) counts: a failed one that is continued says "failed" until it is done. So does one whose ad Zernio was
+ * still making when anybody last asked. The five steps have no such draft.
  */
 export const madeFrom = (brief: SQL) => sql`p.brief_id = ${brief}.id and not (${brief}.flow->'single'->'passed' ? p.id::text) and (
   p.state = 'created' or (p.state <> 'deleted' and p.progress->'ad'->>'id' is not null)
-  or (p.state = 'running' and (coalesce(p.running_until > now(), false) or p.updated_at > now() - ${LEASE}::interval))
+  or (p.state <> 'deleted' and coalesce(p.running_until > now(), false))
+  or (p.state = 'running' and (p.updated_at > now() - ${LEASE}::interval or p.progress->'ad'->>'job' is not null))
   or (p.state = 'failed' and p.error_code = 'publish_waiting'))`;
-/** That publish of a draft; null when it may still make its ad. */
-export async function madeOf(briefId: string, on: Tx | typeof db = db): Promise<{ id: string; state: "running" | "created"; mine: string } | null> {
+/** That publish of a draft; null when it may still make its ad. `other`: not this one. */
+export async function madeOf(briefId: string, on: Tx | typeof db = db, other: string | null = null): Promise<{ id: string; state: "running" | "created"; mine: string } | null> {
   const { rows } = await on.execute<{ id: string; done: boolean; mine: string }>(sql`
-    select p.id, p.state = 'created' or p.progress->'ad'->>'id' is not null done, p.created_by_id mine from ad_brief b join ad_publish p on ${madeFrom(sql`b`)} where b.id = ${briefId} order by p.created_at desc limit 1`);
+    select p.id, p.state = 'created' or p.progress->'ad'->>'id' is not null done, p.created_by_id mine from ad_brief b join ad_publish p on ${madeFrom(sql`b`)} where b.id = ${briefId} and p.id is distinct from ${other}::uuid order by p.created_at desc limit 1`);
   return rows[0] ? { id: rows[0].id, state: rows[0].done ? "created" : "running", mine: rows[0].mine } : null;
+}
+
+/** Whether a later try made the ad this publish was for, before the draft moved on from both of them. */
+async function replaced(id: string, on: Tx): Promise<boolean> {
+  const { rows } = await on.execute(sql`
+    select 1 from ad_publish p join ad_brief b on b.id = p.brief_id join ad_publish later on later.brief_id = b.id and later.created_at > p.created_at
+    where p.id = ${id} and p.progress->'ad'->>'id' is null and b.flow->'single'->'passed' ?& array[p.id::text, later.id::text] and later.progress->'ad'->>'id' is not null limit 1`);
+  return rows.length > 0;
 }
 
 /** The account, connection, version and plan of an input, or why it cannot be published (nothing is sent); `ticked`: as if every compliance note was. */
@@ -391,8 +402,8 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
 type Row = typeof adPublish.$inferSelect;
 
 /** Claims a publish for one run (a lease, so two runs never send the same step); null while another run holds it. */
-async function claim(id: string, states: Row["state"][]) {
-  const [row] = await db
+async function claim(id: string, states: Row["state"][], on: Tx | typeof db = db) {
+  const [row] = await on
     .update(adPublish)
     .set({ runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date() })
     .where(and(eq(adPublish.id, id), inArray(adPublish.state, states), or(isNull(adPublish.runningUntil), sql`${adPublish.runningUntil} < now()`)))
@@ -416,13 +427,17 @@ const jobRunning = ({ ad }: Progress, changes: { id: string; state: string }[]) 
 
 /** Continues a publish after its last finished step ("Spróbuj dalej"); `running`: its video is on the way, and the page shows how it goes. */
 export async function continuePublish(memberId: string, id: string, options: RunOptions = {}, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result<{ running: boolean }>> {
-  const stands = await db.transaction((tx) => confirmed(tx, memberId, allowed));
-  if (!stands) return { ok: false, error: "unauthorized" };
-  const [row] = await db.select({ createdById: adPublish.createdById, briefId: adPublish.briefId, old: tooOld }).from(adPublish).where(eq(adPublish.id, id));
-  if (!row) return { ok: false, error: "not_found" };
-  // Another try of the same draft made the ad meanwhile.
-  const made = row.briefId && (await madeOf(row.briefId));
-  return runPublish(memberId, id, options, stands, continueProblem(row, memberId) ?? (made && made.id !== id ? "already_made" : null));
+  const found = await db.transaction(async (tx) => {
+    const stands = await confirmed(tx, memberId, allowed);
+    if (!stands) return { error: "unauthorized" };
+    const [row] = await tx.select({ createdById: adPublish.createdById, briefId: adPublish.briefId, old: tooOld }).from(adPublish).where(eq(adPublish.id, id));
+    if (!row) return { error: "not_found" };
+    // The draft first, as a creation does it: one of the two sees that the other makes the ad.
+    if (row.briefId) await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, row.briefId)).for("update");
+    const made = row.briefId !== null && ((await madeOf(row.briefId, tx, id)) !== null || (await replaced(id, tx)));
+    return { stands, refused: continueProblem(row, memberId) ?? (made ? "already_made" : null), claimed: await claim(id, UNFINISHED, tx) };
+  });
+  return "error" in found ? { ok: false, error: found.error ?? "invalid" } : runPublish(memberId, found.claimed, options, found.stands, found.refused);
 }
 
 /**
@@ -435,10 +450,11 @@ async function sameConnection(row: Row) {
   return found.connectionId === row.connectionId && found.source.kind === row.source ? found : { error: "reconnect_required" };
 }
 
-/** Runs the steps not finished yet; with a video still to be sent `later`, when there is such a thing. `stands`: asked before each write whether what the member confirmed may still go. `refused`: why this member may send nothing, only follow what Zernio is still making. */
-async function runPublish(memberId: string, id: string, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, stands: Allowed, refused: string | null = null): Promise<Result<{ running: boolean }>> {
-  const row = await claim(id, ["running", "failed"]);
+const UNFINISHED: Row["state"][] = ["running", "failed"];
+/** Runs the steps not finished yet of a publish claimed for it (null: another run has it); with a video still to be sent `later`, when there is such a thing. `stands`: asked before each write whether what the member confirmed may still go. `refused`: why this member may send nothing, only follow what Zernio is still making. */
+async function runPublish(memberId: string, row: Row | null, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, stands: Allowed, refused: string | null = null): Promise<Result<{ running: boolean }>> {
   if (!row) return { ok: false, error: refused ?? "publish_busy" };
+  const { id } = row;
   if (refused) {
     // Asked while the publish is claimed: a job another run closed meanwhile would be sent again.
     const change = row.progress.ad?.change;
@@ -500,7 +516,9 @@ async function readsBack({ plan }: Row, progress: Progress, source: Source): Pro
   if (goal === "leads") parts.push({ there: values.form !== null || values.button !== null, same: () => values.form === formId(plan, progress) });
   if (goal === "traffic" || goal === "sales") {
     parts.push({ there: values.link !== null, same: () => sameAddress(values.link ?? "", plan.websiteUrl) });
-    parts.push({ there: typeof tags === "string" || !urlTags.length, same: () => sameTags(typeof tags === "string" ? tags : "", tagsText(urlTags)) });
+    // Natively a creative comes whole: one with its button and address that has no parameters has lost them.
+    const whole = source.kind === "native" && values.button !== null && values.link !== null;
+    parts.push({ there: typeof tags === "string" || !urlTags.length || whole, same: () => sameTags(typeof tags === "string" ? tags : "", tagsText(urlTags)) });
   }
   return parts.some(({ there, same }) => there && !same()) ? "creative_differs" : parts.every(({ there }) => there) ? null : "creative_unread";
 }

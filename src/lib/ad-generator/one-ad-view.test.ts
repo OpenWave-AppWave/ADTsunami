@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiMayFill, ctaOf, missingOf, type OneAdFields } from "./one-ad-view";
+import { aiMayFill, ctaOf, missingOf, oneAdFields, type OneAdFields, ownWords } from "./one-ad-view";
 
 const imageId = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e44";
 const fields: OneAdFields = { description: "", texts: ["Tekst"], headlines: ["Nagłówek"], addition: "", cta: null, media: { imageId, videoId: null }, pageId: "5001", instagramId: null, formId: "6001", websiteUrl: "https://a.pl", greeting: "", questions: [], urlTags: [], name: "" };
@@ -27,6 +27,13 @@ describe("what an ad on one screen lacks (feature 035)", () => {
     for (const pictures of [[], [{ ...at.pictures[0], status: "pending" as const }], [{ ...at.pictures[0], status: "failed" as const }]]) expect(missingOf(fields, { ...at, pictures })).toEqual({ media: "not_ready" });
     expect(missingOf({ ...fields, media: { imageId, videoId: imageId } }, { ...at, pictures: [] })).toEqual({});
   });
+});
+
+it("texts come as Postgres can store them, with the spaces somebody is still typing after", () => {
+  const [bad, good] = ["Trawnik\0 \ud83c ", "Trawnik \ufffd "];
+  const words = (word: string) => ({ ...fields, description: word, texts: [word], headlines: [word], addition: word, websiteUrl: word, greeting: word, questions: [word], urlTags: [{ key: word, value: word }], name: word });
+  expect(oneAdFields.parse(words(bad))).toEqual(words(good));
+  expect(ownWords.parse({ texts: [bad], headlines: [bad] })).toEqual({ texts: [good], headlines: [good] });
 });
 
 it("the AI fills what is empty or its own, and a button the goal does not take gives way to the goal's first", () => {

@@ -32,6 +32,9 @@ let live: Record<string, unknown>;
 let ads: Record<string, Record<string, unknown>>;
 let forms: { id: string; name: string; status: string }[];
 let next: number;
+/** The edge Meta refuses, and what happens elsewhere while it takes a creative. */
+let refuses: string | null;
+let sending: (() => Promise<unknown>) | null;
 /** What happens elsewhere while the ad set is read. */
 let meanwhile: (() => Promise<unknown>) | null;
 /** The creative made last, and what Meta answers of it that is not as it was sent. */
@@ -158,6 +161,8 @@ beforeEach(async () => {
   ads = {};
   readBack = {};
   meanwhile = null;
+  refuses = null;
+  sending = null;
   queued.length = 0;
   forms = [{ id: "6351", name: "Wycena", status: "ACTIVE" }, { id: "6352", name: "Druga", status: "ACTIVE" }];
   next = 90_000 + Math.floor(Math.random() * 1_000_000) * 100;
@@ -165,6 +170,12 @@ beforeEach(async () => {
     const url = new URL(address);
     expect(url.hostname).toBe("graph.facebook.com");
     if (url.pathname.endsWith(`/${ADSET}`)) await meanwhile?.();
+    if (refuses && init.method === "POST" && url.pathname.endsWith(`/${refuses}`)) return json({ error: { message: "no", type: "OAuthException", code: 100 } }, 400);
+    if (url.pathname.endsWith("/adcreatives")) {
+      const work = sending;
+      sending = null;
+      await work?.();
+    }
     return meta(init.method ?? "GET", url.pathname.replace(/^\/v[\d.]+/, ""), String(init.body ?? ""));
   });
 });
@@ -601,6 +612,101 @@ describe("creating it", () => {
     expect((await now(id)).publish).toEqual({ id: second, state: "created" });
   });
 
+  describe("a try that failed, continued beside a new one", () => {
+    const made = () => writes.filter((w) => w.edge === "ads").length;
+    const preview = async (id: string) => {
+      const shown = await previewOneAd(id, memberId);
+      if (!shown.ok) throw new Error(shown.error);
+      return shown.key;
+    };
+    /** A draft with a publish Meta refused at the creative, and a preview of it for another. */
+    async function broken() {
+      const id = await byHand({ formId: "6351" });
+      const first = await preview(id);
+      refuses = "adcreatives";
+      expect(await createAd(id, memberId, first, [])).toEqual({ ok: true, id: first });
+      refuses = null;
+      expect((await now(id)).publish).toEqual({ id: first, state: "failed" });
+      return { id, first, second: await preview(id) };
+    }
+
+    it("makes one ad when the old one goes on first", async () => {
+      const { id, first, second } = await broken();
+      let other: unknown;
+      sending = async () => (other = [await createAd(id, memberId, second, []), await previewOneAd(id, memberId)]);
+      expect(await continuePublish(memberId, first)).toEqual({ ok: true, running: false });
+      const refused = { ok: false, error: "already_made", publish: first };
+      expect(other).toEqual([refused, refused]);
+      expect(made()).toBe(1);
+      expect(await nextOneAd(id, first, memberId)).toMatchObject({ ok: true, ad: { publish: null } });
+      expect((await createAd(id, memberId, await preview(id), [])).ok).toBe(true);
+      expect(made()).toBe(2);
+    });
+
+    it("makes one ad when the new one is created first, also once the draft moved on", async () => {
+      const { id, first, second } = await broken();
+      let other: unknown;
+      sending = async () => (other = await continuePublish(memberId, first));
+      expect(await createAd(id, memberId, second, [])).toEqual({ ok: true, id: second });
+      expect(other).toEqual({ ok: false, error: "already_made" });
+      await nextOneAd(id, second, memberId);
+      expect(await continuePublish(memberId, first)).toEqual({ ok: false, error: "already_made" });
+      expect(made()).toBe(1);
+    });
+
+    it("waits for a creation that has the draft, and then sees it", async () => {
+      const { id, first, second } = await broken();
+      const [old] = await db.select().from(adPublish);
+      const going = await db.transaction(async (tx) => {
+        await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, id)).for("update");
+        const continued = continuePublish(memberId, first);
+        await sleep(300);
+        await tx.insert(adPublish).values({ ...old, id: second, state: "running", errorCode: null, progress: {}, createdAt: new Date(), updatedAt: new Date() });
+        // Inside an object: a promise returned from here would be waited for before the lock goes.
+        return { continued };
+      });
+      expect(await going.continued).toEqual({ ok: false, error: "already_made" });
+      expect(made()).toBe(0);
+    });
+
+    it("makes one ad when both begin at once", async () => {
+      for (let round = 1; round <= 6; round++) {
+        const { id, first, second } = await broken();
+        const both = await Promise.all([continuePublish(memberId, first), createAd(id, memberId, second, [])]);
+        expect(both.filter((result) => result.ok)).toHaveLength(1);
+        expect(made()).toBe(round);
+      }
+    });
+
+    it("still goes on by itself: after a failure, after its server stopped, and as the ad the draft moved on from", async () => {
+      const { id, first } = await broken();
+      expect(await continuePublish(memberId, first)).toEqual({ ok: true, running: false });
+      const stopped = { state: "running" as const, runningUntil: sql`now() - interval '1 minute'`, updatedAt: sql`now() - interval '20 minutes'` };
+      const undone = async (key: string, change: object) => {
+        const [{ progress }] = await db.select({ progress: adPublish.progress }).from(adPublish).where(eq(adPublish.id, key));
+        await db.update(adPublish).set({ progress: { image: progress.image, creative: progress.creative }, ...change }).where(eq(adPublish.id, key));
+      };
+      await undone(first, stopped);
+      expect(await continuePublish(memberId, first)).toEqual({ ok: true, running: false });
+      // Its film was still on the way when "Dodaj następną" was pressed.
+      await nextOneAd(id, first, memberId);
+      await undone(first, { state: "failed", errorCode: "video_processing" });
+      expect(await continuePublish(memberId, first)).toEqual({ ok: true, running: false });
+      // The same for the next one: the ad before it is not its own.
+      const next = await preview(id);
+      await createAd(id, memberId, next, []);
+      await nextOneAd(id, next, memberId);
+      await undone(next, { state: "failed", errorCode: "video_processing" });
+      expect(await continuePublish(memberId, next)).toEqual({ ok: true, running: false });
+    });
+
+    it("counts one whose ad Zernio was making when its server stopped", async () => {
+      const { id, first } = await broken();
+      await db.update(adPublish).set({ state: "running", progress: { ad: { job: "job_1" } }, runningUntil: sql`now() - interval '1 minute'`, updatedAt: sql`now() - interval '20 minutes'` });
+      expect(await previewOneAd(id, memberId)).toEqual({ ok: false, error: "already_made", publish: first });
+    });
+  });
+
   it("goes on as the next one only from the ad it made last, and keeps the next one's name", async () => {
     const id = await byHand({ formId: "6351", name: "Pierwsza" });
     const shown = await previewOneAd(id, memberId);
@@ -629,6 +735,7 @@ describe("creating it", () => {
     expect(await create()).toEqual({ state: "created", errorCode: null });
     for (const other of [
       { url_tags: "utm_source=inne" },
+      { url_tags: undefined },
       { url_tags: "utm_source={{site_source_name}}&utm_term=a(b)?%20%C5%82" },
       { object_story_spec: story({ link: LINK }, "LEARN_MORE") },
       { object_story_spec: story({ link: "https://ogrody.example" }, "SHOP_NOW", "https://ogrody.example") },

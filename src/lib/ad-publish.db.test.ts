@@ -629,7 +629,8 @@ describe.each([["natively", NATIVE], ["through Zernio", ZERNIO]] as const)("an a
     for (const over of [chat, {}, site] as Partial<PublishInput>[]) expect(await ends(over, without("call_to_action")), over.goal).toEqual(unread);
     expect(await ends(site, without("link", "call_to_action"))).toEqual(unread);
     expect(await ends(site, without("link"))).toEqual(unread);
-    expect(await ends(site, undefined, { url_tags: undefined })).toEqual(unread);
+    expect(await ends(site, undefined, { url_tags: undefined })).toEqual(account === NATIVE ? differs : unread);
+    expect(await ends(site, without("link"), { url_tags: undefined })).toEqual(unread);
     expect(await ends({ ...site, urlTags: undefined })).toEqual(same);
     // One part that is there and another settles it.
     expect(await ends(site, (post) => ({ link: "https://inne.example", ...without("call_to_action", "link")(post) }))).toEqual(differs);

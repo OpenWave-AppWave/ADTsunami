@@ -9,7 +9,7 @@ import type { OwnVideo } from "./constants";
 import { LIMITS } from "./enforce";
 import type { Joinable, Summary } from "./flow";
 import type { TextPart } from "./parts";
-import { CTAS } from "./schema";
+import { CTAS, typed } from "./schema";
 import type { AdText, Picked } from "./steps";
 
 // Feature 035, client-safe: one ad into an ad set on one screen (`/campaigns/new-ad/[adset]`). What the page gets from
@@ -25,12 +25,12 @@ const GRAPH_ID = z.string().regex(/^\d{1,32}$/);
 /** Everything a member can fill, as typed: a draft may be unfinished, `missingOf` says what it lacks. */
 export const oneAdFields = z.strictObject({
   /** What the AI writes from. */
-  description: z.string().max(2000),
+  description: typed(2000),
   // Room for versions: Meta will pick among them in the second release; until then the server takes exactly one of each.
   // Which one is in hand (shown in the preview) only the page knows.
-  texts: z.array(z.string().max(3000)).length(1),
-  headlines: z.array(z.string().max(LIMITS.headline)).length(1),
-  addition: z.string().max(LIMITS.description),
+  texts: z.array(typed(3000)).length(1),
+  headlines: z.array(typed(LIMITS.headline)).length(1),
+  addition: typed(LIMITS.description),
   /** Null: nobody chose one yet; the ad then gets the goal's first (`GOAL_CTAS`), and the AI may choose. */
   cta: z.enum(CTAS).nullable(),
   /** One of `OneAd.pictures`, or one of `OneAd.videos` with its cover as the picture. */
@@ -40,19 +40,19 @@ export const oneAdFields = z.strictObject({
   /** Leads only. */
   formId: GRAPH_ID.nullable(),
   /** Visits and sales; of a lead ad as prefilled (the Page's own), not asked for. */
-  websiteUrl: z.string().max(2000),
+  websiteUrl: typed(2000),
   /** Messages only; the app is the ad set's (`OneAdStart.chatApp`). Meta wants both or neither. */
-  greeting: z.string().max(CHAT_LIMITS.greeting),
-  questions: z.array(z.string().max(CHAT_LIMITS.question.native)).max(CHAT_LIMITS.questions),
+  greeting: typed(CHAT_LIMITS.greeting),
+  questions: z.array(typed(CHAT_LIMITS.question.native)).max(CHAT_LIMITS.questions),
   /** Visits and sales only, as typed; `urlTags` (url-tags.ts) says whether they can be written. */
-  urlTags: z.array(z.strictObject({ key: z.string().max(100), value: z.string().max(MAX_TAGS_LENGTH) })).max(MAX_TAGS),
+  urlTags: z.array(z.strictObject({ key: typed(100), value: typed(MAX_TAGS_LENGTH) })).max(MAX_TAGS),
   /** Empty: named after the campaign and the headline. */
-  name: z.string().max(255),
+  name: typed(255),
 });
 export type OneAdFields = z.infer<typeof oneAdFields>;
 /** How many texts and headlines of a member's own are kept beside the AI's. */
 export const MAX_OWN = 5;
-export const ownWords = z.strictObject({ texts: z.array(z.string().max(3000)).max(MAX_OWN), headlines: z.array(z.string().max(LIMITS.headline)).max(MAX_OWN) });
+export const ownWords = z.strictObject({ texts: z.array(typed(3000)).max(MAX_OWN), headlines: z.array(typed(LIMITS.headline)).max(MAX_OWN) });
 export type OwnWords = z.infer<typeof ownWords>;
 export type OneAdField = keyof OneAdFields;
 
