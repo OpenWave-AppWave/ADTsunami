@@ -83,6 +83,23 @@ export async function listRules(): Promise<RuleRow[]> {
 const ruleDetail = (r: Pick<Rule, "kind" | "threshold" | "windowDays" | "scopeAccountId" | "scopeCampaignId" | "channels" | "active">) =>
   [r.kind, Number(r.threshold), `${r.windowDays} d`, r.scopeCampaignId ? `campaign:${r.scopeCampaignId}` : r.scopeAccountId ? `account:${r.scopeAccountId}` : "all", r.channels.join("+"), r.active ? "on" : "off"].join(" · ");
 
+type Watch = Pick<typeof alertRule.$inferSelect, "kind" | "scopeAccountId" | "scopeCampaignId" | "windowDays" | "channels" | "active"> & { threshold?: string };
+/** Rules that alert about the same to the same people, without `threshold` at any amount: a second one only alerts twice. */
+const sameRule = (r: Watch) =>
+  and(
+    eq(alertRule.kind, r.kind),
+    r.scopeAccountId ? eq(alertRule.scopeAccountId, r.scopeAccountId) : isNull(alertRule.scopeAccountId),
+    r.scopeCampaignId ? eq(alertRule.scopeCampaignId, r.scopeCampaignId) : isNull(alertRule.scopeCampaignId),
+    r.threshold === undefined ? undefined : eq(alertRule.threshold, r.threshold),
+    // Older rules of a budget have another one, which says nothing.
+    r.kind === "budget_ending" ? undefined : eq(alertRule.windowDays, r.windowDays),
+    arrayContains(alertRule.channels, r.channels),
+    arrayContained(alertRule.channels, r.channels),
+    eq(alertRule.active, r.active),
+  );
+/** Whoever makes or changes a rule, one after the other: two at once would both find none like theirs. */
+const lockRules = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('alert_rule'))`);
+
 /** Creates (`id` null) or changes a rule after validating it; the scope must be a tracked account or one of its campaigns. */
 export async function saveRule(memberId: string, id: string | null, input: unknown): Promise<Result> {
   const parsed = parseRule(input);
@@ -105,26 +122,9 @@ export async function saveRule(memberId: string, id: string | null, input: unkno
   }
   const values = { kind: r.kind, scopeAccountId, scopeCampaignId, threshold: String(r.threshold), windowDays: r.windowDays, channels: r.channels, active: r.active, updatedById: memberId, updatedAt: new Date() };
   return db.transaction(async (tx) => {
-    // One at a time, so that two at once do not both find none. The same rule twice only alerts twice.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('alert_rule'))`);
-    const { kind, threshold, windowDays, channels, active } = values;
-    const [same] = await tx
-      .select({ id: alertRule.id })
-      .from(alertRule)
-      .where(
-        and(
-          id ? ne(alertRule.id, id) : undefined,
-          eq(alertRule.kind, kind),
-          scopeAccountId ? eq(alertRule.scopeAccountId, scopeAccountId) : isNull(alertRule.scopeAccountId),
-          scopeCampaignId ? eq(alertRule.scopeCampaignId, scopeCampaignId) : isNull(alertRule.scopeCampaignId),
-          eq(alertRule.threshold, threshold),
-          // Older rules of a budget have another one, which says nothing.
-          kind === "budget_ending" ? undefined : eq(alertRule.windowDays, windowDays),
-          arrayContains(alertRule.channels, channels),
-          arrayContained(alertRule.channels, channels),
-          eq(alertRule.active, active),
-        ),
-      );
+    await lockRules(tx);
+    // One that is off alerts nobody: a rule can always be switched off, also beside a campaign limit's own that is off.
+    const [same] = r.active ? await tx.select({ id: alertRule.id }).from(alertRule).where(and(id ? ne(alertRule.id, id) : undefined, sameRule(values))) : [];
     if (same) return { ok: false, error: "alert_rule_exists" };
     if (id) {
       const [changed] = await tx.update(alertRule).set(values).where(eq(alertRule.id, id)).returning({ id: alertRule.id });
@@ -150,31 +150,48 @@ export async function deleteRule(memberId: string, id: string): Promise<Result> 
 /** The rule of a campaign's maximum CPL, at that maximum: a member who changed what it watches or from when made it theirs. */
 export const campaignRule = (campaignId: string, max: string | AnyColumn) => and(eq(alertRule.kind, "cpl_above"), eq(alertRule.scopeCampaignId, campaignId), eq(alertRule.threshold, max));
 
+/** What the rule made for a campaign's maximum watches, until a member changes its channels or window: the standard one. */
+const standardRule = (accountId: string, campaignId: string) => ({ kind: "cpl_above" as const, scopeAccountId: accountId, scopeCampaignId: campaignId, windowDays: 7, channels: ["email", "slack"] as AlertChannel[] });
+/** The amounts at which a standard rule somebody made by hand watches the campaign now; `ownId` is the maximum's own rule. */
+export async function amountsByHand(on: Tx | typeof db, accountId: string, campaignId: string, ownId: string | null): Promise<number[]> {
+  const rows = await on
+    .select({ amount: sql<number>`${alertRule.threshold}::float8` })
+    .from(alertRule)
+    .where(and(ownId ? ne(alertRule.id, ownId) : undefined, sameRule({ ...standardRule(accountId, campaignId), active: true })));
+  return rows.map((r) => r.amount);
+}
+
 /**
  * Keeps the rule of a campaign's maximum CPL (feature 025) in step with it and returns its id: made once it is wanted,
  * moved to the new `threshold`, switched off when not `active` (its channels and alerts stay), deleted without a maximum.
+ * Where a standard one made by hand watches at that amount (`amountsByHand`), nothing is made or switched on beside it: an
+ * own one that is standard too is switched off and keeps its alerts, one a member changed stays as it is or is switched off.
+ * Theirs is never linked, so that nothing here ever changes or deletes it.
  */
 export async function keepCampaignRule(tx: Tx, memberId: string, r: { rule: { id: string; threshold: string } | null; accountId: string; campaignId: string; threshold: number | null; active: boolean }): Promise<string | null> {
-  const mine = r.rule && and(eq(alertRule.id, r.rule.id), campaignRule(r.campaignId, r.rule.threshold));
+  await lockRules(tx);
   const log = (type: (typeof RULE_EVENTS)[number], rule: Rule) => tx.insert(accountEvent).values({ type, actorId: memberId, detail: ruleDetail(rule) });
+  const [mine] = r.rule ? await tx.select().from(alertRule).where(and(eq(alertRule.id, r.rule.id), campaignRule(r.campaignId, r.rule.threshold))).for("update") : [];
   if (r.threshold === null) {
-    const [removed] = mine ? await tx.delete(alertRule).where(mine).returning() : [];
-    if (removed) await log("alert_rule_deleted", removed);
+    if (mine) {
+      await tx.delete(alertRule).where(eq(alertRule.id, mine.id));
+      await log("alert_rule_deleted", mine);
+    }
     return null;
   }
-  const values = { threshold: String(r.threshold), active: r.active, updatedById: memberId, updatedAt: new Date() };
-  const [changed] = mine ? await tx.update(alertRule).set(values).where(mine).returning() : [];
-  if (changed) {
+  const byHand = (await amountsByHand(tx, r.accountId, r.campaignId, mine?.id ?? null)).includes(r.threshold);
+  const made = standardRule(r.accountId, r.campaignId);
+  const standard = mine?.windowDays === made.windowDays && made.channels.every((c) => mine.channels.includes(c));
+  const values = { threshold: String(r.threshold), active: r.active && (!byHand || Boolean(mine?.active && !standard)), updatedById: memberId, updatedAt: new Date() };
+  if (mine) {
+    const [changed] = await tx.update(alertRule).set(values).where(eq(alertRule.id, mine.id)).returning();
     await log("alert_rule_updated", changed);
     return changed.id;
   }
-  if (!r.active) return null;
-  const [made] = await tx
-    .insert(alertRule)
-    .values({ kind: "cpl_above", scopeAccountId: r.accountId, scopeCampaignId: r.campaignId, windowDays: 7, channels: ["email", "slack"], createdById: memberId, ...values })
-    .returning();
-  await log("alert_rule_created", made);
-  return made.id;
+  if (!values.active) return null;
+  const [created] = await tx.insert(alertRule).values({ ...made, ...values, createdById: memberId }).returning();
+  await log("alert_rule_created", created);
+  return created.id;
 }
 
 /** No notification about this alert (or its reopening) for 24 hours. */

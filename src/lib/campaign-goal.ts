@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, adAccount, alertRule, campaign, campaignGoal } from "@/db/schema";
-import { campaignRule, keepCampaignRule } from "@/lib/alerts";
+import { amountsByHand, campaignRule, keepCampaignRule } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { closeRate90 } from "@/lib/manager/view";
 import { maxCpl } from "@/lib/max-cpl";
@@ -26,22 +26,23 @@ async function trackedCampaign(id: unknown) {
   return row ?? null;
 }
 
-/** The campaign's assumptions, its maximum and whether the team hears when it is passed; null without any. */
+/** The campaign's assumptions, its maximum and its own alert rule (`notify`: that one is on); null without any. */
 export async function campaignGoalOf(campaignId: string) {
   const [row] = await db
-    .select({ customerValue: campaignGoal.customerValue, marketingPct: campaignGoal.marketingPct, closeRate: campaignGoal.closeRate, maxCpl: campaignGoal.maxCpl, notify: sql<boolean>`coalesce(${alertRule.active}, false)` })
+    .select({ customerValue: campaignGoal.customerValue, marketingPct: campaignGoal.marketingPct, closeRate: campaignGoal.closeRate, maxCpl: campaignGoal.maxCpl, ruleId: alertRule.id, notify: sql<boolean>`coalesce(${alertRule.active}, false)` })
     .from(campaignGoal)
     .leftJoin(alertRule, and(eq(alertRule.id, campaignGoal.alertRuleId), campaignRule(campaignId, campaignGoal.maxCpl)))
     .where(eq(campaignGoal.campaignId, campaignId));
-  return row ? { customerValue: Number(row.customerValue), marketingPct: Number(row.marketingPct), closeRate: Number(row.closeRate), maxCpl: Number(row.maxCpl), notify: row.notify } : null;
+  return row ? { customerValue: Number(row.customerValue), marketingPct: Number(row.marketingPct), closeRate: Number(row.closeRate), maxCpl: Number(row.maxCpl), ruleId: row.ruleId, notify: row.notify } : null;
 }
 
-/** What the dialog starts from: what is set, and the share of leads won in the last 90 days as a hint (the campaign's, else its account's). */
+/** What the dialog starts from: what is set, the amounts rules made by hand watch at, and the share of leads won in the last 90 days as a hint (the campaign's, else its account's). */
 export async function campaignGoalForm(id: unknown) {
   const found = await trackedCampaign(id);
   if (!found) return { ok: false, error: "not_found" } as const;
   const [goal, own, account] = await Promise.all([campaignGoalOf(found.id), closeRate90(found.accountId, found.id), closeRate90(found.accountId)]);
-  return { ok: true, goal, won: own !== null ? { rate: own, from: "campaign" as const } : account !== null ? { rate: account, from: "account" as const } : null } as const;
+  const byHand = await amountsByHand(db, found.accountId, found.id, goal?.ruleId ?? null);
+  return { ok: true, goal, byHand, won: own !== null ? { rate: own, from: "campaign" as const } : account !== null ? { rate: account, from: "account" as const } : null } as const;
 }
 
 /** Sets the campaign's maximum, or takes it away (`input` null), with its alert rule and an event, in one transaction. */

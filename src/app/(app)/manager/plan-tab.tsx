@@ -237,7 +237,7 @@ async function Proposal({ row, account, label, pilot }: { row: PlanRow; account:
         {cut?.type === "budget" && policy?.enabled && policy.actions.includes("cut_budget") && (
           <p className="text-warning">{t("autopilot.mayCut", { level: cut.objectType, after: money(budgetStep(cut.before, Math.min(row.instead?.snapshot.stepPct ?? 0, policy.maxStepPct), -1)) })}</p>
         )}
-        {change && !s.writable && <p className="text-warning">{t("readOnly")}</p>}
+        {change && !s.writable && <p className="text-warning">{t(account.access === "unavailable" ? "settings.team.waits.connection" : "readOnly")}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {change && s.writable && (

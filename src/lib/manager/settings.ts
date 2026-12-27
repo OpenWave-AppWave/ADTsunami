@@ -178,7 +178,8 @@ export async function teamAutopilot(conn: Tx | typeof db = db) {
   const today = planDay().date;
   const on = rows.map(({ account, limits, goal, connection, stoppedOn }) => {
     const { targetCpl = null, dailySpendCap = null, weeklySpendCap = null } = goal ?? {};
-    const waits = changeAccess(connection ?? { kind: null, status: null, canWrite: null }) !== "ok" ? ("access" as const) : !targetCpl || !dailySpendCap || !weeklySpendCap ? ("goals" as const) : stoppedOn === today ? ("today" as const) : null;
+    const access = changeAccess(connection ?? { kind: null, status: null, canWrite: null });
+    const waits = access === "unavailable" ? ("connection" as const) : access === "read_only" ? ("access" as const) : !targetCpl || !dailySpendCap || !weeklySpendCap ? ("goals" as const) : stoppedOn === today ? ("today" as const) : null;
     return { ...account, ...limits, targetCpl, dailySpendCap, weeklySpendCap, waits };
   });
   const seen = createHash("sha256").update(JSON.stringify([last?.at.getTime(), on])).digest("hex");
