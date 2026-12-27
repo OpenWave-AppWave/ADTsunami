@@ -390,8 +390,8 @@ test("a film takes the picture's place once it is checked; an ad made without an
   expect(JSON.parse(made[1].body.object_story_spec).link_data.message).toBe("Z pierwszej karty.");
 });
 
-test("an ad Meta shows with another form than was confirmed is not switched on from here", async () => {
-  test.setTimeout(150_000);
+test("an ad Meta shows with another form than was confirmed is not switched on from here; what goes on with a publish is said, never a circle", async () => {
+  test.setTimeout(240_000);
   await fake("/__scenario", { scenario: "other_form" });
   await page.goto("/campaigns/new-ad/8102");
   await text().fill("Montujemy nawadnianie w jeden dzień.");
@@ -420,11 +420,58 @@ test("an ad Meta shows with another form than was confirmed is not switched on f
   await expect(button(/^(Activate|Turn on)/)).toHaveCount(0);
   await fake("/__scenario", {});
   await writes();
-  // Another run of it broke off and nobody went on with it: its fields are still within reach.
   const id = page.url().split("/").at(-1);
+  const result = `/campaigns/new-ad/8102?made=${id}`;
+  const draft = `/campaigns/new-ad/8102?ad=${value(`select brief_id from ad_publish where id = '${id}';`)}`;
+  const back = page.getByRole("link", { name: t.result.back, exact: true });
+  const reason = page.getByText(en.errors.reconnect_required);
+  const failed = "state = 'failed', error_code = 'reconnect_required', progress = '{}'";
+  const lease = "running_until = now() + interval '10 minutes'";
+  const set = (part: string) => sql(`update ad_publish set ${part} where id = '${id}';`);
+
+  // Somebody continues it, or deletes it: it goes on, on both pages, with nothing to press, and the draft leads there.
+  const paths = [result, draft, `/generator/publish/${id}`];
+  const goesOn = async (name: string) => {
+    for (const path of paths) {
+      await page.goto(path);
+      await expect(page.getByRole("progressbar", { name })).toBeVisible();
+      await expect(reason).toHaveCount(0);
+      for (const press of [en.publish.result.continue, en.publish.result.delete, t.result.switchOn, en.switchOn.button]) await expect(button(press)).toHaveCount(0);
+      for (const link of [t.result.back, en.publish.result.back, en.publish.result.newSummary]) await expect(page.getByRole("link", { name: link, exact: true })).toHaveCount(0);
+    }
+  };
+  set(`state = 'running', error_code = null, progress = '{}', ${lease}`);
+  await goesOn(en.publish.progress.label);
+  const { working } = en.publish.progress;
+  set(`state = 'created', ${lease}`);
+  await goesOn(working);
+  set(`${failed}, ${lease}`);
+  await goesOn(working);
+  await page.goto(draft);
+  await expect(page).toHaveURL(result);
+  await audit("goes-on");
+  // The lease is over: the page says by itself what came of it, and the link opens the fields.
+  set("running_until = now() - interval '1 second'");
+  await expect(reason).toBeVisible({ timeout: 15_000 });
+  await back.click();
+  await expect(headline()).toHaveValue("Inny formularz");
+  await page.goto(`/generator/publish/${id}`);
+  await expect(reason).toBeVisible();
+
+  // Its job is still open: the draft is held, so no link that would only lead back here, but the job can be asked about.
+  const job = value(`insert into ad_change (source, ad_account_id, object_type, object_id, object_name, field, before, after, idempotency_key, requested_by, connection_id) select source, ad_account_id, object_type, object_id || '-job', object_name, field, before, after, gen_random_uuid(), requested_by, connection_id from ad_change where object_id = '${id}:ad' returning id;`).split("\n")[0];
+  for (const code of ["publish_waiting", "zernio_unavailable"]) {
+    set(`state = 'failed', error_code = '${code}', running_until = null, progress = jsonb_build_object('ad', jsonb_build_object('change', '${job}', 'job', 'job-1'))`);
+    await page.goto(draft);
+    await expect(page).toHaveURL(result);
+    await expect(button(en.publish.result.continue)).toBeVisible();
+    await expect(back).toHaveCount(0);
+  }
+
+  // Another run of it broke off and nobody went on with it: its fields are still within reach.
   sql(`update ad_publish set state = 'running', error_code = null, progress = '{}', running_until = now() - interval '1 day', updated_at = now() - interval '1 day' where id = '${id}';`);
-  await page.goto(`/campaigns/new-ad/8102?made=${id}`);
-  await page.getByRole("link", { name: t.result.back, exact: true }).click();
+  await page.goto(result);
+  await back.click();
   await expect(headline()).toHaveValue("Inny formularz");
 });
 
