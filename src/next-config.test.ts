@@ -24,3 +24,10 @@ describe("next.config headers", () => {
     expect(nextConfig.poweredByHeader).toBe(false);
   });
 });
+
+it("leads the address of the removed page to the start page, and no other", async () => {
+  const to = (path: string) => redirects.find((rule) => getPathMatch(rule.source)(path) !== false);
+  const redirects = await nextConfig.redirects!();
+  expect(to("/approvals")).toMatchObject({ destination: "/", permanent: false });
+  expect(to("/approvals/x")).toBeUndefined();
+});

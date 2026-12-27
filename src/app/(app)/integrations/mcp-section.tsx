@@ -67,7 +67,7 @@ export function McpSection({ address, assistants, signIn }: { address: string; a
                   <li key={a.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0">
                     <div className="grid min-w-0 gap-1 text-sm">
                       <span className="font-medium break-words">{t("assistants.named", who)}</span>
-                      <p className="text-text-secondary">{[t("scopes.read"), ...(a.write ? [t("scopes.propose")] : [])].join(" · ")}</p>
+                      <p className="text-text-secondary">{t("scopes.read")}</p>
                       <p className="text-xs text-muted-foreground">
                         {t("assistants.since", { date: format.dateTime(a.createdAt, { dateStyle: "medium" }) })}
                         {" · "}

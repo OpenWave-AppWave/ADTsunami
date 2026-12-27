@@ -1,4 +1,4 @@
-import { BellRing, BrainCircuit, ChartLine, ClipboardCheck, House, Inbox, Lightbulb, Megaphone, Microscope, Plug, Timer, Users, WandSparkles } from "lucide-react";
+import { BellRing, BrainCircuit, ChartLine, House, Inbox, Lightbulb, Megaphone, Microscope, Plug, Timer, Users, WandSparkles } from "lucide-react";
 
 /** The navigation by work stage; settings sit at the bottom. */
 export const NAV_GROUPS = [
@@ -7,7 +7,6 @@ export const NAV_GROUPS = [
     key: "ads",
     items: [
       { href: "/leads", key: "leads", icon: Inbox },
-      { href: "/approvals", key: "approvals", icon: ClipboardCheck },
       { href: "/campaigns", key: "campaigns", icon: Megaphone },
       { href: "/generator", key: "generator", icon: WandSparkles },
       { href: "/inspirations", key: "inspirations", icon: Lightbulb },

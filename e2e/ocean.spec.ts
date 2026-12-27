@@ -166,6 +166,36 @@ test("leads go to Hydrophone after a preview and one confirmation; it keeps the 
   const refused = value(`select subject_id from ocean_outbox where state = 'rejected'`);
   await page.goto(`/leads/${refused}`);
   await expect(page.getByRole("region", { name: s.title1 }).getByText(s.errors.erased_here)).toBeVisible();
+
+  // Hydrophone deletes the first person. Of two new leads one is that person: named, and left out until it is ticked.
+  expect(await fake("emit", { type: "record.erased", data: { scope: "person", ref: { type: "person", id: `people-${first}` }, peer: { type: "lead", id: first } } })).toEqual(applied);
+  sql(`insert into lead (meta_lead_id, created_time, source, ad_account_id, full_name, email) select '76${tag}' || n, now(), 'native', (select ad_account_id from lead where id = '${first}'), name, mail from (values (1, 'Celina Again', 'LEAD1@klient.example'), (2, 'Filip Nowy', 'filip@klient.example')) v(n, name, mail)`);
+  await page.goto("/leads");
+  await page.getByRole("checkbox", { name: "Choose Celina Again" }).check();
+  await page.getByRole("checkbox", { name: "Choose Filip Nowy" }).check();
+  await page.getByRole("region", { name: s.selection }).getByRole("button", { name: s.open }).click();
+  await expect(dialog.getByRole("heading", { name: "Send this lead to Hydrophone?" })).toBeVisible();
+  await expect(dialog.getByText(/^This person was deleted in Hydrophone on .+\.$/)).toHaveCount(1);
+  const tick = dialog.getByRole("checkbox", { name: "Send anyway: Celina Again" });
+  await expect(tick).not.toBeChecked();
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const namedAxe = await new AxeBuilder({ page }).include("[role=alertdialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(namedAxe.violations.map((v) => v.id)).toEqual([]);
+  await tick.check();
+  await expect(dialog.getByRole("heading", { name: "Send 2 leads to Hydrophone?" })).toBeVisible();
+  await tick.uncheck();
+  await dialog.getByRole("button", { name: "Send to Hydrophone", exact: true }).click();
+  const count = (n: number) => value(`select count(*) from ocean_outbox o join lead l on l.id = o.subject_id where l.meta_lead_id = '76${tag}${n}'`);
+  await expect.poll(() => count(2)).toBe("1");
+  expect(count(1)).toBe("0");
+  // Alone, on its own page: nothing goes before the tick.
+  await page.goto(`/leads/${value(`select id from lead where meta_lead_id = '76${tag}1'`)}`);
+  await card.getByRole("button", { name: s.open }).click();
+  const go = dialog.getByRole("button", { name: "Send to Hydrophone", exact: true });
+  await expect(go).toBeDisabled();
+  await tick.check();
+  await go.click();
+  await expect(card.getByText(s.sent, { exact: true })).toBeVisible({ timeout: 20_000 });
   sql("delete from app_connection");
 });
 
@@ -216,17 +246,32 @@ test("a member adds a lead to a campaign in MailOcean, only after confirming the
   expect(sent).toHaveLength(2);
   expect(sent[1]).toMatchObject({ actor: { name: member.name }, data: { campaignId: "spring", expectedState: "active", consents: [{ key: "Marketing emails", checked: true }], basis: { confirmed: true } } });
 
-  // Erased in MailOcean: a member decides here.
-  const a = en.approvals.erasure;
+  // Erased in MailOcean: nobody is told, and the lead stays. Only who adds them again hears of it.
   expect(await fake("emit", { type: "record.erased", data: { scope: "person", ref: { type: "contact", id: "contact-1" }, peer: { type: "lead", id } } })).toEqual({ status: 200, body: { status: "applied", result: {} } });
+  expect(value("select count(*) from erasure_request")).toBe("0");
   await page.goto("/approvals");
-  const question = page.getByRole("listitem").filter({ hasText: "Erased in MailOcean" });
-  await expect(question.getByRole("link", { name: "Lead: Celina Zawadzka" })).toBeVisible();
-  const axe = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  expect(axe.violations.map((v) => v.id)).toEqual([]);
-  await question.getByRole("button", { name: "Erase here too: Celina Zawadzka" }).click();
-  await dialog.getByRole("button", { name: a.erase }).click();
-  await expect(question).toHaveCount(0);
-  expect(value(`select full_name is null and erased_at is not null from lead where id = '${id}'`)).toBe("t");
+  await expect(page).toHaveURL(new URL("/", page.url()).href);
+  await expect(page.getByRole("navigation").getByRole("link", { name: "To confirm" })).toHaveCount(0);
+  await page.goto(`/leads/${id}`);
+  await expect(page.getByText(/deleted in MailOcean/)).toHaveCount(0);
+  await card.getByRole("button", { name: s.open }).click();
+  await expect(dialog.getByText(/^This person was deleted in MailOcean on .+, so they cannot be added again from here\.$/)).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await dialog.getByRole("button", { name: s.close }).click();
+  // Another lead of the same person: MailOcean would take it, so the member is asked.
+  sql(`insert into lead (meta_lead_id, created_time, source, ad_account_id, full_name, email) values ('79${tag}', now(), 'native', '993${tag}', 'Celina Z.', 'Celina@klient.example')`);
+  const again = value(`select id from lead where meta_lead_id = '79${tag}'`);
+  await page.goto(`/leads/${again}`);
+  await card.getByRole("button", { name: s.open }).click();
+  await expect(dialog.getByText(/^This person was deleted in MailOcean on /)).toBeVisible();
+  await choose(dialog, s.campaign, "spring");
+  await dialog.getByRole("checkbox", { name: s.basis }).check();
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: s.erasedThere.anyway }).check();
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const asked = await new AxeBuilder({ page }).include("[role=alertdialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(asked.violations.map((v) => v.id)).toEqual([]);
+  await confirm.click();
+  await expect(card.getByText(s.state.enrolled, { exact: true })).toBeVisible({ timeout: 20_000 });
   sql("delete from app_connection");
 });

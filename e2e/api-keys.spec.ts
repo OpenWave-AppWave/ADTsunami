@@ -35,7 +35,7 @@ test("an API key reads what it was allowed to, until it is revoked", async ({ pa
   await section.getByLabel("Name").fill(`${name} assistant`);
   await section.getByLabel("Personal data of leads").check();
   await section.getByRole("radio", { name: "An AI assistant (MCP)" }).check();
-  await expect(section.getByLabel("Personal data of leads")).toHaveCount(0);
+  for (const more of ["Personal data of leads", "Change leads", "Propose changes to leads"]) await expect(section.getByLabel(more)).toHaveCount(0);
   await section.getByLabel("Your ADTsunami password").fill(member.password);
   await section.getByRole("button", { name: "Create key" }).click();
   await expect(section.getByRole("textbox", { name: "New API key" })).not.toHaveValue(key);

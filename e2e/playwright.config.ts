@@ -38,7 +38,6 @@ export const PARTS = [
     "zernio-webhooks.spec.ts",
     "leads.spec.ts",
     "recordings.spec.ts",
-    "approvals.spec.ts",
     "ocean.spec.ts",
     "stats.spec.ts",
     "ad-previews.spec.ts",

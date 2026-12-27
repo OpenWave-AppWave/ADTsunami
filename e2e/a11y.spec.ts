@@ -46,7 +46,6 @@ for (const variant of VARIANTS) {
     await audit(page, "/compare");
     await audit(page, "/alerts");
     await audit(page, "/changes");
-    await audit(page, "/approvals");
     for (const path of ["/inspirations", "/inspirations/competitors", "/inspirations/saved"]) await audit(page, path);
     await audit(page, "/generator/new");
     await audit(page, "/generator");

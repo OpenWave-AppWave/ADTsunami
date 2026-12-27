@@ -159,8 +159,6 @@
     "changes": "Change history",
     "compare": "Comparison",
     "manager": "AI manager",
-    "approvals": "To confirm",
-    "approvalsWaiting": "{count, plural, one {# change to confirm} other {# changes to confirm}}",
     "forms": "Forms",
     "analysis": "Analysis",
     "analysisDetails": "Analysis: details",
@@ -380,13 +378,11 @@
         "read": "Read results and leads",
         "pii:read": "Personal data of leads",
         "write": "Change leads",
-        "propose": "Propose changes to leads",
         "mcp": "AI assistant (MCP)"
       },
       "scopeHelp": {
         "pii:read": "Names, emails, phone numbers, form answers, notes and team members' names. Without it they are left out.",
-        "write": "Stage, value, meeting, next contact, notes and contacts. Never campaigns, budgets or settings.",
-        "propose": "Notes, contacts, next contact and stage. Nothing changes until someone from the team confirms it."
+        "write": "Stage, value, meeting, next contact, notes and contacts. Never campaigns, budgets or settings."
       },
       "name": "Name",
       "nameHelp": "Where the key will be used. Lead history shows it as the author of changes.",
@@ -442,7 +438,7 @@
         "disconnect": "Disconnect",
         "disconnectNamed": "Disconnect {client} of {name}",
         "disconnectTitle": "Disconnect {client} of {name}?",
-        "disconnectBody": "It stops working at once, and its proposals that wait are closed. To connect it again, sign in from the assistant.",
+        "disconnectBody": "It stops working at once. To connect it again, sign in from the assistant.",
         "disconnected": "Assistant disconnected."
       }
     },
@@ -2619,7 +2615,14 @@
         "sent": "{name}: already in Hydrophone",
         "sending": "{name}: already being sent",
         "empty": "{name}: no name, email or phone",
-        "deleted": "{name}: deleted in Hydrophone"
+        "deleted": "{name}: deleted in Hydrophone",
+        "person_deleted": "{name}: this person was deleted in Hydrophone on {date}, so it does not take this lead again"
+      },
+      "erasedThere": {
+        "title": "Deleted in Hydrophone",
+        "body": "Once sent, this person's data is in Hydrophone again. Nothing leaves unless you tick it.",
+        "when": "This person was deleted in Hydrophone on {date}.",
+        "anyway": "Send anyway: {name}"
       },
       "noName": "a lead without a name",
       "cancel": "Cancel",
@@ -2651,6 +2654,7 @@
         "not_connected": "Hydrophone is not connected. Connect it in Integrations.",
         "nothing_to_send": "None of these leads can be sent any more. Someone may have just sent them.",
         "erased_here": "The deal or the person was deleted in Hydrophone, so it does not take this lead again.",
+        "erased_there": "This person was deleted in Hydrophone and nobody chose to send them anyway, so nothing was sent. Look at the lead again and decide.",
         "target_missing": "The chosen pipeline, stage or owner is no longer in Hydrophone. Choose again.",
         "unsupported": "This version of Hydrophone does not take leads yet. Update it.",
         "invalid": "Hydrophone could not read this lead.",
@@ -2723,6 +2727,11 @@
       "basisHelp": "For example their consent or their own question. Your name and the time are kept in both apps.",
       "notAccepting": "MailOcean does not take people from ADTsunami now. Turn it on in MailOcean, on the card of this connection.",
       "noCampaigns": "MailOcean has no campaign to add anyone to. Create one there first.",
+      "erasedThere": {
+        "never": "This person was deleted in MailOcean on {date}, so they cannot be added again from here.",
+        "when": "This person was deleted in MailOcean on {date}.",
+        "anyway": "Add anyway: their data will be in MailOcean again"
+      },
       "cancel": "Cancel",
       "close": "Close",
       "confirm": "Add to the campaign",
@@ -2747,6 +2756,7 @@
         "campaign_state_changed": "The campaign was started or stopped after you looked, so nobody was added. Look again and confirm.",
         "needs_ai_line": "This campaign needs a sentence written by AI for each person. Add and prepare this person in MailOcean.",
         "erased_here": "This person was deleted in MailOcean, so they cannot be added again from here.",
+        "erased_there": "This person was deleted in MailOcean and nobody chose to add them anyway, so nothing was sent. Look at the lead again and decide.",
         "erased": "The lead's personal data was deleted before it was sent.",
         "invalid": "MailOcean could not read this lead.",
         "unsupported": "This version of MailOcean does not take leads yet. Update it.",
@@ -4878,72 +4888,6 @@
     "error": "The recording could not be played. Reload the page or download the file.",
     "seekTo": "Play from {time}"
   },
-  "approvals": {
-    "title": "To confirm",
-    "description": "Changes to leads that AI assistants proposed, and people erased in another Ocean app. Nothing changes until someone from the team decides.",
-    "empty": {
-      "title": "Nothing to confirm",
-      "body": "AI assistants can propose changes to leads: each waits here for 14 days. People erased in Hydrophone or MailOcean wait here too, until someone decides.",
-      "action": "Connect an assistant"
-    },
-    "more": "Showing the {shown} that have waited longest, of {total}. Decide on these to see the rest.",
-    "from": "{name}, {date}",
-    "until": "waits until {date}",
-    "lead": "Lead: {name}",
-    "noName": "no name",
-    "kinds": {
-      "note": "Add a note",
-      "contact": "Log a contact",
-      "follow_up": "Plan the next contact",
-      "stage": "Change the stage"
-    },
-    "facts": {
-      "note": "Note",
-      "contact": "Contact",
-      "next": "Next contact",
-      "stage": "Stage",
-      "value": "Deal value",
-      "meeting": "Meeting"
-    },
-    "change": "{before} → {after}",
-    "none": "none",
-    "blocked": {
-      "changed": "The lead has changed since this was proposed, so it can no longer be applied. Ask the assistant to look at the lead again.",
-      "gone": "The lead or the person's data was deleted, so this can no longer be applied.",
-      "invalid": "This can no longer be applied, for example because the date has passed.",
-      "managed": "Hydrophone keeps this lead's stage now, so this can no longer be applied. Change it in Hydrophone."
-    },
-    "approve": "Approve",
-    "reject": "Reject",
-    "dismiss": "Dismiss",
-    "approveNamed": "Approve: {what}, {lead}",
-    "rejectNamed": "Reject: {what}, {lead}",
-    "dismissNamed": "Dismiss: {what}, {lead}",
-    "approved": "Change applied.",
-    "rejected": "Proposal rejected.",
-    "dismissed": "Proposal dismissed.",
-    "errors": {
-      "proposal_decided": "Someone already decided on this proposal, or it expired.",
-      "proposal_changed": "The lead has changed since this was proposed. Nothing was applied and the proposal is closed.",
-      "proposal_gone": "The lead or the person's data was deleted. Nothing was applied and the proposal is closed.",
-      "proposal_outdated": "The lead changed while you were looking. Check the change again and decide.",
-      "proposal_invalid": "This can no longer be applied, for example because the date has passed. Nothing was saved and the proposal is closed.",
-      "proposal_managed": "Hydrophone keeps this lead's stage now. Nothing was saved and the proposal is closed."
-    },
-    "nothing": "The lead already is like this.",
-    "erasure": {
-      "title": "Erased in {app}",
-      "body": "Someone erased this person's data in {app}. Their lead is still here. If the person asked to be forgotten, erase it here too.",
-      "erase": "Erase here too",
-      "eraseNamed": "Erase here too: {name}",
-      "keep": "Keep",
-      "keepNamed": "Keep: {name}",
-      "confirmTitle": "Erase the data of {name} here too?",
-      "confirmBody": "Name, email, phone, answers, consents, notes and call recordings are erased at once and cannot be restored. Stage, value and source stay for the statistics.",
-      "erased": "The lead's personal data was deleted.",
-      "kept": "The lead stays here."
-    }
-  },
   "oauth": {
     "pageTitle": "Connect an assistant",
     "title": "Connect {client} to ADTsunami?",
@@ -4955,8 +4899,6 @@
     "access": "What it may do",
     "read": "Read results and leads",
     "readHelp": "Names, emails, phones and account numbers reach it as tokens; some may get through inside notes.",
-    "propose": "Propose changes to leads",
-    "proposeHelp": "Notes, contacts, next contact and stage. Nothing changes until someone from the team confirms it.",
     "until": "It works until someone disconnects it in Integrations, your password is reset, or it is not used for 30 days. It never touches campaigns, budgets or settings.",
     "allow": "Connect",
     "deny": "Cancel",

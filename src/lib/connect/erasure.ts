@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { appConnection, erasureRequest, externalRef, lead, oceanOutbox, type PeerApp } from "@/db/schema";
+import { appConnection, externalRef, lead, oceanOutbox, type PeerApp } from "@/db/schema";
 import { db } from "@/lib/db";
 import { queueOceanEvents } from "@/lib/jobs";
 import { updateLead } from "@/lib/leads";
@@ -9,7 +9,8 @@ import { actorIsActive, type Result, type Tx } from "@/lib/team";
 import { type Outcome, once } from "./inbox";
 import { recordingGone } from "./recordings";
 
-// Erasures between the apps: only ids travel, and nothing is erased here before a member says so.
+// Erasures between the apps: only ids travel, and nothing is erased here because of one there. The lead stays and nobody
+// is told (feature 034); a member who sends it there again is asked first (`erasedThere`).
 
 type From = { id: string; app: PeerApp; baseUrl: string };
 
@@ -26,7 +27,7 @@ const sentAs = async (tx: Tx, from: From, match: SQL | undefined) =>
     .map((s) => s.id)
     .sort();
 
-/** Applies `record.erased` once: a person waits for a member's decision, a deal gives the lead its stage back. */
+/** Applies `record.erased` once: a person leaves a trace at each of their leads, a deal gives the lead its stage back. */
 export const applyErased = (from: From, eventId: string, data: EventData<"record.erased">): Promise<Outcome<Record<string, never>>> =>
   once(from.id, eventId, "event", null, async (tx) => {
     const [connection] = await tx.select({ id: appConnection.id }).from(appConnection).where(and(eq(appConnection.id, from.id), eq(appConnection.state, "active"))).for("share");
@@ -64,26 +65,14 @@ export const applyErased = (from: From, eventId: string, data: EventData<"record
       // Every lead we sent there as this person; their word about others counts for nothing.
       const ids = await sentAs(tx, from, or(sql`${oceanOutbox.result}->>'personId' = ${data.ref.id}`, sql`${oceanOutbox.result}->>'contactId' = ${data.ref.id}`, data.peer?.type === "lead" ? sql`${oceanOutbox.subjectId}::text = ${data.peer.id.toLowerCase()}` : undefined));
       const open = ids.length ? await tx.select({ id: lead.id }).from(lead).where(and(inArray(lead.id, ids), isNull(lead.erasedAt))).orderBy(lead.id).for("update") : [];
-      if (open.length) await tx.insert(erasureRequest).values(open.map((l) => ({ app: from.app, baseUrl: from.baseUrl, leadId: l.id }))).onConflictDoNothing();
-      await tx.update(externalRef).set({ erasedAt: new Date(), url: null }).where(and(remote, eq(externalRef.remoteType, "contact")));
+      const erasedAt = new Date();
+      // One per lead, because one record there may stand for several leads. Told again, the first time stays: what a
+      // member sent since then must not look erased.
+      if (open.length) await tx.insert(externalRef).values(open.map(({ id }) => ({ connectionId: from.id, remoteType: "erased", remoteId: id, localType: "lead" as const, localId: id, erasedAt }))).onConflictDoNothing();
+      await tx.update(externalRef).set({ erasedAt, url: null }).where(and(remote, eq(externalRef.remoteType, "contact"), isNull(externalRef.erasedAt)));
     }
     return { ok: true, value: {} };
   });
-
-export type ErasureQuestion = { id: string; app: PeerApp; leadId: string; leadName: string | null; receivedAt: Date };
-const undecided = and(isNull(erasureRequest.decidedAt), isNull(lead.erasedAt));
-
-/** People erased in another app who are still here, the longest waiting first. */
-export const listErasures = (): Promise<ErasureQuestion[]> =>
-  db
-    .select({ id: erasureRequest.id, app: erasureRequest.app, leadId: lead.id, leadName: sql<string | null>`coalesce(${lead.fullName}, ${lead.email}, ${lead.phone})`, receivedAt: erasureRequest.receivedAt })
-    .from(erasureRequest)
-    .innerJoin(lead, eq(lead.id, erasureRequest.leadId))
-    .where(undecided)
-    .orderBy(asc(erasureRequest.receivedAt))
-    .limit(50);
-
-export const waitingErasures = async () => (await db.select({ n: count() }).from(erasureRequest).innerJoin(lead, eq(lead.id, erasureRequest.leadId)).where(undecided))[0].n;
 
 export type ErasureNotice = { app: PeerApp; state: "sending" | "told" | "failed" };
 

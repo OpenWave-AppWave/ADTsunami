@@ -81,7 +81,7 @@ export async function recordGrant(code: string): Promise<boolean> {
   });
 }
 
-/** Ends grants: their tokens open nothing from now on, and what their assistants proposed waits no longer. */
+/** Ends grants: their tokens open nothing from now on. */
 async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null): Promise<number> {
   const living = and(which, isNull(oauthGrant.revokedAt));
   // Members first, in the order of ids: a password reset holds its member and then asks for the grants.
@@ -111,12 +111,12 @@ async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null)
 /** The assistants members signed in, newest first. */
 export async function listGrants() {
   const rows = await db
-    .select({ id: oauthGrant.id, clientId: oauthGrant.clientId, scopes: oauthGrant.scopes, createdAt: oauthGrant.createdAt, lastUsedAt: oauthGrant.lastUsedAt, member: user.name })
+    .select({ id: oauthGrant.id, clientId: oauthGrant.clientId, createdAt: oauthGrant.createdAt, lastUsedAt: oauthGrant.lastUsedAt, member: user.name })
     .from(oauthGrant)
     .innerJoin(user, eq(user.id, oauthGrant.userId))
     .where(isNull(oauthGrant.revokedAt))
     .orderBy(desc(oauthGrant.createdAt));
-  return rows.map(({ clientId, scopes, ...r }) => ({ ...r, name: clientName(clientId) ?? "—", write: scopes.includes("write") }));
+  return rows.map(({ clientId, ...r }) => ({ ...r, name: clientName(clientId) ?? "—" }));
 }
 export type GrantRow = Awaited<ReturnType<typeof listGrants>>[number];
 
@@ -189,6 +189,6 @@ export async function authenticateGrant(request: Request, now = new Date()): Pro
   const name = row && clientName(row.clientId);
   if (!row || !name) return null;
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > USED_EVERY_MS) await db.update(oauthGrant).set({ lastUsedAt: now }).where(eq(oauthGrant.id, row.id));
-  // Never more than the member allowed, whatever a later token says.
-  return { id: row.id, name, scopes: row.scopes.filter((s) => row.granted.includes(s)), signedIn: true };
+  // Never more than the member allowed, whatever a later token says; and never `write`, which sign-ins before 034 may have.
+  return { id: row.id, name, scopes: row.scopes.filter((s) => s !== "write" && row.granted.includes(s)), signedIn: true };
 }

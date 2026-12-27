@@ -5,7 +5,6 @@ import { accountEvent, apiKey, lead, oauthAccessToken, oauthConsent, oauthGrant,
 import { auth } from "@/lib/auth";
 import { createKey } from "@/lib/connect/keys";
 import { mcp } from "@/lib/connect/mcp";
-import { approveProposal, propose } from "@/lib/connect/proposals";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { authRoute, OAUTH_ROUTES, SIGN_IN_ROUTES, wellKnown } from "@/lib/oauth";
@@ -63,7 +62,7 @@ const token = async (body: Record<string, string>, headers: Record<string, strin
   return { status: response.status, ...json };
 };
 const redeem = (code: string, client = CODE, back = LOOPBACK) => token({ grant_type: "authorization_code", client_id: client, redirect_uri: back, code, code_verifier: verifier });
-const connect = async (asked = "mcp write offline_access", allowed = asked, client = CODE, back = LOOPBACK) => redeem(new URL((await consent(asked, allowed, client, back)).url).searchParams.get("code") as string, client, back);
+const connect = async (asked = "mcp offline_access", allowed = asked, client = CODE, back = LOOPBACK) => redeem(new URL((await consent(asked, allowed, client, back)).url).searchParams.get("code") as string, client, back);
 const refresh = (t: Tokens, client = CODE, extra = {}) => token({ grant_type: "refresh_token", client_id: client, refresh_token: t.refresh_token, ...extra });
 const who = (t: Tokens) => authenticateGrant(new Request(mcpResource(), { headers: { authorization: `Bearer ${t.access_token}` } }));
 const rpc = async (t: Tokens, method: string, params: object = {}) => {
@@ -72,6 +71,9 @@ const rpc = async (t: Tokens, method: string, params: object = {}) => {
   return { status: response.status, json: JSON.parse(/^data: (.*)$/m.exec(raw)?.[1] ?? raw) };
 };
 const tools = async (t: Tokens) => (await rpc(t, "tools/list")).json.result.tools.map((x: { name: string }) => x.name) as string[];
+const READS = ["list_ad_accounts", "get_stats", "get_trend", "get_breakdown", "get_ad_analysis", "list_alerts", "list_changes", "list_winners", "find_leads", "get_lead"];
+/** As an assistant left one before 034. */
+const proposal = (sourceId: string, subjectId: string) => ({ source: "mcp" as const, sourceId, sourceName: "Claude", kind: "note" as const, subjectType: "lead" as const, subjectId, subjectVersion: 1, params: { text: "Oddzwonić" }, expiresAt: new Date(Date.now() + 86_400_000) });
 const windowOver = (t: Tokens) => db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: new Date(Date.now() - 1000), rotatedAt: new Date(Date.now() - 90_000) }).where(eq(oauthRefreshToken.token, sha(t.refresh_token)));
 
 beforeAll(async () => {
@@ -95,44 +97,51 @@ describe("what a member allows", () => {
     expect(new URL((await signIn(page.search.slice(1))).url, origin()).pathname).toBe("/oauth/consent");
   });
 
-  it("without writing: the token only reads, and the list has no tool that proposes", async () => {
+  it("a client that asks for writing connects and reads, and is never told that it asked for too much", async () => {
     const t = await connect("mcp write offline_access", "mcp offline_access");
+    expect(t).toMatchObject({ status: 200 });
     expect(t.scope?.split(" ").sort()).toEqual(["mcp", "offline_access"]);
     expect(await who(t)).toMatchObject({ name: "Claude Code", scopes: ["mcp"], signedIn: true });
-    const names = await tools(t);
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.filter((n) => /^(propose|update|add|set|create)/.test(n))).toEqual([]);
-    // Asking for more later is answered with less, not more.
-    const wider = await refresh(t, CODE, { scope: "mcp write offline_access" });
-    expect(wider.status).toBe(400);
-    expect((await who(await refresh(t)))?.scopes).toEqual(["mcp"]);
+    expect(await tools(t)).toEqual(READS);
+    expect((await rpc(t, "tools/call", { name: "list_ad_accounts", arguments: {} })).json.result.isError).toBe(false);
+    // One that knows the old tools hears that there is none, and is not sent to sign in once more.
+    const old = await rpc(t, "tools/call", { name: "propose_note", arguments: { id: randomUUID(), text: "x" } });
+    expect([old.status, old.json.result.isError, JSON.parse(old.json.result.content[0].text)]).toEqual([200, true, { error: { code: "unknown_tool" } }]);
+    // It may name the same again when it refreshes, also without `offline_access`, which we added: it stays signed in.
+    let next = t;
+    for (const scope of ["mcp write offline_access", "mcp write", "mcp write", "mcp write"]) {
+      next = await refresh(next, CODE, { scope });
+      expect([next.status, next.scope?.split(" ").sort()]).toEqual([200, ["mcp", "offline_access"]]);
+      expect((await who(next))?.scopes).toEqual(["mcp"]);
+    }
   });
 
-  it("with writing: both, and a proposal lives as long as the sign-in", async () => {
+  it("a sign-in from before 034 that could propose goes on reading, and what it proposed is closed with it", async () => {
     const t = await connect();
-    expect((await who(t))?.scopes.toSorted()).toEqual(["mcp", "write"]);
-    expect((await tools(t)).some((n) => /^(propose|update|add|set|create)/.test(n))).toBe(true);
-    const [row] = await db.insert(lead).values({ metaLeadId: String(Math.floor(1e15 + Math.random() * 8e15)), createdTime: new Date(), source: "native", adAccountId: "1234567890", fullName: "Łucja Wrońska", answers: [] }).returning();
-    const [grant] = await db.select().from(oauthGrant).orderBy(oauthGrant.createdAt).limit(1);
-    const principal = await who(t);
-    if (!principal) throw new Error("no principal");
-    await propose(principal, row.id, null, { kind: "stage", params: { stage: "contacted" } });
-    const [waiting] = await db.select().from(oceanProposal).where(eq(oceanProposal.sourceId, grant.id));
-    expect(waiting.state).toBe("pending");
+    await db.update(oauthGrant).set({ scopes: ["mcp", "write"] });
+    for (const table of [oauthAccessToken, oauthRefreshToken]) await db.update(table).set({ scopes: ["mcp", "write", "offline_access"] });
+    const next = await refresh(t);
+    expect(next.status).toBe(200);
+    for (const one of [t, next]) {
+      expect((await who(one))?.scopes).toEqual(["mcp"]);
+      expect(await tools(one)).toEqual(READS);
+    }
+    const [grant] = await db.select().from(oauthGrant);
+    const [waiting] = await db.insert(oceanProposal).values(proposal(grant.id, randomUUID())).returning();
     expect(await revokeGrant(adminId, grant.id)).toEqual({ ok: true });
     expect((await db.select().from(oceanProposal).where(eq(oceanProposal.id, waiting.id)))[0].state).toBe("expired");
-    expect(await propose(principal, row.id, null, { kind: "stage", params: { stage: "lost" } })).toMatchObject({ ok: false });
-    await db.delete(lead).where(eq(lead.id, row.id));
+    await db.delete(oceanProposal);
   });
 
-  it.each([["mcp write", ["mcp", "offline_access", "write"]], ["mcp", ["mcp", "offline_access"]]])("a client that asks for %s stays signed in until it is disconnected", async (asked, granted) => {
+  it.each(["mcp write", "mcp"])("a client that asks for %s stays signed in until it is disconnected", async (asked) => {
+    const granted = ["mcp", "offline_access"];
     const page = await authorize(asked);
     expect(page.searchParams.get("scope")?.split(" ").sort()).toEqual(granted);
     const t = await connect(asked, granted.join(" "));
     expect(t.scope?.split(" ").sort()).toEqual(granted);
     const next = await refresh(t);
     expect(next.scope?.split(" ").sort()).toEqual(granted);
-    expect((await who(next))?.scopes.toSorted()).toEqual(granted.filter((s) => s !== "offline_access"));
+    expect((await who(next))?.scopes).toEqual(["mcp"]);
     const [grant] = await db.select().from(oauthGrant);
     await revokeGrant(memberId, grant.id);
     expect((await refresh(next)).status).toBe(400);
@@ -147,7 +156,7 @@ describe("what a member allows", () => {
       return seen;
     };
     for (const scopes of [[], ["write"], ["mcp", "write"], ["mcp offline_access"], ["mcpx"]]) expect(await asked(scopes)).toEqual(scopes);
-    expect(await asked(["mcp"])).toEqual(["mcp offline_access"]);
+    for (const scope of ["mcp", "mcp write", "write mcp offline_access"]) expect(await asked([scope])).toEqual(["mcp offline_access"]);
   });
 
   it("nobody gets writing the client did not ask for", async () => {
@@ -341,7 +350,7 @@ describe("a sign-in ends", () => {
     expect((await post("/oauth2/revoke", new URLSearchParams({ client_id: CODE, token: older.refresh_token }))).response.status).toBe(200);
     await dead(newer);
     expect(await who(other)).not.toBeNull();
-    expect((await db.select().from(oauthGrant))[0].revokedAt).not.toBeNull();
+    expect((await db.select().from(oauthGrant)).map((g) => g.revokedAt !== null).sort()).toEqual([false, true, true]);
   });
 
   it("when its code is used a second time", async () => {
@@ -485,7 +494,8 @@ describe("the doors", () => {
     expect([server.token_endpoint_auth_methods_supported, server.revocation_endpoint_auth_methods_supported]).toEqual([["none", "private_key_jwt"], ["none", "private_key_jwt"]]);
     // Every address it names is one we let in.
     for (const [name, address] of Object.entries(server)) if (name.endsWith("_endpoint")) expect(OAUTH_ROUTES.some((r) => r.endsWith(` ${new URL(String(address)).pathname}`)), name).toBe(true);
-    expect(await read("/.well-known/oauth-protected-resource/api/mcp")).toMatchObject({ resource: mcpResource(), authorization_servers: [`${origin()}/api/auth`] });
+    expect(server.scopes_supported).toEqual(["mcp", "offline_access"]);
+    expect(await read("/.well-known/oauth-protected-resource/api/mcp")).toMatchObject({ resource: mcpResource(), scopes_supported: ["mcp"], authorization_servers: [`${origin()}/api/auth`] });
   });
 });
 
@@ -557,30 +567,14 @@ describe("at the same moment", () => {
     await db.update(user).set({ mustChangePassword: false }).where(eq(user.id, memberId));
   });
 
-  it("a reset link and approving what the assistant proposed both work", async () => {
-    const principal = await who(await connect());
-    if (!principal) throw new Error("no principal");
-    const [row] = await db.insert(lead).values({ metaLeadId: String(Math.floor(1e15 + Math.random() * 8e15)), createdTime: new Date(), source: "native", adAccountId: "1234567890", fullName: "Łucja Wrońska", answers: [] }).returning();
-    const made = await propose(principal, row.id, null, { kind: "note", params: { text: "Oddzwonić" } });
-    if (!made.ok) throw new Error(made.code);
-    const reset = await setPassword();
-    const done = await together(sql`select 1 from ocean_proposal where id = ${made.id} for update`, () => approveProposal(memberId, made.id, row.version), reset);
-    expect(done).toMatchObject([{ ok: true }, { ok: true }]);
-    await db.delete(lead).where(eq(lead.id, row.id));
-  });
-
-  it("a reset link and erasing the lead an assistant and a key made proposals about both work", async () => {
+  it("a reset link and erasing the lead an assistant and a key made proposals about before 034 both work", async () => {
     const assistant = await who(await connect());
     if (!assistant) throw new Error("no principal");
     const [key] = await db.insert(apiKey).values({ name: "Klucz", scopes: ["mcp", "write"], hash: randomBytes(16).toString("hex"), last4: "abcd", createdById: memberId }).returning();
     const [row] = await db.insert(lead).values({ metaLeadId: String(Math.floor(1e15 + Math.random() * 8e15)), createdTime: new Date(), source: "native", adAccountId: "1234567890", fullName: "Łucja Wrońska", answers: [] }).returning();
     // A reset ends assistants before keys, so the key's proposal gets the lower id: the two orders differ.
     const [low, high] = [randomUUID(), randomUUID()].sort();
-    for (const [principal, id] of [[{ id: key.id, name: "Klucz", scopes: ["mcp", "write"] }, low], [assistant, high]] as const) {
-      const made = await propose(principal, row.id, null, { kind: "note", params: { text: "Oddzwonić" } });
-      if (!made.ok) throw new Error(made.code);
-      await db.update(oceanProposal).set({ id }).where(eq(oceanProposal.id, made.id));
-    }
+    await db.insert(oceanProposal).values([{ ...proposal(key.id, row.id), id: low }, { ...proposal(assistant.id, row.id), id: high }]);
     const reset = await setPassword();
     const done = await together(sql`select 1 from ocean_proposal where id = ${low} for update`, () => eraseLead(row.id, adminId), reset);
     expect(done).toMatchObject([{ ok: true }, { ok: true }]);

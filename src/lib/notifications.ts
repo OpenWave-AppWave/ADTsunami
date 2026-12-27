@@ -451,6 +451,8 @@ export async function pruneOld(now = new Date()) {
   await db.delete(zernioDelivery).where(lt(zernioDelivery.receivedAt, before));
   await db.delete(notification).where(lt(notification.sentAt, before));
   await db.delete(oceanInbox).where(lt(oceanInbox.receivedAt, daysAgo(90)));
+  // Nobody can decide on one since 034.
+  await db.update(oceanProposal).set({ state: "expired", decidedAt: now, errorCode: "removed" }).where(eq(oceanProposal.state, "pending"));
   await db.delete(oceanProposal).where(lt(oceanProposal.expiresAt, daysAgo(90)));
   await pruneLibrary(now);
 }

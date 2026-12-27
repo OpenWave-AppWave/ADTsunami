@@ -226,8 +226,8 @@ export async function findOpenReset(token: string) {
 }
 
 /**
- * What a revoked key's assistant proposed no longer waits for anyone. Locked in the order of ids, as an erasure does, so
- * that the two cannot wait for each other.
+ * What a revoked key's assistant proposed no longer waits for anyone; only for rows from before 034, as long as the table
+ * is there. Locked in the order of ids, as an erasure does, so that the two cannot wait for each other.
  */
 export async function closeProposalsOf(tx: Tx, keyIds: string[]) {
   const mine = and(inArray(oceanProposal.sourceId, keyIds), eq(oceanProposal.state, "pending"));

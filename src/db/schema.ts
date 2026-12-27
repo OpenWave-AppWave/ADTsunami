@@ -1785,7 +1785,10 @@ export const oceanOutbox = pgTable(
   (table) => [index("ocean_outbox_due_idx").on(table.nextAttemptAt).where(sql`${table.state} = 'pending'`), index("ocean_outbox_subject_idx").on(table.subjectId, table.type)],
 );
 
-/** Which record of a connected app stands for which of ours. Outlives an erasure as an empty trace (`erasedAt`). */
+/**
+ * Which record of a connected app stands for which of ours. Outlives an erasure as an empty trace (`erasedAt`). A row of
+ * the type "erased", under our own lead's id, says that the app erased the person of that lead (`erasedThere`).
+ */
 export const externalRef = pgTable(
   "external_ref",
   {
@@ -1807,8 +1810,8 @@ export const externalRef = pgTable(
 );
 
 /**
- * A person another app erased, who is still a lead here: a member erases them here too, or keeps them. Asked once per app
- * (at its address) and lead; no personal data.
+ * Nothing writes this table since feature 034, which removed the question it was for (a person another app erased, who is
+ * still a lead here). Its rows are traces in `external_ref` too (`queueErasures` copies them); dropped in a later release.
  */
 export const erasureRequest = pgTable(
   "erasure_request",
@@ -1830,8 +1833,8 @@ export const erasureRequest = pgTable(
 export const PROPOSAL_KINDS = ["note", "contact", "follow_up", "stage"] as const;
 
 /**
- * "To confirm": what an AI assistant proposed about a lead and a member decides on. `params` keeps the assistant's text
- * with its tokens, never the values. A pending row past `expiresAt` is over; erasing the lead deletes its rows.
+ * Nothing writes this table since feature 034, which removed the proposals of AI assistants it was for. What waited is
+ * closed as `expired`, erasing the lead deletes its rows, and all go 90 days after `expiresAt`; dropped in a later release.
  */
 export const oceanProposal = pgTable(
   "ocean_proposal",

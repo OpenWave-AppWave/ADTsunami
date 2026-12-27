@@ -45,8 +45,9 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   await expect(page.getByText("A program on this computer")).toBeVisible();
   // Asked for no refresh token, and still stays signed in: the page says how long.
   await expect(page.getByText("not used for 30 days")).toBeVisible();
-  // Proposing is the member's own choice.
-  await expect(page.getByLabel("Propose changes to leads")).not.toBeChecked();
+  // It asked to write, and reading is all there is to allow.
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await expect(page.getByLabel("Read results and leads")).toBeChecked();
   expect(await violations(page)).toEqual([]);
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -60,7 +61,7 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   const list = await call("tools/list");
   expect(list.status()).toBe(200);
   expect(await list.text()).toContain("get_stats");
-  expect(await list.text()).not.toContain("propose_note");
+  expect(await list.text()).not.toContain("propose");
   expect((await outside.get("/api/v1/ad-accounts", { headers: { authorization: `Bearer ${tokens.access_token}` } })).status()).toBe(401);
 
   await page.goto("/account");
@@ -69,6 +70,7 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   const row = page.getByRole("list", { name: "Connected assistants" }).getByRole("listitem").filter({ hasText: member.name });
   await expect(row).toContainText("Claude Code");
   await expect(row).toContainText("last used");
+  await expect(row).toContainText("Read results and leads");
   await row.getByRole("button", { name: /^Disconnect/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByText("Assistant disconnected.", { exact: true }).first()).toBeVisible();

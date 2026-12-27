@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, expect, it } from "vitest";
-import { adAccount, adBrief, adCopyVersion, adWriting, managerRecommendation, managerRun } from "@/db/schema";
+import { adAccount, adBrief, adCopyVersion, adWriting, managerRecommendation, managerRun, oceanProposal } from "@/db/schema";
 import { db } from "@/lib/db";
 import { pruneOld } from "@/lib/notifications";
 
@@ -33,4 +34,14 @@ it("drops what nothing reads any more, and keeps decisions, the latest runs and 
   expect((await db.select().from(managerRun).where(eq(managerRun.adAccountId, ACCOUNT))).map((r) => r.id)).toEqual([runs[1].id]);
   const written = new Map((await db.select().from(adWriting).where(inArray(adWriting.id, made.map((r) => r.id)))).map((r) => [r.id, "ads" in r.parts]));
   expect(made.map((r) => written.get(r.id))).toEqual([false, true, true, false]);
+});
+
+it("closes what assistants proposed before 034 and nobody can decide any more, and drops it 90 days after its end", async () => {
+  const sourceId = randomUUID();
+  const row = (state: "pending" | "approved", expired: number) => ({ source: "mcp" as const, sourceId, sourceName: "Claude", kind: "note" as const, subjectType: "lead" as const, subjectId: randomUUID(), subjectVersion: 1, params: {}, state, expiresAt: ago(expired) });
+  await db.insert(oceanProposal).values([row("pending", -13), row("approved", 1), row("pending", 91)]);
+  await pruneOld(now);
+  const left = await db.select().from(oceanProposal).where(eq(oceanProposal.sourceId, sourceId)).orderBy(oceanProposal.expiresAt);
+  expect(left.map((r) => [r.state, r.errorCode, r.decidedAt])).toEqual([["approved", null, null], ["expired", "removed", now]]);
+  await db.delete(oceanProposal).where(eq(oceanProposal.sourceId, sourceId));
 });

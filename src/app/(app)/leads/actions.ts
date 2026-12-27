@@ -133,7 +133,8 @@ export async function sendLeadsAction(input: Confirmation) {
 export async function resendLeadAction(id: string) {
   const { user } = await requireMember();
   const result = await withoutQueryValues(resendLead(user.id, id));
-  if (result.ok) refresh();
+  // Also after a refusal: it ends the sending.
+  refresh();
   return result;
 }
 

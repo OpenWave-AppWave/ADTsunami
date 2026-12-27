@@ -57,7 +57,6 @@ function pages() {
     "/winners",
     "/alerts",
     "/changes",
-    "/approvals",
     "/generator",
     "/generator/new",
     // A step an ad has not reached shows the one it has.
@@ -158,10 +157,11 @@ test("no page scrolls sideways or past its end at any width", async ({ page, bro
       const over = await target.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (over > 0) wide.push(`${path} @${width}px: ${over}px wider`);
       const below = await target.evaluate(() => {
-        const end = (document.querySelector("main")?.getBoundingClientRect().bottom ?? Infinity) + window.scrollY;
-        return Math.floor(document.documentElement.scrollHeight - Math.max(end, document.documentElement.clientHeight));
+        const end = (document.querySelector("main")?.getBoundingClientRect().bottom ?? -Infinity) + window.scrollY;
+        return end === -Infinity ? null : Math.floor(document.documentElement.scrollHeight - Math.max(end, document.documentElement.clientHeight));
       });
-      if (below > 0) wide.push(`${path} @${width}px: ${below}px of nothing below`);
+      if (below === null) wide.push(`${path}: no <main>`);
+      else if (below > 0) wide.push(`${path} @${width}px: ${below}px of nothing below`);
     }
   };
   for (const path of pages()) await check(page, path);

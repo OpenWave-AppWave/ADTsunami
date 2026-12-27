@@ -1,12 +1,13 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { eq, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ad, adChange, adAccount, adDay, apiKey, campaign, lead, leadEvent, piiToken, piiTokenRef, session } from "@/db/schema";
-import { createKey } from "@/lib/connect/keys";
+import { ad, adChange, adAccount, adDay, apiKey, campaign, lead, leadEvent, oceanProposal, piiToken, piiTokenRef, session } from "@/db/schema";
+import { authenticateKey, createKey, revokeKey } from "@/lib/connect/keys";
 import { mcp } from "@/lib/connect/mcp";
 import { decodeTokens, tokens, tokensOf } from "@/lib/connect/tokens";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
+import { createApiKey } from "@/lib/ocean/api-key";
 import { piiHmac } from "@/lib/ocean/pii";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { createMember } from "@/lib/team";
@@ -14,9 +15,9 @@ import { createMember } from "@/lib/team";
 // These tests own the ads, leads and token tables of the local database (stop the compose worker first).
 const tag = randomBytes(4).toString("hex");
 let memberId = "";
-let key = "";
+let ours = "";
 
-const rpc = async (method: string, params: object) => {
+const rpc = async (method: string, params: object, key = ours) => {
   const response = await mcp.handle(
     new Request("http://localhost/api/mcp", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }),
   );
@@ -40,7 +41,7 @@ beforeAll(async () => {
   await db.insert(session).values({ id: sessionId, token: randomUUID(), userId: memberId, expiresAt: new Date(Date.now() + 3_600_000), updatedAt: new Date() });
   const created = await createKey(memberId, sessionId, { name: `Mcp ${tag}`, scopes: ["mcp"], days: 30 });
   if (!created.ok) throw new Error(created.error);
-  key = created.key;
+  ours = created.key;
 });
 
 beforeEach(async () => {
@@ -95,6 +96,33 @@ describe("tools", () => {
       expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
     }
     expect(result.tools.find((t: { name: string }) => t.name === "list_changes").inputSchema.properties.limit).toMatchObject({ type: "integer", maximum: 100 });
+  });
+
+  it("tells an assistant that everything here only reads, and asks it for no more", async () => {
+    const { result } = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    expect(result.instructions).toContain("All tools only read");
+    expect(JSON.stringify([result, (await rpc("tools/list", {})).result])).not.toMatch(/propos|To confirm|approve/i);
+    const refused = await mcp.handle(new Request("http://localhost/api/mcp", { method: "POST" }));
+    expect(refused.headers.get("www-authenticate")).toContain('scope="mcp",');
+  });
+
+  it("a key from before 034 that could propose goes on reading, and what it proposed is closed with it", async () => {
+    const made = createApiKey("adtsunami");
+    const [old] = await db.insert(apiKey).values({ name: `Old ${tag}`, scopes: ["mcp", "write"], hash: made.hash, last4: made.last4, createdById: memberId }).returning();
+    const row = await addLead();
+    expect((await authenticateKey(new Request("http://localhost", { headers: { authorization: `Bearer ${made.key}` } })))?.scopes).toEqual(["mcp"]);
+    expect((await rpc("tools/list", {}, made.key)).result.tools).toEqual((await rpc("tools/list", {})).result.tools);
+    expect((await rpc("tools/call", { name: "get_lead", arguments: { id: row.id } }, made.key)).result.isError).toBe(false);
+    for (const name of ["propose_note", "propose_contact", "propose_follow_up", "propose_stage"]) {
+      const { result } = await rpc("tools/call", { name, arguments: { id: row.id, version: row.version, text: "x", kind: "call", at: null, stage: "contacted" } }, made.key);
+      expect([name, result.isError, JSON.parse(result.content[0].text)]).toEqual([name, true, { error: { code: "unknown_tool" } }]);
+    }
+    expect(await db.select().from(oceanProposal)).toEqual([]);
+    await db.insert(oceanProposal).values({ source: "mcp", sourceId: old.id, sourceName: old.name, kind: "note", subjectType: "lead", subjectId: row.id, subjectVersion: 1, params: { text: "x" }, expiresAt: new Date(Date.now() + 86_400_000) });
+    expect(await revokeKey(memberId, old.id)).toEqual({ ok: true });
+    expect((await db.select().from(oceanProposal))[0]).toMatchObject({ state: "expired", errorCode: "key_revoked" });
+    expect(await eraseLead(row.id, memberId)).toEqual({ ok: true });
+    expect(await db.select().from(oceanProposal)).toEqual([]);
   });
 
   it("never gives a person's data in any answer (SC-002)", async () => {

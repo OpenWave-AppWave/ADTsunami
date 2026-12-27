@@ -48,7 +48,7 @@ export default async function ConsentPage({ searchParams }: PageProps<"/oauth/co
           {t("onlyYours", { client })} {local && t("localWarning", { client })}
         </span>
       </p>
-      <ConsentForm write={scopes.includes("write")} stay={scopes.includes("offline_access")} />
+      <ConsentForm stay={scopes.includes("offline_access")} />
     </AuthLayout>
   );
 }

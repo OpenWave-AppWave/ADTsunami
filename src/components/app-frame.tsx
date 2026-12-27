@@ -5,14 +5,12 @@ import type { ReactNode } from "react";
 import { AppFrameShell } from "@/components/app-frame-shell";
 import { SIDEBAR_COLLAPSED, SIDEBAR_COOKIE } from "@/components/sidebar-cookie";
 import { ToastProvider } from "@/components/toast";
-import { waitingErasures } from "@/lib/connect/erasure";
-import { waitingProposals } from "@/lib/connect/proposals";
 import { connectionWarnings } from "@/lib/connections";
 import { newLeadCount } from "@/lib/leads";
 
 /** ADTsunami's frame around every signed-in page: the design system's AppShell with this app's nav, data and banner. */
 export async function AppFrame({ user, children }: { user: { id: string; name: string; email: string }; children: ReactNode }) {
-  const [t, format, store, warnings, newLeads, proposals, erasures] = await Promise.all([getTranslations(), getFormatter(), cookies(), connectionWarnings(), newLeadCount(), waitingProposals(), waitingErasures()]);
+  const [t, format, store, warnings, newLeads] = await Promise.all([getTranslations(), getFormatter(), cookies(), connectionWarnings(), newLeadCount()]);
   const toIntegrations = (chunks: ReactNode) => (
     <Link href="/integrations" className="font-medium text-foreground underline decoration-1 underline-offset-2">
       {chunks}
@@ -50,7 +48,6 @@ export async function AppFrame({ user, children }: { user: { id: string; name: s
         collapsed={store.get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED}
         user={user}
         newLeads={newLeads}
-        proposals={proposals + erasures}
         banner={banner || undefined}
       >
         {children}

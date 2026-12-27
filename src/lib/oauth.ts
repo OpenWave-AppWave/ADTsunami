@@ -91,7 +91,10 @@ export function oauthPlugins(): BetterAuthPlugin[] {
       resource: mcpResource(),
       loginPage: "/sign-in",
       consentPage: "/oauth/consent",
+      // `write` stays known to the library only for sign-ins before 034, whose refresh would fail without it: it is not
+      // advertised, and `authRoute` takes it out of what a client asks for.
       scopes: ["mcp", "write", "offline_access"],
+      advertisedMetadata: { scopes_supported: ["mcp", "offline_access"] },
       grantTypes: ["authorization_code", "refresh_token"],
       signedQueryExpiresIn: QUESTION_MS / 1000,
       // Tokens are looked up at every call: a signed one would work until it expires, whatever happened to the member.
@@ -114,6 +117,7 @@ const AUTH = "/api/auth";
 const path = (route: string) => route.replace(" ", ` ${AUTH}`);
 /** What signing in itself needs. */
 export const SIGN_IN_ROUTES = ["POST /sign-in/email", "POST /sign-out", "GET /get-session"].map(path);
+/** Never `POST /oauth2/authorize`: the longer time for an answer (`ANSWER_MS`, where the body has `oauth_query`) rests on its absence. */
 export const OAUTH_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/token", "POST /oauth2/consent", "POST /oauth2/revoke"].map(path);
 
 type Handler = (request: Request) => Promise<Response>;
@@ -142,6 +146,9 @@ function namedClients(form: URLSearchParams): unknown[] {
   return ids;
 }
 
+/** Assistants only read (034): one that still asks for `write` gets the rest of what it asked for, never an error. */
+const reading = (scope: string) => scope.split(" ").filter((s) => s !== "write");
+
 const MAX_BODY = 64 * 1024;
 
 /**
@@ -164,8 +171,8 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
       url.searchParams.set("prompt", (one("prompt") ?? "").split(" ").includes("login") ? "login consent" : "consent");
       // A client that asks for exactly the scope of our 401 would have its member sign in every hour: the specification
       // keeps this scope out of there. All listed clients take refresh tokens, and the question says how long it lasts.
-      const scopes = one("scope")?.split(" ") ?? [];
-      if (scopes.includes("mcp") && !scopes.includes("offline_access")) url.searchParams.set("scope", [...scopes, "offline_access"].join(" "));
+      const scopes = reading(one("scope") ?? "");
+      if (scopes.includes("mcp")) url.searchParams.set("scope", [...new Set([...scopes, "offline_access"])].join(" "));
       for (const name of ["dpop_jkt", "max_age"]) url.searchParams.delete(name);
       const response = await quietly(handler(new Request(url, { headers: request.headers })));
       // A person is waiting in a browser: an error is a page, never the library's JSON.
@@ -181,14 +188,21 @@ export function authRoute(handler: Handler, routes: readonly string[]): Handler 
     const bytes = await readBody(request, MAX_BODY);
     const type = request.headers.get("content-type") ?? "";
     if (!bytes || (bytes.length > 0 && !(form ? /^application\/x-www-form-urlencoded(;|$)/i : /^application\/json(;|$)/i).test(type))) return Response.json({ error: "invalid_request" }, { status: bytes ? 415 : 413 });
-    const body = new TextDecoder().decode(bytes);
+    let body = new TextDecoder().decode(bytes);
     const headers = new Headers(request.headers);
     headers.delete("content-length");
     if (form) {
-      const clients = namedClients(new URLSearchParams(body));
+      const sent = new URLSearchParams(body);
+      const clients = namedClients(sent);
       if (!clients.length || !clients.every((id) => typeof id === "string" && clientName(id))) return Response.json({ error: "invalid_client" }, { status: 401 });
       // Plain bearer tokens only (`/api/mcp` checks no DPoP proof), no client has a password, and nothing depends on a cookie.
       for (const name of ["dpop", "cookie", "authorization"]) headers.delete(name);
+      // A refresh may name what the client asked for at the start. Without a scope it means "as before": one named with
+      // less than was given would lose the refresh token.
+      if (sent.get("scope")?.includes("mcp")) {
+        sent.delete("scope");
+        body = sent.toString();
+      }
     }
     return quietly(handler(new Request(request.url, { method: "POST", headers, body })));
   };

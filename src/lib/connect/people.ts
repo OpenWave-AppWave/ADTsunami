@@ -34,7 +34,7 @@ export const answerFor = (a: LeadAnswer, id: string, subjects: Subject[]) =>
 
 /**
  * Everyone and everything of a lead that its texts must hide: the contact fields and each personal answer. The reading
- * tools and the proposals must use exactly this list (`text`, `unmaskFor`).
+ * tools must use exactly this list (`text`).
  */
 export function leadSubjects(l: { id: string; name: string | null; email: string | null; phone: string | null; answers: LeadAnswer[] }): Subject[] {
   return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answerSubjects(l.id, l.answers, l.name !== null), ...l.answers.filter(unsure).flatMap((a) => anything(l.id, a.answer))];
