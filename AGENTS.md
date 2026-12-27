@@ -118,7 +118,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   `ocean_proposal` and `erasure_request`; what deletes or closes their rows, and the copy in `queueErasures`, goes with the tables in a later release.
 - `src/worker`: pg-boss worker (`ads-refresh` and `ad-writing` at once after a member's click, `ads-sync` every minute, then winner/loser/fatigue scores of freshly synced accounts in
   `ad-scores.ts`, then requested backfills; `alerts` after each sync with new figures and hourly; digests with the
-  `notifications` tick).
+  `notifications` tick; `ads-open` asks Zernio about the ad jobs still open of one-screen drafts, reads only, each about every
+  10 minutes).
   Every handler runs through `safely()` (`beating` does it): pg-boss keeps the errors of failed jobs in its own tables,
   so only the kind of error, its code and the places in our code get there, and into the log with the queue's name.
   `erasure.db.test.ts` scans every schema. Every 30 seconds the worker writes `worker_beat`; after 5 minutes without it
