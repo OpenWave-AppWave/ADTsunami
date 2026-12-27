@@ -277,6 +277,18 @@ describe("followed Pages", () => {
     expect(rounds).toBe(1);
   });
 
+  it("are read again at night too when a member asks for it, and once more after six", async () => {
+    await follow("7");
+    expect(await read(NOON)).toBe(1);
+    expect(await read(at(1), failing({ kind: "transient", code: "timeout" }))).toBe(0);
+    await retryPages(async () => {});
+    // Half past midnight in Warsaw.
+    expect(await read(at(2, -11.5))).toBe(1);
+    expect(await read(at(2, -11.4))).toBe(0);
+    expect(await read(at(2, -7))).toBe(0);
+    expect(await read(at(2, -5))).toBe(1);
+  });
+
   it("end no ad on one empty answer, however long ago they were seen, only on a second one on another day", async () => {
     running = [{ id: "1", page: "7" }, { id: "2", page: "7" }];
     const shown = running;
