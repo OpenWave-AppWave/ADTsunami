@@ -15,8 +15,8 @@ import { addedTags, tagsText, type UrlTag, urlTags, zernioTags } from "@/lib/url
 
 export const PUBLISH_STEPS = ["image", "video", "form", "campaign", "adset", "creative", "ad"] as const;
 export type PublishStep = (typeof PUBLISH_STEPS)[number];
-/** One step's progress: its latest `ad_change`, the id Meta gave the object, an image's hash and URL, Zernio's job. `emptied`: how many jobs before it failed and left nothing (`leftNothing`). */
-export type StepProgress = { change?: string; id?: string; hash?: string; url?: string; job?: string; emptied?: number };
+/** One step's progress: its latest `ad_change`, the id Meta gave the object, an image's hash and URL, Zernio's job. `emptied`: how many jobs before it failed and left nothing (`leftNothing`). `gone`: how many times in a row Zernio told the worker that it has no such job. */
+export type StepProgress = { change?: string; id?: string; hash?: string; url?: string; job?: string; emptied?: number; gone?: number };
 export type Progress = Partial<Record<PublishStep, StepProgress>>;
 
 const failedJob = z.object({ stage: z.string(), createdObjects: z.array(z.object({ type: z.string(), cleanup: z.string() })), unconfirmedWrite: z.null().optional() });

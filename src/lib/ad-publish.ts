@@ -244,8 +244,8 @@ export async function previewPublish(memberId: string, input: PublishInput): Pro
   return { ok: true, plan, pageName: page.name, instagram: plan.instagramId || source.kind === "zernio" ? (page.instagram?.username ?? null) : null, dsaMissing: named?.ok === true && !named.value };
 }
 
-/** `later`: runs the work of a publish with a video after the answer (it may take minutes); without it, before. `videoWaitMs`: how long to wait for Meta to process it. */
-export type RunOptions = { later?: (work: () => Promise<unknown>) => void; videoWaitMs?: number };
+/** `later`: runs the work of a publish with a video after the answer (it may take minutes); without it, before. `videoWaitMs`: how long to wait for Meta to process it. `follow`: only asks Zernio, once, about an open job, whoever it is for. */
+export type RunOptions = { later?: (work: () => Promise<unknown>) => void; videoWaitMs?: number; follow?: boolean };
 
 /** `publish`: with `already_made`, the one that made the ad of this draft. */
 export type Started = { ok: true; id: string } | { ok: false; error: string; publish?: string };
@@ -314,12 +314,17 @@ export async function startPublish(memberId: string, input: PublishInput, option
 /**
  * Whether the publish `p` made the ad of a draft of one screen (feature 035), or is making it: only until the draft moves on
  * (`single.passed`), and not one that failed, broke off with its server or was deleted. Whatever its state, one somebody works
- * on now (its lease) counts, and one whose ad Zernio still makes (`jobRunning`; for a day at most, `endLostJobs`). The five steps have no such draft.
+ * on now (its lease) counts, one whose ad Zernio still makes (`jobRunning`, until `followJobs` ends it), and for as long as it may be
+ * continued one whose ad Zernio was asked for without an answer: the same key then brings that ad. Any try with the key counts:
+ * a later one refused for its rate says nothing about the first. The five steps have no such draft.
  */
 export const madeFrom = (brief: SQL) => sql`p.brief_id = ${brief}.id and not (${brief}.flow->'single'->'passed' ? p.id::text) and (
   p.state = 'created' or (p.state <> 'deleted' and p.progress->'ad'->>'id' is not null)
   or (p.state <> 'deleted' and coalesce(p.running_until > now(), false))
-  or (p.state <> 'deleted' and p.progress->'ad'->>'job' is not null and exists (select 1 from ad_change c where c.id::text = p.progress->'ad'->>'change' and c.state = 'pending')))`;
+  or (p.state <> 'deleted' and p.progress->'ad'->>'job' is not null and exists (select 1 from ad_change c where c.id::text = p.progress->'ad'->>'change' and c.state = 'pending'))
+  or (p.source = 'zernio' and p.state <> 'deleted' and p.created_at > now() - ${CONTINUE_FOR}::interval and p.progress->'ad'->>'job' is null and exists (
+    select 1 from ad_change c where c.object_id = p.id || ':ad' || coalesce(':' || ((p.progress->'ad'->>'emptied')::int + 1), '')
+      and (c.state = 'pending' or c.error_code in ('change_unknown', 'interrupted')))))`;
 /** That publish of a draft; null when it may still make its ad. `other`: not this one. */
 export async function madeOf(briefId: string, on: Tx | typeof db = db, other: string | null = null): Promise<{ id: string; state: "running" | "created"; mine: string } | null> {
   const { rows } = await on.execute<{ id: string; done: boolean; mine: string }>(sql`
@@ -328,7 +333,7 @@ export async function madeOf(briefId: string, on: Tx | typeof db = db, other: st
 }
 
 /** Whether a later try made the ad this publish was for, before the draft moved on from both of them. */
-async function replaced(id: string, on: Tx): Promise<boolean> {
+async function replaced(id: string, on: Tx | typeof db): Promise<boolean> {
   const { rows } = await on.execute(sql`
     select 1 from ad_publish p join ad_brief b on b.id = p.brief_id join ad_publish later on later.brief_id = b.id and later.created_at > p.created_at
     where p.id = ${id} and p.progress->'ad'->>'id' is null and b.flow->'single'->'passed' ?& array[p.id::text, later.id::text] and later.progress->'ad'->>'id' is not null limit 1`);
@@ -421,7 +426,7 @@ const release = (id: string, state: Row["state"], errorCode: string | null, prog
     .set({ state, errorCode, runningUntil: null, updatedAt: new Date(), ...(progress && { progress }) })
     .where(eq(adPublish.id, id));
 
-// A summary is confirmed for a day at most: Zernio forgets a step's key after 24 hours, so a step sent again later could make a second ad.
+// A summary is confirmed for a day at most: Zernio's keys "last 24 hours from their first use" (docs.zernio.com/guides/idempotency), so a step sent again later could make a second ad.
 const CONTINUE_FOR = "24 hours";
 const tooOld = sql<boolean>`${adPublish.createdAt} < now() - ${CONTINUE_FOR}::interval`;
 /** Why a member may not finish a publish, or null: only the one who confirmed its summary may, and only for a day; anybody else confirms a summary of their own. */
@@ -441,7 +446,7 @@ export async function continuePublish(memberId: string, id: string, options: Run
     const [row] = await tx.select({ createdById: adPublish.createdById, progress: adPublish.progress, old: tooOld }).from(adPublish).where(eq(adPublish.id, id)).for("update");
     if (!row) return { error: "not_found" };
     const made = briefId !== null && ((await madeOf(briefId, tx, id)) !== null || (await replaced(id, tx)));
-    const refused = continueProblem(row, memberId) ?? (made ? "already_made" : null);
+    const refused = options.follow ? "publish_busy" : continueProblem(row, memberId) ?? (made ? "already_made" : null);
     const change = row.progress.ad?.change;
     // Following the job sends nothing: anybody may, at any time.
     if (refused && !jobRunning(row.progress, change ? await tx.select({ id: adChange.id, state: adChange.state }).from(adChange).where(eq(adChange.id, change)) : [])) return { error: refused };
@@ -452,30 +457,49 @@ export async function continuePublish(memberId: string, id: string, options: Run
   return "error" in found ? { ok: false, error: found.error ?? "invalid" } : runPublish(memberId, found.claimed, options, found.stands);
 }
 
+/** How often the worker asks about a job, and how many times in a row Zernio must say that there is none. */
+const ASK_EVERY = "10 minutes";
+const TIMES_GONE = 3;
+/** Zernio marks an ad job that takes over an hour as failed, and keeps every job for 72 hours at least (`GET /jobs/{jobId}`): what nobody read by then is lost. */
+const JOB_KEPT = "72 hours";
 /**
- * Ads of drafts of one screen (feature 035) that nobody learned the outcome of for as long as a publish may be continued: Zernio is
- * asked about its job once more (that sends nothing), and without an answer the ad's row and the publish end as an unknown outcome.
- * So the draft may make another ad; the first, if it was made all the same, comes with the sync that follows. For the worker.
+ * For the worker: asks Zernio about the open jobs of drafts of one screen (feature 035), so that an ad that got finished is found
+ * without anybody pressing. It only reads and records: it never makes or continues anything. An ad whose outcome nobody can learn
+ * ends as unknown: a job Zernio does not know after the day a publish may be continued for, any other after `JOB_KEPT` (no answer
+ * says nothing about a job), and a request nobody saw the answer of after that day. The draft may then make another; the first,
+ * if it was made all the same, comes with the sync that follows. Answers how many ended so.
  */
-export async function endLostJobs(): Promise<number> {
-  const { rows } = await db.execute<{ id: string; change: string; member: string }>(sql`
-    select p.id, c.id change, p.created_by_id member from ad_publish p join ad_brief b on b.id = p.brief_id join ad_change c on c.id::text = p.progress->'ad'->>'change'
-    where p.state in ('running', 'failed') and p.progress->'ad'->>'id' is null and c.state = 'pending' and c.requested_at < now() - ${CONTINUE_FOR}::interval
+export async function followJobs(signal?: AbortSignal): Promise<number> {
+  const { rows } = await db.execute<{ id: string; brief: string; change: string; member: string; job: boolean; old: boolean; spent: boolean }>(sql`
+    select p.id, b.id brief, c.id change, p.created_by_id member, p.progress->'ad'->>'job' is not null job,
+      c.requested_at < now() - ${CONTINUE_FOR}::interval old, c.requested_at < now() - ${JOB_KEPT}::interval spent
+    from ad_publish p join ad_brief b on b.id = p.brief_id join ad_change c on c.id::text = p.progress->'ad'->>'change'
+    where p.state in ('running', 'failed') and p.progress->'ad'->>'id' is null and c.state = 'pending'
+      and case when p.progress->'ad'->>'job' is null then c.requested_at < now() - ${CONTINUE_FOR}::interval else p.updated_at < now() - ${ASK_EVERY}::interval end
       and jsonb_typeof(b.flow->'single') = 'object' and coalesce(p.running_until < now(), true)
-    order by c.requested_at limit 3`);
+    order by p.updated_at limit 3`);
   let ended = 0;
-  await eachAlone("changes-lost: an ad", rows, async ({ id, change, member }) => {
-    // Older than a day, it may only be followed.
-    if ((await continuePublish(member, id, {}, async () => true)).ok) return;
-    const claimed = await claim(id, UNFINISHED);
-    if (!claimed) return;
-    const [row] = await db.select({ state: adChange.state }).from(adChange).where(eq(adChange.id, change));
-    // Zernio has just said that it failed: the publish says so already.
-    if (row?.state !== "pending") return release(id, claimed.state, claimed.errorCode);
-    await closeChange(change, { errorCode: "outcome_unknown" });
-    await release(id, "failed", "outcome_unknown");
-    ended++;
-  });
+  await eachAlone("ads-open: an ad", rows, async ({ id, brief, change, member, job, old, spent }) => {
+    if (job) await continuePublish(member, id, { follow: true }, async () => true);
+    if (!old) return;
+    const lost = await db.transaction(async (tx) => {
+      // The draft first, then the publish, as everybody else.
+      await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, brief)).for("update");
+      const [row] = await tx
+        .select({ progress: adPublish.progress })
+        .from(adPublish)
+        .where(and(eq(adPublish.id, id), inArray(adPublish.state, UNFINISHED), sql`coalesce(${adPublish.runningUntil} < now(), true)`))
+        .for("update");
+      if (!row || (job && !spent && (row.progress.ad?.gone ?? 0) < TIMES_GONE)) return false;
+      const [open] = await tx.select({ id: adChange.id }).from(adChange).where(and(eq(adChange.id, change), eq(adChange.state, "pending")));
+      // Zernio has just said what became of it.
+      if (!open) return false;
+      await closeChange(change, { errorCode: "outcome_unknown" }, tx);
+      await tx.update(adPublish).set({ state: "failed", errorCode: "outcome_unknown", runningUntil: null, updatedAt: new Date() }).where(eq(adPublish.id, id));
+      return true;
+    });
+    if (lost) ended++;
+  }, signal);
   return ended;
 }
 
@@ -491,17 +515,17 @@ async function sameConnection(row: Row) {
 
 const UNFINISHED: Row["state"][] = ["running", "failed"];
 /** Runs the steps not finished yet of a publish claimed for it; with a video still to be sent `later`, when there is such a thing. `stands`: asked before each write whether what the member confirmed may still go. */
-async function runPublish(memberId: string, row: Row, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, stands: Allowed): Promise<Result<{ running: boolean }>> {
+async function runPublish(memberId: string, row: Row, { later, videoWaitMs = VIDEO_WAIT_MS, follow = false }: RunOptions, stands: Allowed): Promise<Result<{ running: boolean }>> {
   if (later && row.plan.video && !row.progress.video?.id) {
-    later(() => runSteps(memberId, row, videoWaitMs, stands));
+    later(() => runSteps(memberId, row, videoWaitMs, stands, follow));
     return { ok: true, running: true };
   }
-  const result = await runSteps(memberId, row, videoWaitMs, stands);
+  const result = await runSteps(memberId, row, videoWaitMs, stands, follow);
   return result.ok ? { ok: true, running: false } : result;
 }
 
 /** The steps of a claimed publish, in order; stops at the first that fails, recording why. */
-async function runSteps(memberId: string, row: Row, videoWaitMs: number, stands: Allowed): Promise<Result> {
+async function runSteps(memberId: string, row: Row, videoWaitMs: number, stands: Allowed, follow: boolean): Promise<Result> {
   const { id } = row;
   const found = await sameConnection(row);
   if ("error" in found) {
@@ -511,7 +535,7 @@ async function runSteps(memberId: string, row: Row, videoWaitMs: number, stands:
   const progress: Progress = { ...row.progress };
   for (const step of publishSteps(row.plan)) {
     if (progress[step]?.id) continue;
-    const run = { row, step, progress, source: found.source, memberId, stands };
+    const run = { row, step, progress, source: found.source, memberId, stands, follow };
     const problem = step === "video" ? await sendVideo(run, videoWaitMs) : await runStep(run);
     if (problem) {
       await release(id, "failed", problem, progress);
@@ -606,7 +630,7 @@ export function created(source: Source["kind"], step: PublishStep, body: unknown
 }
 type StepProgressDone = NonNullable<Progress[PublishStep]>;
 
-type StepRun = { row: Row; step: PublishStep; progress: Progress; source: Source; memberId: string; stands: Allowed };
+type StepRun = { row: Row; step: PublishStep; progress: Progress; source: Source; memberId: string; stands: Allowed; follow: boolean };
 
 /** The video's step: in the account's library and processed by Meta, or why not; what is on its way is waited for on the next try. */
 async function sendVideo({ row, progress, source, memberId, stands }: StepRun, waitMs: number): Promise<string | null> {
@@ -626,12 +650,12 @@ async function sendVideo({ row, progress, source, memberId, stands }: StepRun, w
 }
 
 /** One step: resumes what an earlier attempt left (Zernio's job), records the change, sends it, records what Meta made. */
-async function runStep({ row, step, progress, source, memberId, stands }: StepRun): Promise<string | null> {
+async function runStep({ row, step, progress, source, memberId, stands, follow }: StepRun): Promise<string | null> {
   const { plan } = row;
   const earlier = progress[step];
   if (earlier?.change) {
     const [last] = await db.select({ state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(eq(adChange.id, earlier.change));
-    if (last?.state === "pending" && earlier.job && source.kind === "zernio") return followJob({ row, progress, source }, earlier.change, earlier.job);
+    if (last?.state === "pending" && earlier.job && source.kind === "zernio") return followJob({ row, progress, source, follow }, earlier.change, earlier.job);
     if (last?.state === "pending") await closeChange(earlier.change, { errorCode: "interrupted" });
     // Zernio answers a step's key with what it made, but for a job whose own outcome it does not know.
     const unknown = last?.errorCode === "outcome_unknown" || (source.kind === "native" && (last?.state === "pending" || last?.errorCode === "interrupted"));
@@ -701,20 +725,24 @@ async function runStep({ row, step, progress, source, memberId, stands }: StepRu
   if (!made.id) {
     progress[step] = { ...progress[step], job: made.job };
     await saveProgress(row.id, progress);
-    return followJob({ row, progress, source }, change.id, made.job ?? "");
+    return followJob({ row, progress, source, follow }, change.id, made.job ?? "");
   }
   progress[step] = { change: change.id, ...made };
   await settleStep(row.id, progress, change.id, { readBack: made.id });
   return null;
 }
 
-/** Waits for Zernio's ad job (about 15 s at most): its ids on success; still running is kept for the next attempt. */
-async function followJob({ row, progress, source }: Pick<StepRun, "row" | "progress" | "source">, changeId: string, jobId: string): Promise<string | null> {
+/** Waits for Zernio's ad job (about 15 s at most; `follow`: one short question): its ids on success; still running is kept for the next attempt. */
+async function followJob({ row, progress, source, follow }: Pick<StepRun, "row" | "progress" | "source" | "follow">, changeId: string, jobId: string): Promise<string | null> {
   if (source.kind !== "zernio") return "invalid";
-  for (let n = 0; n < JOB_POLLS; n++) {
+  for (let n = 0; n < (follow ? 1 : JOB_POLLS); n++) {
     if (n > 0) await sleep(JOB_POLL_MS);
-    const job = await zernio.adJob(source.key, jobId);
-    if (!job.ok) return readError(job.error, "zernio");
+    const job = await zernio.adJob(source.key, jobId, follow ? { timeoutMs: 10_000 } : {});
+    if (!job.ok) {
+      if (follow && /^zernio_(resource_not_found|http_404)/.test(job.error.kind === "invalid" ? job.error.code : "")) progress.ad = { ...progress.ad, gone: (progress.ad?.gone ?? 0) + 1 };
+      return readError(job.error, "zernio");
+    }
+    if (progress.ad?.gone) progress.ad = { ...progress.ad, gone: undefined };
     const { status, adId, adsetId, campaignId, error, details } = job.value;
     if (status === "failed") {
       // Zernio lost its work half-way: the ad may be there.
@@ -1013,12 +1041,13 @@ export async function publishForPage(id: string, memberId: string) {
   const objects = createdObjects(publish);
   const campaignId = campaignOf(publish.plan, publish.progress) ?? "";
   const adsetId = publish.plan.adset?.id ?? publish.progress.adset?.id ?? "";
-  const [changes, campaigns, adsets, ads, made] = await Promise.all([
+  const [changes, campaigns, adsets, ads, made, over] = await Promise.all([
     changeIds.length ? db.select({ id: adChange.id, state: adChange.state, errorCode: adChange.errorCode }).from(adChange).where(inArray(adChange.id, changeIds)) : [],
     db.select({ status: campaign.status }).from(campaign).where(eq(campaign.id, campaignId)),
     db.select({ status: adset.ownStatus }).from(adset).where(eq(adset.id, adsetId)),
     db.select({ status: ad.ownStatus, effective: ad.effectiveStatus }).from(ad).where(eq(ad.id, publish.progress.ad?.id ?? "")),
     publish.briefId ? madeOf(publish.briefId) : null,
+    publish.briefId ? replaced(id, db) : false,
   ]);
   // A campaign's one status also says how it runs: every other one means that it is on.
   const off = (status: string | null | undefined) => status === "paused" || status === "archived" || status === "deleted";
@@ -1035,7 +1064,7 @@ export async function publishForPage(id: string, memberId: string) {
     memberName: row.memberName,
     work: publishWork(publish),
     madeBy: made?.id ?? null,
-    continueRefused: jobRunning(publish.progress, changes) ? null : continueProblem({ createdById: publish.createdById, old: row.old }, memberId),
+    continueRefused: jobRunning(publish.progress, changes) ? null : continueProblem({ createdById: publish.createdById, old: row.old }, memberId) ?? (over ? "already_made" : null),
     access: changeAccess({ kind: row.kind, status: row.status, canWrite: row.canWrite }),
     steps: steps.map((step) => {
       const progress = publish.progress[step];

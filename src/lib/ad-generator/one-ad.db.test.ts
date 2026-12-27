@@ -4,7 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adBrief, adImage, adPublish, adset, adWriting, appSetting, campaign, generationCost, metaConnection } from "@/db/schema";
 import type { AiJsonInput, aiJson } from "@/lib/ai-text";
-import { continuePublish } from "@/lib/ad-publish";
+import { continuePublish, publishForPage } from "@/lib/ad-publish";
 import { db } from "@/lib/db";
 import type { textInference } from "@/lib/runware";
 import { encryptSecret } from "@/lib/secrets";
@@ -648,6 +648,7 @@ describe("creating it", () => {
       expect(await createAd(id, memberId, second, [])).toEqual({ ok: true, id: second });
       expect(other).toEqual({ ok: false, error: "already_made" });
       await nextOneAd(id, second, memberId);
+      expect(await publishForPage(first, memberId)).toMatchObject({ madeBy: null, continueRefused: "already_made" });
       expect(await continuePublish(memberId, first)).toEqual({ ok: false, error: "already_made" });
       expect(made()).toBe(1);
     });
