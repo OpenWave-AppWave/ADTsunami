@@ -95,7 +95,7 @@ test.beforeAll(async ({ browser }) => {
   }
   await expect
     .poll(() => {
-      sql("update app_setting set value = jsonb_set(value::jsonb, '{polledAt}', '0')::text where name = 'leads_cursor_native';");
+      sql("update app_setting set value = jsonb_set(value::jsonb - 'seenAt', '{polledAt}', '0')::text where name = 'leads_cursor_native';");
       return value("select count(*) from lead where ad_account_id = '1001';");
     }, WORKER_TICK)
     .toBe("3");
