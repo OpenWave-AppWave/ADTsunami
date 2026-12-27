@@ -11,11 +11,13 @@ import { toStorable } from "@/lib/storable";
 import { accessEnds, type Allowed, type Result, stillStands, type Tx } from "@/lib/team";
 import { cut, enforceLimits } from "./enforce";
 import { corrected, ownAd, textWriter, wordsOf } from "./flow";
-import { detailParts, type TextPart, textParts, type WritingParts } from "./parts";
+import { IMAGE_MODELS } from "./constants";
+import { mediaOf, ONE_AD_FORMAT, withPicture, withTexts } from "./one-ad-flow";
+import { detailParts, pictureTask, type TextPart, textParts, type WritingParts } from "./parts";
 import { systemPrompt, userMessage } from "./prompt";
 import { briefSchema, type CopyPackage, copySchemaFor, ownAt } from "./schema";
-import { copiedFrom, copiesLeft, type CopySource, flowOf, generateCopy, insertVersion, type KeptOffer, keptOffer, referenceFor, rememberSource, sourceOf, type WritingRun, type WrittenTexts } from "./service";
-import { adText, autoName, briefOf, type Detail, DETAILS, type Flow, isAiDetail, type Picked, withWords } from "./steps";
+import { copiedFrom, copiesLeft, type CopySource, flowOf, generateCopy, giveBack, type ImageDeps, insertVersion, type KeptOffer, keptOffer, placeImage, referenceFor, rememberSource, runwareSetting, sendImage, sourceOf, type WritingRun, type WrittenTexts } from "./service";
+import { adText, autoName, briefOf, type Detail, DETAILS, type Flow, isAiDetail, type Picked, same, withWords } from "./steps";
 
 // Feature 029: the AI writes an offer's details and an ad's texts in the worker, one row of `ad_writing` per run, so that
 // leaving the page stops nothing. The pages ask for `writingOf` every second while a run goes on.
@@ -137,12 +139,19 @@ export async function startWriting(briefId: string, kind: WritingKind, memberId:
   return { ok: true, id: started.id };
 }
 
+const RUN_COLUMNS = { id: adWriting.id, parts: adWriting.parts, beatAt: adWriting.beatAt };
+/** What the press of runs that ended without their texts reserved goes back. */
+const release = (on: Tx | typeof db, runs: Pick<Claimed, keyof typeof RUN_COLUMNS>[]) => giveBack(on, runs.map(({ id, parts, beatAt }) => ({ id, order: parts.order, begun: beatAt !== null })));
+
 /** One nobody has begun is over at once; the worker ends the others when it notices, and settles what they cost. */
-const cancel = (on: Tx | typeof db, id: string) =>
-  on
+export async function cancel(on: Tx | typeof db, id: string) {
+  const ended = await on
     .update(adWriting)
     .set({ state: "cancelled", finishedAt: sql`case when ${adWriting.state} = 'waiting' then now() at time zone 'UTC' end` })
-    .where(and(eq(adWriting.id, id), isActive));
+    .where(and(eq(adWriting.id, id), isActive))
+    .returning(RUN_COLUMNS);
+  await release(on, ended);
+}
 
 /** "Przerwij": stops the texts being written; the finished ones stay. */
 export async function cancelTexts(briefId: string): Promise<Result> {
@@ -153,9 +162,9 @@ export async function cancelTexts(briefId: string): Promise<Result> {
 }
 
 /** Ends the runs whose worker died, and the ones no worker began. */
-async function endDead(briefId?: string) {
+export async function endDead(briefId?: string) {
   const silent = lt(adWriting.beatAt, ago(DEAD_MS));
-  await db
+  const ended = await db
     .update(adWriting)
     .set({
       state: sql`case when ${adWriting.state} = 'cancelled' then 'cancelled' else 'failed' end`,
@@ -168,27 +177,35 @@ async function endDead(briefId?: string) {
         isNull(adWriting.finishedAt),
         or(and(eq(adWriting.state, "waiting"), lt(adWriting.createdAt, ago(LOST_MS))), and(inArray(adWriting.state, ["writing", "cancelled"]), silent)),
       ),
-    );
+    )
+    .returning(RUN_COLUMNS);
+  await release(db, ended);
 }
 
-/** Worker (every minute): ends dead runs and returns the ones whose job may be lost. */
+const pictureNext = and(eq(adWriting.state, "done"), sql`${adWriting.parts}->'order'->>'picture' = 'true'`);
+/** Worker (every minute): ends dead runs and returns the ones whose job may be lost, before it began or between the texts and their picture. */
 export async function waitingRuns(): Promise<string[]> {
   await endDead();
-  return (await db.select({ id: adWriting.id }).from(adWriting).where(and(eq(adWriting.state, "waiting"), lt(adWriting.createdAt, ago(10_000))))).map((r) => r.id);
+  const lost = or(and(eq(adWriting.state, "waiting"), lt(adWriting.createdAt, ago(10_000))), and(pictureNext, lt(adWriting.finishedAt, ago(10_000))));
+  return (await db.select({ id: adWriting.id }).from(adWriting).where(lost)).map((r) => r.id);
 }
 
 // ---- Writing (worker, queue `ad-writing`)
 
-export type WritingDeps = { ask?: typeof aiJson; text?: Parameters<typeof generateCopy>[3]; stop?: AbortSignal; saveMs?: number };
+export type WritingDeps = { ask?: typeof aiJson; text?: Parameters<typeof generateCopy>[3]; image?: ImageDeps; stop?: AbortSignal; saveMs?: number };
 type Claimed = typeof adWriting.$inferSelect;
+/** Codes of a run that ended before the AI was asked. */
+const NEVER_ASKED = ["access_ended", "not_found", "ai_not_configured", "runware_not_configured"];
 
 /**
  * Does one run. Only the job that claims it writes, so a repeated one does nothing and pays nothing. What is written is
- * kept every `saveMs`; a run that was cancelled, or whose ad was deleted, notices then and lets the provider go.
+ * kept every `saveMs`; a run that was cancelled, or whose ad was deleted, notices then and lets the provider go. One
+ * whose texts are there and still wait for their picture only orders it.
  */
-export async function runWriting(id: string, { ask = aiJson, text: infer, stop, saveMs = SAVE_MS }: WritingDeps = {}): Promise<"done" | "failed" | "cancelled" | "skipped"> {
+export async function runWriting(id: string, { ask = aiJson, text: infer, image, stop, saveMs = SAVE_MS }: WritingDeps = {}): Promise<"done" | "failed" | "cancelled" | "skipped"> {
   const [claimed] = isId(id) ? await db.update(adWriting).set({ state: "writing", beatAt: new Date() }).where(and(eq(adWriting.id, id), eq(adWriting.state, "waiting"))).returning() : [];
-  if (!claimed) return "skipped";
+  if (!claimed) return isId(id) && (await drawNext(id, image)) ? "done" : "skipped";
+  const { order } = claimed.parts;
   const over = new AbortController();
   const signal = stop ? AbortSignal.any([stop, over.signal]) : over.signal;
   let written = "";
@@ -201,14 +218,14 @@ export async function runWriting(id: string, { ask = aiJson, text: infer, stop, 
     if (answer === kept && Date.now() - beat < BEAT_MS) return;
     const parts = answer === kept ? undefined : await read(answer);
     beat = Date.now();
-    const [alive] = await db.update(adWriting).set({ beatAt: new Date(), ...(parts && { parts }) }).where(and(eq(adWriting.id, id), eq(adWriting.state, "writing"))).returning({ id: adWriting.id });
+    const [alive] = await db.update(adWriting).set({ beatAt: new Date(), ...(parts && { parts: { ...parts, ...(order && { order }) } }) }).where(and(eq(adWriting.id, id), eq(adWriting.state, "writing"))).returning({ id: adWriting.id });
     kept = answer;
     if (!alive) over.abort();
   };
   let saving: Promise<void> | null = null;
   // A failed write is tried again by the next round; after too many the run counts as dead.
   const timer = setInterval(() => (saving ??= save().catch(() => {}).finally(() => (saving = null))), saveMs);
-  const run: WritingRun = { id, memberId: claimed.createdById, onText: (answer) => void (written = answer), signal };
+  const run: WritingRun = { id, memberId: claimed.createdById, ...(order && { prepaid: true }), onText: (answer) => void (written = answer), signal };
   let result: Result;
   let texts: { source: CopySource; hint: string | null; written: WrittenTexts } | null = null;
   let thrown: unknown;
@@ -241,10 +258,14 @@ export async function runWriting(id: string, { ask = aiJson, text: infer, stop, 
   const state = await db.transaction(async (tx) => {
     if (texts) await keepTexts(tx, claimed, texts);
     else await tx.update(adWriting).set(result.ok ? { state: "done" } : { state: "failed", error: stop?.aborted ? "writing_interrupted" : result.error }).where(and(eq(adWriting.id, id), eq(adWriting.state, "writing")));
+    // Nothing was asked of the AI: the whole press goes back.
+    if (!result.ok && NEVER_ASKED.includes(result.error)) await release(tx, [{ ...claimed, beatAt: null }]);
     const [ended] = await tx.update(adWriting).set({ finishedAt: sql`coalesce(${adWriting.finishedAt}, now() at time zone 'UTC')` }).where(and(eq(adWriting.id, id), sql`not ${isActive}`)).returning({ state: adWriting.state });
+    if (ended?.state !== "done") await release(tx, [{ ...claimed, beatAt: new Date() }]);
     return ended?.state;
   });
   if (thrown) throw thrown;
+  if (state === "done" && order?.picture) await drawNext(id, image);
   return state === "done" || state === "failed" ? state : "cancelled";
 }
 
@@ -263,16 +284,18 @@ async function rewritten(briefId: string, source: CopySource, run: WritingRun, f
   if (!first.ok || !source.taken || run.signal.aborted) return first;
   const copied = await copiedFrom(briefId, first.pkg);
   if (!copied.length) return first;
-  const second = await write({ ...source, taken: { ...source.taken, avoid: [...new Set(copied.flatMap((flag) => flag.text ?? []))].slice(0, 10) } }, { ...run, id: `${run.id}${AGAIN}`, onText: () => {} });
+  const second = await write({ ...source, taken: { ...source.taken, avoid: [...new Set(copied.flatMap((flag) => flag.text ?? []))].slice(0, 10) } }, { ...run, id: `${run.id}${AGAIN}`, prepaid: false, onText: () => {} });
   if (!second.ok) return first;
   const cost = first.cost + second.cost;
   return copiedWords(await copiedFrom(briefId, second.pkg)) <= copiedWords(copied) ? { ...second, cost } : { ...first, cost };
 }
 
+/** The longest answer of texts by the team's text AI. */
+export const TEXTS_TOKENS = 8000;
 /** One package of texts by the team's text AI, for a team without a Runware key. */
-async function withoutRunware(source: CopySource, hint: string | null, { id, memberId, onText, signal }: WritingRun, ask: typeof aiJson): Promise<Result<WrittenTexts>> {
+async function withoutRunware(source: CopySource, hint: string | null, { id, memberId, prepaid, onText, signal }: WritingRun, ask: typeof aiJson): Promise<Result<WrittenTexts>> {
   const reference = source.reference?.copy ? { copy: source.reference.copy, hasImage: false } : null;
-  const answer = await ask({ purpose: "builder", system: systemPrompt(source.goal), user: `TASK: ad_copy\n${userMessage(source.brief, reference, hint ?? undefined, source.taken)}`, schema: copySchemaFor(source.goal), memberId, maxTokens: 8000, task: id, onText, signal });
+  const answer = await ask({ purpose: "builder", system: systemPrompt(source.goal), user: `TASK: ad_copy\n${userMessage(source.brief, reference, hint ?? undefined, source.taken, source.running)}`, schema: copySchemaFor(source.goal), memberId, maxTokens: TEXTS_TOKENS, task: id, prepaid, onText, signal });
   return answer.ok ? { ok: true, ...enforceLimits(answer.data, source.goal), model: answer.model, cost: answer.costUsd } : answer;
 }
 
@@ -289,6 +312,11 @@ async function keepTexts(tx: Tx, { id, briefId, createdById }: Claimed, { source
   const versionId = await insertVersion(briefId, { content: pkg, flags, edited: false, model, cost, createdById }, tx);
   if (!versionId) return;
   const flow = await flowOf(row, tx);
+  if (flow.single) {
+    await tx.update(adWriting).set({ versionId }).where(eq(adWriting.id, id));
+    if (mine.parts.order) await tx.update(adBrief).set({ flow: withTexts(flow, mine.parts.order, pkg.ads[0], { versionId, adIndex: 0 }), updatedAt: new Date() }).where(eq(adBrief.id, briefId));
+    return;
+  }
   const draft = flow.draft?.run === id ? flow.draft : null;
   const ads: CopyPackage["ads"] = [...pkg.ads];
   /** Where each text they were at stands now: a second answer of the AI may have fewer. */
@@ -317,6 +345,32 @@ async function keepTexts(tx: Tx, { id, briefId, createdById }: Claimed, { source
     ...(!repicked && { pick, before: null, ...(pick && { imageId: null, videoId: null }) }),
   };
   await tx.update(adBrief).set({ flow: change, updatedById: createdById, updatedAt: new Date() }).where(eq(adBrief.id, briefId));
+}
+
+/** The one picture of a press of the one-ad screen, once its texts are there; nothing when it was ordered or let go of already. */
+async function drawNext(id: string, deps?: ImageDeps): Promise<boolean> {
+  const [found] = await db.select({ briefId: adWriting.briefId }).from(adWriting).where(and(eq(adWriting.id, id), pictureNext));
+  if (!found) return false;
+  const setting = await runwareSetting();
+  const placed = await db.transaction(async (tx) => {
+    // First the ad, as everywhere: a stop, a deletion and another worker wait for each other here.
+    const [row] = await tx.select({ id: adBrief.id, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, found.briefId)).for("update");
+    const [run] = await tx.select().from(adWriting).where(and(eq(adWriting.id, id), pictureNext));
+    const { order } = run?.parts ?? {};
+    if (!row || !run || !order) return null;
+    await tx.update(adWriting).set({ parts: { ...run.parts, order: { ...order, picture: false } } }).where(eq(adWriting.id, id));
+    const flow = await flowOf(row, tx);
+    const [version] = run.versionId ? await tx.select({ pkg: adCopyVersion.content }).from(adCopyVersion).where(eq(adCopyVersion.id, run.versionId)) : [];
+    const stands = run.createdById !== null && (await stillStands(run.createdById, run.accessEnds ?? 0)(tx));
+    // Another picture or a video was picked while the texts were written: that one stays, and this one is not paid.
+    if (!setting || !version || !run.versionId || !run.createdById || !stands || !same(mediaOf(flow), order.into.media)) return void (await release(tx, [run]));
+    const image = await placeImage(tx, { briefId: row.id, copyVersionId: run.versionId, adIndex: 0, ad: version.pkg.ads[0], model: IMAGE_MODELS[0], format: ONE_AD_FORMAT, taskUuid: pictureTask(id), createdById: run.createdById });
+    await tx.update(adBrief).set({ flow: withPicture(flow, image.id), updatedAt: new Date() }).where(eq(adBrief.id, row.id));
+    return image;
+  });
+  if (!placed || !setting) return false;
+  await sendImage(setting.key, placed, [], deps);
+  return true;
 }
 
 // ---- An offer's details

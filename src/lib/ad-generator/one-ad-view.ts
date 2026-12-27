@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { GOAL_CTAS, type Goal } from "@/lib/ad-goals";
-import type { ChatApp, PublishPlan } from "@/lib/ad-publish-plan";
+import { CHAT_LIMITS, type ChatApp, type PublishPlan } from "@/lib/ad-publish-plan";
 import type { PageTarget } from "@/lib/ad-publish";
 import { isHttpsUrl } from "@/lib/lead-form";
 import type { Result } from "@/lib/team";
@@ -39,11 +39,11 @@ export const oneAdFields = z.strictObject({
   instagramId: GRAPH_ID.nullable(),
   /** Leads only. */
   formId: GRAPH_ID.nullable(),
-  /** Visits and sales only. */
+  /** Visits and sales; of a lead ad as prefilled, and not asked for. */
   websiteUrl: z.string().max(2000),
   /** Messages only; the app is the ad set's (`OneAdStart.chatApp`). Meta wants both or neither. */
-  greeting: z.string().max(300),
-  questions: z.array(z.string().max(80)).max(3),
+  greeting: z.string().max(CHAT_LIMITS.greeting),
+  questions: z.array(z.string().max(CHAT_LIMITS.question.native)).max(CHAT_LIMITS.questions),
   /** Visits and sales only, as typed; `urlTags` (url-tags.ts) says whether they can be written. */
   urlTags: z.array(z.strictObject({ key: z.string().max(100), value: z.string().max(MAX_TAGS_LENGTH) })).max(MAX_TAGS),
   /** Empty: named after the campaign and the headline. */
@@ -65,7 +65,7 @@ export const aiMayFill = (fields: OneAdFields, by: OneAdBy, field: AiField) => b
 /** `required`: empty; `invalid`: cannot stand as it is; `not_ready`: the picture is still being drawn, or was not. */
 export type Missing = Partial<Record<OneAdField, "required" | "invalid" | "not_ready">>;
 /** What keeps an ad of a goal from being created, by field; the same check runs on the server at the preview. */
-export function missingOf(fields: OneAdFields, { goal, chatApp, pictures }: Pick<OneAdStart, "goal" | "chatApp"> & Pick<OneAd, "pictures">): Missing {
+export function missingOf(fields: OneAdFields, { goal, chatApp, account, pictures }: Pick<OneAdStart, "goal" | "chatApp"> & { account: Pick<OneAdStart["account"], "source"> } & Pick<OneAd, "pictures">): Missing {
   const missing: Missing = {};
   const site = goal === "traffic" || goal === "sales";
   for (const field of ["texts", "headlines", "media", "pageId"] as const) if (blank(fields[field])) missing[field] = "required";
@@ -74,6 +74,7 @@ export function missingOf(fields: OneAdFields, { goal, chatApp, pictures }: Pick
   if (site && !isHttpsUrl(fields.websiteUrl.trim())) missing.websiteUrl = blank(fields.websiteUrl) ? "required" : "invalid";
   if (site && !urlTags.safeParse(fields.urlTags).success) missing.urlTags = "invalid";
   if (goal === "messages" && blank(fields.greeting) !== blank(fields.questions)) missing[blank(fields.greeting) ? "greeting" : "questions"] = "required";
+  if (goal === "messages" && fields.questions.some((question) => question.trim().length > CHAT_LIMITS.question[account.source])) missing.questions = "invalid";
   if (goal === "messages" && chatApp === "instagram" && !fields.instagramId) missing.instagramId = "required";
   return missing;
 }

@@ -184,24 +184,24 @@ export async function joinableAdset(ad: Parameters<typeof joinRefusal>[1], adset
   return "error" in found ? { ok: false, error: found.error } : liveJoin(found.source, ad, adsetId);
 }
 
+/** The Pages an ad for a goal can go on, with the parts the goal needs and the addresses last used there; `only`: just that one, if it is among them. */
+export async function pageTargets(source: Source, adAccountId: string, goal: Goal, only?: string): Promise<Result<{ pages: PageTarget[] }>> {
+  const [live, saved] = await Promise.all([livePages(source, adAccountId, { forms: goal === "leads", whatsapp: goal === "messages", only }), readSetting("publish_pages", pagesStored)]);
+  return live.ok ? { ok: true, pages: live.pages.map((p) => ({ ...p, privacyUrl: saved?.[p.id]?.privacyUrl ?? "", websiteUrl: saved?.[p.id]?.websiteUrl ?? "" })) } : live;
+}
+
 /** Where an ad of an account can go for its goal: its Pages with their parts and remembered addresses, the pixels a sale is counted by, and the campaigns it can join. */
 export async function publishTargets(adAccountId: string, goal: Goal = "leads"): Promise<Result<{ pages: PageTarget[]; campaigns: JoinableCampaign[]; pixels: AdPixel[] }>> {
   const found = await writable(adAccountId);
   if ("error" in found) return { ok: false, error: found.error };
-  const [live, campaigns, saved, counted] = await Promise.all([
-    livePages(found.source, adAccountId, { forms: goal === "leads", whatsapp: goal === "messages" }),
+  const [live, campaigns, counted] = await Promise.all([
+    pageTargets(found.source, adAccountId, goal),
     joinableCampaigns(adAccountId, goal),
-    readSetting("publish_pages", pagesStored),
     goal === "sales" ? livePixels(found.source, adAccountId) : { ok: true as const, pixels: [] },
   ]);
   if (!live.ok) return live;
   if (!counted.ok) return counted;
-  return {
-    ok: true,
-    pages: live.pages.map((p) => ({ ...p, privacyUrl: saved?.[p.id]?.privacyUrl ?? "", websiteUrl: saved?.[p.id]?.websiteUrl ?? "" })),
-    campaigns,
-    pixels: counted.pixels,
-  };
+  return { ok: true, pages: live.pages, campaigns, pixels: counted.pixels };
 }
 
 /** Meta's rendering of the ad before anything exists (a read): the iframe address, or null when Meta has none, as for a video it does not have yet. */

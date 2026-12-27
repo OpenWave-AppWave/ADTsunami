@@ -1,6 +1,7 @@
 import type { Goal } from "@/lib/ad-goals";
 import { toStorable } from "@/lib/storable";
 import { enforceLimits } from "./enforce";
+import type { AiField, OneAdFields } from "./one-ad-view";
 import { adSchema, type CopyPackage, type Cta } from "./schema";
 import { type Detail, DETAILS } from "./steps";
 
@@ -10,7 +11,15 @@ type Ad = CopyPackage["ads"][number];
 /** One text as far as it is written; a finished one is whole, validated and within Meta's limits (`ad`), and only that can be picked. */
 export type TextPart = { text: { primaryText: string; headline: string; description: string; cta: Cta | null }; ad: Ad | null };
 /** What a run has written so far: its texts, or the detail it is at (finished ones are in the brief already). */
-export type WritingParts = { ads?: TextPart[]; now?: { key: Detail; text: string } };
+export type WritingParts = { ads?: TextPart[]; now?: { key: Detail; text: string }; order?: OneAdOrder };
+/**
+ * What one press on the one-ad screen asked for (feature 035), paid under the run's id and `pictureTask` of it: the fields
+ * to fill, as they stood at the press (one that reads otherwise when the texts are there stays), and whether a picture is
+ * still to be ordered then.
+ */
+export type OneAdOrder = { into: Partial<Pick<OneAdFields, AiField>>; picture: boolean };
+/** The picture's own id at Runware and in the ledger, made from its run's: another try of the same press finds it. */
+export const pictureTask = (run: string) => `${run.slice(0, -1)}${(parseInt(run.slice(-1), 16) ^ 1).toString(16)}`;
 
 const TRIES = 6;
 

@@ -37,7 +37,7 @@ const isId = (id: unknown): id is string => z.uuid().safeParse(id).success;
 
 // ---- The list
 
-export type AdRow = { id: string; name: string; offer: string; updatedAt: Date; step: Step; publish: { id: string; state: "running" | "created" | "failed" } | null };
+export type AdRow = { id: string; name: string; offer: string; updatedAt: Date; step: Step; /** Filled on one screen (feature 035), which `oneAdLink` opens in place of a step. */ adsetId: string | null; publish: { id: string; state: "running" | "created" | "failed" } | null };
 
 /** Every ad of the team, last worked on first, with the step it is at and what came out of it. */
 export async function listAds(): Promise<AdRow[]> {
@@ -51,7 +51,10 @@ export async function listAds(): Promise<AdRow[]> {
     .orderBy(adPublish.briefId, desc(adPublish.createdAt));
   const last = new Map(publishes.map((p) => [p.briefId, p]));
   return Promise.all(
-    rows.map(async ({ flow, ...row }) => ({ ...row, step: reachedStep(await flowOf({ id: row.id, flow })), publish: outcomeOf(last.get(row.id), row.updatedAt) })),
+    rows.map(async ({ flow: kept, ...row }) => {
+      const flow = await flowOf({ id: row.id, flow: kept });
+      return { ...row, step: reachedStep(flow), adsetId: flow.single?.adsetId ?? null, publish: outcomeOf(last.get(row.id), row.updatedAt) };
+    }),
   );
 }
 
@@ -149,9 +152,9 @@ type Written = CopyPackage["ads"][number];
 /** A text a member wrote alone as one of a version's, with the offer as what a picture should show. */
 export const ownAd = (text: AdText, { offer }: Pick<Brief, "offer">): Written => ({ ...text, angle: "", hook: "", image: { concept: `A photo that shows this offer: ${cut(offer, 500)}`, onImageText: "", style: "" }, compliance: [], own: true });
 /** The package around texts nobody wrote as a whole set: for leads a simple form. */
-const packageOf = (ads: Written[], text: AdText, { language }: Brief, goal: Goal): CopyPackage => ({ analysis: null, hooks: [], ads, form: goal === "leads" ? proposalOf({ form: null }, text, language) : null });
+export const packageOf = (ads: Written[], text: AdText, { language }: Brief, goal: Goal): CopyPackage => ({ analysis: null, hooks: [], ads, form: goal === "leads" ? proposalOf({ form: null }, text, language) : null });
 
-const versionIn = async (id: string, versionId: string, on: Tx | typeof db = db) =>
+export const versionIn = async (id: string, versionId: string, on: Tx | typeof db = db) =>
   (await on.select({ pkg: adCopyVersion.content, flags: adCopyVersion.flags, model: adCopyVersion.model, edited: adCopyVersion.edited, createdById: adCopyVersion.createdById, createdAt: adCopyVersion.createdAt }).from(adCopyVersion).where(and(eq(adCopyVersion.id, versionId), eq(adCopyVersion.briefId, id))))[0];
 
 /** A version with one thing of an existing one changed: versions never change, a correction is a new one. */
@@ -159,7 +162,7 @@ export async function corrected(id: string, memberId: string | null, from: { pkg
   const { pkg, flags } = enforceLimits({ ...from.pkg, ...change }, goal);
   return insertVersion(id, { content: pkg, flags, edited: true, model: from.model, cost: 0, createdById: memberId }, on);
 }
-const withAd = (pkg: CopyPackage, index: number, change: Partial<Written>) => ({ ads: pkg.ads.map((a, i) => (i === index ? { ...a, ...change } : a)) });
+export const withAd = (pkg: CopyPackage, index: number, change: Partial<Written>) => ({ ads: pkg.ads.map((a, i) => (i === index ? { ...a, ...change } : a)) });
 
 export const textChoice = z.strictObject({
   versionId: z.uuid().nullable(),
@@ -192,7 +195,7 @@ const ONE_GO_MS = 10 * 60_000;
 
 type Row = { id: string; brief: unknown; flow: Partial<Flow> | null };
 /** An ad with its lock, for a change of its text. */
-async function lockedAd(tx: Tx, id: string): Promise<{ row: Row; flow: Flow } | null> {
+export async function lockedAd(tx: Tx, id: string): Promise<{ row: Row; flow: Flow } | null> {
   const [row] = isId(id) ? await tx.select({ id: adBrief.id, brief: adBrief.brief, flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)).for("update") : [];
   return row ? { row, flow: await flowOf(row, tx) } : null;
 }
@@ -296,7 +299,7 @@ async function retyped(tx: Tx, id: string, memberId: string, from: NonNullable<A
 }
 
 /** Deletes a version that nothing was made from. */
-const dropUnused = (tx: Tx, versionId: string) =>
+export const dropUnused = (tx: Tx, versionId: string) =>
   tx.delete(adCopyVersion).where(
     and(
       eq(adCopyVersion.id, versionId),
@@ -428,9 +431,10 @@ export async function adPictures(referenceAdId: string | null): Promise<{ id: st
 
 /** Copies the picture of one of the team's ads to this one, as if the member had uploaded it. */
 export async function takeAdPicture(id: string, memberId: string, adId: string): Promise<Result<{ id: string }>> {
-  const picked = await pickedText(id);
-  const file = picked && (await mediaFor(adId, 0));
-  return file ? storePhoto(memberId, file.bytes, picked.pick) : notFound;
+  const [row] = isId(id) ? await db.select({ flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)) : [];
+  const place = row?.flow?.single ? { versionId: row.flow.single.home, adIndex: 0 } : (await pickedText(id))?.pick;
+  const file = place && (await mediaFor(adId, 0));
+  return file ? storePhoto(memberId, file.bytes, place) : notFound;
 }
 
 // ---- Step 4: where and for how much
@@ -471,7 +475,7 @@ export async function readJoin(accountId: string, { campaignId, adsetId, goal }:
 const fitting = (place: Place, { form }: Pick<CopyPackage, "form">): Place => (place.form?.kind === "new" ? { ...place, form: { ...place.form, questions: place.form.questions.filter((i) => form?.questions[i]) } } : place);
 
 /** The Page an account's newest ad runs on, and its newest ad set for the same goal (Meta's ids grow); without one, and not for leads, for any other. */
-async function lastUsed(accountId: string, goal: Goal) {
+export async function lastUsed(accountId: string, goal: Goal) {
   const same = inArray(campaign.objective, [...OBJECTIVES[goal]]);
   const newest = (id: typeof ad.id | typeof adset.id) => sql`length(${id}) desc, ${id} desc`;
   const [[lastAd], [lastSet]] = await Promise.all([
@@ -671,7 +675,7 @@ export async function savePlace(id: string, memberId: string, choice: z.input<ty
 /** What an ad publishes, from what is kept of it; null while a step is missing. */
 async function publishable(id: string, key: string, acknowledged: number[]): Promise<{ input: PublishInput; compliance: CopyPackage["ads"][number]["compliance"]; copied: CopiedPlace[]; flow: Flow } | null> {
   const found = await getBrief(id);
-  const { goal = "leads", accountId, pick, imageId, videoId, place } = found?.flow ?? {};
+  const { goal = "leads", accountId, pick, imageId, videoId, place, single } = found?.flow ?? {};
   const pkg = found?.versions.find((v) => v.id === pick?.versionId)?.pkg;
   const text = pkg?.ads[pick?.adIndex ?? 0];
   if (!found || !pick || !place || !text) return null;
@@ -694,6 +698,8 @@ async function publishable(id: string, key: string, acknowledged: number[]): Pro
     adIndex: pick.adIndex,
     imageId,
     videoId,
+    ...(single?.name.trim() && { adName: single.name }),
+    ...(single?.urlTags.length && (goal === "traffic" || goal === "sales") && { urlTags: single.urlTags }),
     acknowledged,
   });
   return parsed.success ? { input: parsed.data, compliance: text.compliance, copied: copiedPlaces(found), flow: found.flow } : null;
@@ -720,7 +726,11 @@ export async function metaPreview(id: string, format: PreviewFormat): Promise<Re
 /** Creates the ad a member confirmed, paused (015), if it is still what the summary under `key` showed. */
 export async function createAd(id: string, memberId: string, key: string, acknowledged: number[], options?: RunOptions, allowed?: Allowed): Promise<Result<{ id: string }>> {
   const ready = await publishable(id, key, acknowledged);
-  if (!ready) return invalid;
+  if (!ready) {
+    // On one screen a change of any field takes its preview back (`withFields`).
+    const [row] = isId(id) ? await db.select({ flow: adBrief.flow }).from(adBrief).where(eq(adBrief.id, id)) : [];
+    return row?.flow?.single ? { ok: false, error: "preview_expired" } : invalid;
+  }
   if (missingAcknowledgements([...ready.compliance, ...ready.copied], acknowledged).length) return { ok: false, error: "compliance_unconfirmed" };
   return startPublish(memberId, ready.input, options, allowed);
 }
