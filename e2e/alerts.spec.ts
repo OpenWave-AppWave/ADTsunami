@@ -130,6 +130,18 @@ test("a cost-per-lead rule opens an alert shown on the Alerts page and emailed t
   await expect(ruleRow).toContainText(t.scope.account.replace("{name}", "Sklep Online"));
   await expect(ruleRow).toContainText("PLN 50.00");
   await expect(ruleRow).toContainText(t.rules.on);
+  // Pressed once more: the form is empty, and the same rule filled in again is refused.
+  const empty = form.locator("#rule-threshold");
+  await expect(empty).toHaveValue("");
+  await form.getByRole("button", { name: t.form.create }).click();
+  await expect(empty).toBeFocused();
+  await form.getByLabel(t.form.scope, { exact: true }).click();
+  await page.getByRole("option", { name: t.scope.account.replace("{name}", "Sklep Online"), exact: true }).click();
+  await threshold.fill("50");
+  await choose(form, t.form.window, "3");
+  await form.getByRole("button", { name: t.form.create }).click();
+  await expect(form.getByRole("alert")).toHaveText(en.errors.alert_rule_exists);
+  expect(value("select count(*) from alert_rule;")).toBe("1");
 
   cli("evaluate-alerts");
   await page.reload();

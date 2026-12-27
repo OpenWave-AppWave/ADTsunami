@@ -622,7 +622,7 @@ const SENDING_MS = 2 * 60_000;
 type ImageDeps = { start?: typeof runware.startImage; result?: typeof runware.imageResult; download?: typeof runware.downloadImage };
 
 /** Queues `count` images of one ad at Runware (async); each row holds its own taskUUID before the task is sent. */
-export async function startImages(versionId: string, adIndex: number, modelId: string, format: Format, count: number, memberId: string, deps: ImageDeps = {}): Promise<Result<{ imageIds: string[] }>> {
+export async function startImages(versionId: string, adIndex: number, modelId: string, format: Format, count: number, memberId: string, deps: ImageDeps = {}, /** Their ids at Runware, one per picture: each is paid once. */ tasks?: string[]): Promise<Result<{ imageIds: string[] }>> {
   const model = IMAGE_MODELS.find((m) => m.id === modelId);
   if (!isId(versionId) || !model || !Object.hasOwn(FORMATS, format) || !Number.isInteger(count) || count < 1 || count > 4 || !Number.isInteger(adIndex) || adIndex < 0) return invalid;
   const setting = await runwareSetting();
@@ -631,7 +631,7 @@ export async function startImages(versionId: string, adIndex: number, modelId: s
   if (!version) return notFound;
   const adCopy = version.content.ads[adIndex];
   if (!adCopy) return invalid;
-  const taskUuids = Array.from({ length: count }, () => randomUUID());
+  const taskUuids = tasks ?? Array.from({ length: count }, () => randomUUID());
   const reserved = await reserve("image", taskUuids.map((taskUuid) => ({ taskUuid, estimate: model.priceUsd })), setting.budgetUsd, memberId);
   if (!reserved.ok) return reserved;
 

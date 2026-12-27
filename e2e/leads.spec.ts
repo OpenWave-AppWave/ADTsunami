@@ -187,6 +187,13 @@ test("a member works the lead: answers, a call, Qualified with In CRM, owner, Wo
   await expect(page.getByText(t.detail.notContacted)).toHaveCount(0);
   await expect(history).toContainText(entry(t.detail.history.contact, { kind: t.detail.contact.kinds.call }));
   await expect(history).toContainText(entry(t.detail.history.stage, { from: t.stages.new, to: t.stages.contacted }));
+  // Pressed once more right after it was saved: still that contact.
+  const answer = () => page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith(leadPath));
+  const contacts = () => value(`select count(*) from lead_event where type = 'contact' and lead_id = '${leadPath.split("/").at(-1)}';`);
+  const again = answer();
+  await page.getByRole("button", { name: t.detail.contact.save }).click();
+  await again;
+  expect(contacts()).toBe("1");
 
   await choose(page, t.detail.stage, "qualified");
   await expect(history).toContainText(entry(t.detail.history.stage, { from: t.stages.contacted, to: t.stages.qualified }));

@@ -130,6 +130,18 @@ describe("rules", () => {
   });
 });
 
+describe("a new rule", () => {
+  it("that is there already is refused, also twice at once; one that differs in anything is added", async () => {
+    const cpl = { kind: "cpl_above", threshold: 40, scope: "account:801", channels: ["email", "slack"] };
+    const twice = await Promise.all([rule(cpl), rule(cpl)]);
+    expect(twice.filter((r) => r.ok)).toHaveLength(1);
+    expect(twice.find((r) => !r.ok)).toEqual({ ok: false, error: "alert_rule_exists" });
+    expect(await rule({ ...cpl, channels: ["slack", "email"] })).toEqual({ ok: false, error: "alert_rule_exists" });
+    for (const other of [{ scope: "all" }, { scope: "account:802" }, { threshold: 40.5 }, { windowDays: 7 }, { channels: ["email"] }, { active: false }, { kind: "spend_no_leads" }]) expect(await rule({ ...cpl, ...other }), JSON.stringify(other)).toEqual({ ok: true });
+    expect(await rule({ ...cpl, scope: "all" })).toEqual({ ok: false, error: "alert_rule_exists" });
+  });
+});
+
 describe("evaluation", () => {
   it("opens one alert per rule and subject, queues its notifications once, and resolves it when the condition stops", async () => {
     await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");

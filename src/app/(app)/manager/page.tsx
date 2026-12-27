@@ -14,7 +14,7 @@ import { withoutQueryValues } from "@/lib/db";
 import { briefOfBuild } from "@/lib/manager/builder";
 import { offerFor } from "@/lib/manager/offer";
 import { managerAccounts } from "@/lib/manager/view";
-import { autopilotAllowed, managerRules } from "@/lib/manager/settings";
+import { autopilotAllowed, managerRules, teamAutopilot } from "@/lib/manager/settings";
 import { requireMember } from "@/lib/session";
 import { OfferTab } from "./offer-tab";
 import { PlanTab } from "./plan-tab";
@@ -90,7 +90,7 @@ export default async function ManagerPage({ searchParams }: { searchParams: Prom
         {tab === "settings" && (
           <SettingsTab
             accounts={accounts}
-            allowed={await autopilotAllowed()}
+            team={await teamAutopilot()}
             rules={await managerRules()}
             ai={{ ...(await aiTextStatus()), defaults: DEFAULT_MODELS, suggestions: MODEL_SUGGESTIONS }}
           />

@@ -85,7 +85,12 @@ export function RuleForm({
           if (!result.ok) return setError(errorText(result.error));
           toast({ title: rule ? t("form.saved") : t("form.created") });
           if (rule) return router.replace("/alerts");
-          setThreshold(String(defaults[kind] ?? ""));
+          // Empty, so that another press adds nothing.
+          setScope("all");
+          setThreshold("");
+          setWindowDays(7);
+          setSendBy(["email"]);
+          setActive(true);
           router.refresh();
         });
       }}

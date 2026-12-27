@@ -162,11 +162,11 @@ export async function changeReport(memberId: string, id: string, version: number
 }
 
 /** The AI's draft for the report as it was at `version`; once somebody changed it, what was written for it is dropped. */
-export async function draftFor(memberId: string, id: string, version: number, deps?: Parameters<typeof draftComment>[3]): Promise<Result<{ comment: string; version: number }>> {
+export async function draftFor(memberId: string, id: string, version: number, key: string, deps?: Parameters<typeof draftComment>[4]): Promise<Result<{ comment: string; version: number }>> {
   const row = await reportFor(id);
   if (!row) return notFound;
   if (row.version !== version) return { ok: false, error: "report_draft_stale" };
-  const draft = await draftComment(memberId, row.frozen, row, deps);
+  const draft = await draftComment(memberId, row.frozen, row, key, deps);
   if (!draft.ok) return draft;
   return (await reportFor(id))?.version === version ? { ...draft, version } : { ok: false, error: "report_draft_stale" };
 }

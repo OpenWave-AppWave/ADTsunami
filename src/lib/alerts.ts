@@ -1,4 +1,4 @@
-import { and, type AnyColumn, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, type AnyColumn, arrayContained, arrayContains, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { accountEvent, adAccount, alert, type AlertChannel, type AlertKind, alertRule, type AlertSubjectType, appSetting, campaign, notification, user } from "@/db/schema";
 import type { AlertFacts } from "@/lib/alert-messages";
 import { costAbove, type Firing, frequencyAbove, lifetimeBudgetEnding, parseRule, spendCapUsed, spendWithoutLeads } from "@/lib/alert-rules";
@@ -109,6 +109,25 @@ export async function saveRule(memberId: string, id: string | null, input: unkno
       const [changed] = await tx.update(alertRule).set(values).where(eq(alertRule.id, id)).returning({ id: alertRule.id });
       if (!changed) return { ok: false, error: "not_found" };
     } else {
+      // One at a time, so that two at once do not both find none. The same rule twice only alerts twice.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('alert_rule_new'))`);
+      const { kind, threshold, windowDays, channels, active } = values;
+      const [same] = await tx
+        .select({ id: alertRule.id })
+        .from(alertRule)
+        .where(
+          and(
+            eq(alertRule.kind, kind),
+            scopeAccountId ? eq(alertRule.scopeAccountId, scopeAccountId) : isNull(alertRule.scopeAccountId),
+            scopeCampaignId ? eq(alertRule.scopeCampaignId, scopeCampaignId) : isNull(alertRule.scopeCampaignId),
+            eq(alertRule.threshold, threshold),
+            eq(alertRule.windowDays, windowDays),
+            arrayContains(alertRule.channels, channels),
+            arrayContained(alertRule.channels, channels),
+            eq(alertRule.active, active),
+          ),
+        );
+      if (same) return { ok: false, error: "alert_rule_exists" };
       await tx.insert(alertRule).values({ ...values, createdById: memberId });
     }
     await tx.insert(accountEvent).values({ type: id ? "alert_rule_updated" : "alert_rule_created", actorId: memberId, detail: ruleDetail(values) });

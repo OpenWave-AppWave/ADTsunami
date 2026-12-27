@@ -256,11 +256,17 @@ describe("the picture", () => {
     const { id } = await withPicture();
     const prompts: string[] = [];
     const start = async (_key: string, { prompt }: { prompt: string }) => (prompts.push(prompt), { ok: true as const, value: null });
+    const key = randomUUID();
     const order = { modelId: "google:gemini-nano-banana@3", format: "square" as const, count: 1, concept: "Ogród 2 o zachodzie", onImageText: "Bez pracy" };
-    expect((await orderPictures(id, memberId, order, { start })).ok).toBe(true);
+    const first = await orderPictures(id, memberId, { ...order, count: 2, key }, { start });
+    expect(first).toMatchObject({ ok: true, imageIds: [expect.any(String), expect.any(String)] });
+    // The same order again, its answer lost or its button pressed once too often: nothing more is sent, or paid.
+    const again = await orderPictures(id, memberId, { ...order, count: 2, key }, { start });
+    expect(again.ok && [...again.imageIds].sort()).toEqual(first.ok && [...first.imageIds].sort());
+    expect(prompts).toHaveLength(2);
     expect((await opened(id)).versions).toHaveLength(1);
-    expect((await orderPictures(id, memberId, { ...order, concept: "Taras o świcie" }, { start })).ok).toBe(true);
-    expect(prompts[1]).toContain("Taras o świcie");
+    expect((await orderPictures(id, memberId, { ...order, concept: "Taras o świcie", key: randomUUID() }, { start })).ok).toBe(true);
+    expect(prompts[2]).toContain("Taras o świcie");
     const found = await opened(id);
     expect(found.versions[0].pkg.ads[1].image.concept).toBe("Taras o świcie");
     expect(found.flow.pick?.versionId).toBe(found.versions[0].id);

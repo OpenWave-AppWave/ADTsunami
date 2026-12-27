@@ -8,7 +8,7 @@ import { withoutQueryValues } from "@/lib/db";
 import { isLocale } from "@/lib/locale";
 import { auditOffer, saveOffer } from "@/lib/manager/offer";
 import { runPlan } from "@/lib/manager/plan";
-import { createTest, decideTest, saveAutopilot, saveGoal, saveManagerRules, setAutopilotAllowed } from "@/lib/manager/settings";
+import { allowAutopilot, createTest, decideTest, saveAutopilot, saveGoal, saveManagerRules, stopAutopilot } from "@/lib/manager/settings";
 import { applyRecommendation, dismissRecommendation } from "@/lib/manager/view";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
@@ -69,9 +69,16 @@ export async function saveAutopilotAction(id: string, input: unknown) {
   return done(await withoutQueryValues(saveAutopilot(user.id, id, input, (tx) => stillSignedIn(tx, user.id, session.id))));
 }
 
-export async function setAutopilotAllowedAction(enabled: boolean) {
-  const { user } = await requireMember();
-  return done(await withoutQueryValues(setAutopilotAllowed(user.id, enabled)));
+/** Two actions, each with one meaning: pressed twice, "stop" stops. */
+export async function stopAutopilotAction() {
+  const { user, session } = await requireMember();
+  return done(await withoutQueryValues(stopAutopilot(user.id, (tx) => stillSignedIn(tx, user.id, session.id))));
+}
+
+/** `seen`: what the member confirmed. */
+export async function allowAutopilotAction(seen: string) {
+  const { user, session } = await requireMember();
+  return done(await withoutQueryValues(allowAutopilot(user.id, z.string().parse(seen), (tx) => stillSignedIn(tx, user.id, session.id))));
 }
 
 export async function createTestAction(input: unknown) {

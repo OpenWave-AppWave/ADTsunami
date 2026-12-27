@@ -27,6 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 // Types only: the schema module (drizzle) stays out of the browser bundle; the page passes the enum values.
 import type { ContactKind, LeadStage } from "@/db/schema";
+import { useSendingKey } from "@/lib/use-sending-key";
 import { addNoteAction, eraseLeadAction, type LeadChangeInput, logContactAction, setFollowUpAction, updateLeadAction } from "../actions";
 
 type Outcome = { ok: true } | { ok: false; error: string };
@@ -593,13 +594,17 @@ export function LogContactForm({ id, erased, kinds }: { id: string; erased: bool
   const [kind, setKind] = useState<ContactKind>(kinds[0]);
   const [note, setNote] = useState("");
   const guard = useLeaveGuard(note.trim() !== "");
+  const sending = useSendingKey();
   return (
     <form
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (pending) return;
-        run(() => logContactAction(id, kind, erased ? "" : note), t("saved"), () => setNote(""));
+        run(() => logContactAction(id, kind, erased ? "" : note, sending.take(JSON.stringify([kind, note]))), t("saved"), () => {
+          sending.done(JSON.stringify([kind, ""]));
+          setNote("");
+        });
       }}
     >
       <div className="grid gap-1.5">

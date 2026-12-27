@@ -584,20 +584,25 @@ export async function addNote(id: string, who: Actor, body: string, conn: Conn =
   });
 }
 
-/** Logs a contact (FR-007): sets the first contact time once and moves a New lead to Contacted (FR-006). */
-export async function logContact(id: string, who: Actor, kind: ContactKind, note?: string | null, conn: Conn = db): Promise<Result<{ version: number }>> {
+/**
+ * Logs a contact (FR-007): sets the first contact time once and moves a New lead to Contacted (FR-006). `key`: the id of
+ * its row in the history, so that the same contact sent again is not another one.
+ */
+export async function logContact(id: string, who: Actor, kind: ContactKind, note?: string | null, conn: Conn = db, key?: string): Promise<Result<{ version: number }>> {
   const text = note ? toStorable(note.trim(), MAX_NOTE) || null : null;
   if (!CONTACT_KINDS.includes(kind) || !z.uuid().safeParse(id).success) return { ok: false, error: "invalid" };
   return conn.transaction(async (tx) => {
     const [current] = await tx.select().from(lead).where(target(id, who)).for("update");
     if (!current) return { ok: false, error: "not_found" };
     if (current.erasedAt && text) return { ok: false, error: "erased" };
+    const [logged] = key ? await tx.select({ leadId: leadEvent.leadId }).from(leadEvent).where(eq(leadEvent.id, key)) : [];
+    if (logged) return logged.leadId === current.id ? { ok: true, version: current.version } : { ok: false, error: "invalid" };
     const now = new Date();
     const moves = current.stage === "new" && !(await isManaged(tx, id));
     const values: Values = moves ? stageValues(current, "contacted", now) : { firstContactAt: current.firstContactAt ?? now };
     await tx.update(lead).set({ ...values, version: current.version + 1 }).where(eq(lead.id, id));
     await tx.insert(leadEvent).values([
-      { leadId: id, type: "contact", ...by(who), contactKind: kind, body: text, createdAt: now },
+      { id: key, leadId: id, type: "contact", ...by(who), contactKind: kind, body: text, createdAt: now },
       ...(moves ? [{ leadId: id, type: "stage" as const, ...by(who), fromValue: "new", toValue: "contacted", createdAt: now }] : []),
     ]);
     return { ok: true, version: current.version + 1 };

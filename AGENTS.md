@@ -187,6 +187,11 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   the dashboard and the Slack settings show until a message goes out or a webhook is saved anew.
 - Settings somebody could turn against the team (Slack, autopilot, Zernio logins, invites) take `allowed` and ask
   `stillSignedIn` in the transaction that saves them; API writes ask `keyStillWorks` in theirs.
+- A button or switch that stops spending or sending never becomes, at the same place after its success, one that starts it
+  without a question. An action says what it wants (`stopAutopilotAction`, `allowAutopilotAction`), never the opposite of what is;
+  a start that waited in a dialog carries what the member saw, and the server refuses it once that no longer holds.
+- What must not happen twice (a contact, a paid order) is known to the server by the key of its sending (`useSendingKey`)
+  or refused by a condition in the database; a button that is blocked while it works is not enough.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field

@@ -22,7 +22,9 @@ import { chosenAtOrder, type Flow } from "@/lib/ad-generator/steps";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { useSendingKey } from "@/lib/use-sending-key";
 import { choosePictureAction, chooseVideoAction, takeAdPictureAction } from "./actions";
+import { unanswered } from "./live";
 import { type AiBlock, AiNotice, Fold, StepBar, useGo } from "./parts";
 
 // Product names, the same in every language.
@@ -71,6 +73,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
   const [orderError, setOrderError] = useState<string | null>(null);
   const [live, setLive] = useState<Record<string, { status: BriefImage["status"]; error: string | null }>>({});
   const [ordering, startOrdering] = useLongTask();
+  const sending = useSendingKey();
   const [taking, startTaking] = useLongTask();
   const [saving, startSaving] = useLongTask();
   const [going, go] = useGo();
@@ -125,8 +128,15 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
       setChosen(chosenAtOrder(chosen, current, videos));
       setOrdered([]);
       const before = picks.current;
-      const result = await runLong("orderPictures", id, { modelId: model, format: shape, count, concept, onImageText: words });
-      if (!result.ok) return setOrderError(errorText(result.error));
+      const wanted = { modelId: model, format: shape, count, concept, onImageText: words };
+      const what = JSON.stringify(wanted);
+      const result = await runLong("orderPictures", id, { ...wanted, key: sending.take(what) });
+      if (!result.ok) {
+        // Without an answer it may have gone through.
+        if (!unanswered(result)) sending.drop();
+        return setOrderError(errorText(result.error));
+      }
+      sending.done(what);
       if (picks.current === before) setOrdered(result.imageIds);
       router.refresh();
     });

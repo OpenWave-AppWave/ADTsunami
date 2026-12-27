@@ -290,8 +290,15 @@ test("a company is followed and read by itself, its first ads are no news, and t
   await expect(mail).toBeChecked();
   await mail.click();
   await expect.poll(() => value(`select library_news from member_preference where user_id = (select id from "user" where email = '${member.email}');`)).toBe("f");
+  // Pressed once more it asks, and stays off.
+  await mail.click();
+  await page.getByRole("alertdialog", { name: t.news.askTitle }).getByRole("button", { name: en.common.cancel, exact: true }).click();
   await page.reload();
   await expect(mail).not.toBeChecked();
+  await mail.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: t.news.turnOn, exact: true }).click();
+  await expect(mail).toBeChecked();
+  await expect.poll(() => value(`select library_news from member_preference where user_id = (select id from "user" where email = '${member.email}');`)).toBe("t");
 });
 
 test("a failed reading can be tried again once the cause is gone", async () => {

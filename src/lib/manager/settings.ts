@@ -1,12 +1,13 @@
+import { createHash } from "node:crypto";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adAccount, adAccountGoal, AUTOPILOT_ACTIONS, managerAutopilot, managerRecommendation, managerTest, TEST_VARIABLES } from "@/db/schema";
+import { accountEvent, ad, adAccount, adAccountGoal, appSetting, AUTOPILOT_ACTIONS, managerAutopilot, managerRecommendation, managerTest, TEST_VARIABLES, user } from "@/db/schema";
 import { accessFor } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { DEFAULT_MANAGER_RULES, DISMISSED_DAYS, type ManagerRules, managerRulesSchema } from "@/lib/manager/engine";
 import { addDays, localTime } from "@/lib/report-period";
-import { actorIsActive, type Allowed, type Result } from "@/lib/team";
+import { actorIsActive, type Allowed, type Result, type Tx } from "@/lib/team";
 
 // Feature 019: what members set for the AI manager (goals, thresholds, autopilot, the test log). Every change is one
 // transaction with its `account_event`.
@@ -107,13 +108,15 @@ export const autopilotInput = z.object({
   maxStepPct: z.number().int().min(5).max(30),
   cooldownDays: z.number().int().min(1).max(14),
   maxChangesPerDay: z.number().int().min(1).max(20),
+  /** Other actions and caps for an autopilot that is on: they never turn on one that was stopped meanwhile. */
+  onlyIfOn: z.boolean().default(false),
 });
 
 export async function saveAutopilot(memberId: string, accountId: unknown, input: unknown, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {
   const account = await trackedAccount(accountId);
   const parsed = autopilotInput.safeParse(input);
   if (!account || !parsed.success) return invalid;
-  const p = parsed.data;
+  const { onlyIfOn, ...p } = parsed.data;
   if (p.enabled) {
     if (!p.actions.length) return invalid;
     if ((await accessFor(account.id)) !== "ok") return { ok: false, error: "no_write_permission" };
@@ -125,6 +128,7 @@ export async function saveAutopilot(memberId: string, accountId: unknown, input:
     if (p.enabled && (!goal?.targetCpl || !goal.dailySpendCap || !goal.weeklySpendCap)) return { ok: false, error: "autopilot_needs_goals" };
     const [before] = await tx.select({ enabled: managerAutopilot.enabled }).from(managerAutopilot).where(eq(managerAutopilot.adAccountId, account.id)).for("update");
     const turnedOn = p.enabled && !before?.enabled;
+    if (turnedOn && onlyIfOn) return { ok: false, error: "autopilot_off" };
     const values = {
       ...p,
       ...(turnedOn && { enabledById: memberId, enabledAt: new Date(), stoppedOn: null, stopReason: null }),
@@ -144,17 +148,48 @@ export async function saveAutopilot(memberId: string, accountId: unknown, input:
 const globalStored = z.object({ enabled: z.boolean() });
 
 /** The team's switch over every autopilot (default on: allowed). */
-export async function autopilotAllowed() {
-  return (await readSetting("manager_autopilot_global", globalStored))?.enabled ?? true;
+export async function autopilotAllowed(conn: Tx | typeof db = db) {
+  return (await readSetting("manager_autopilot_global", globalStored, conn))?.enabled ?? true;
 }
 
-export async function setAutopilotAllowed(memberId: string, enabled: boolean): Promise<Result> {
-  if (typeof enabled !== "boolean") return invalid;
-  await db.transaction(async (tx) => {
-    await writeSetting(tx, "manager_autopilot_global", { enabled }, memberId);
-    await tx.insert(accountEvent).values({ type: enabled ? "autopilot_on" : "autopilot_off", actorId: memberId, detail: "team" });
-  });
+/** The team's switch as a member sees it: who set it last, the accounts whose autopilot is on (they start with the permission), and `seen`, which stands for all of it. */
+export async function teamAutopilot(conn: Tx | typeof db = db) {
+  const [last] = await conn.select({ at: appSetting.updatedAt, by: user.name }).from(appSetting).leftJoin(user, eq(user.id, appSetting.updatedById)).where(eq(appSetting.name, "manager_autopilot_global"));
+  const on = await conn
+    .select({ id: adAccount.id, name: adAccount.name, actions: managerAutopilot.actions, maxStepPct: managerAutopilot.maxStepPct, maxChangesPerDay: managerAutopilot.maxChangesPerDay })
+    .from(managerAutopilot)
+    .innerJoin(adAccount, and(eq(adAccount.id, managerAutopilot.adAccountId), eq(adAccount.tracked, true)))
+    .where(eq(managerAutopilot.enabled, true))
+    .orderBy(adAccount.name, adAccount.id);
+  const seen = createHash("sha256").update(JSON.stringify([last?.at.getTime(), on])).digest("hex");
+  return { allowed: await autopilotAllowed(conn), by: last?.by ?? null, at: last?.at ?? null, on, seen };
+}
+export type TeamAutopilot = Awaited<ReturnType<typeof teamAutopilot>>;
+
+async function setTeamAutopilot(tx: Tx, memberId: string, enabled: boolean): Promise<Result> {
+  await writeSetting(tx, "manager_autopilot_global", { enabled }, memberId);
+  await tx.insert(accountEvent).values({ type: enabled ? "autopilot_on" : "autopilot_off", actorId: memberId, detail: "team" });
   return { ok: true };
+}
+const lockTeamAutopilot = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('manager_autopilot_global'))`);
+
+/** Stops every autopilot. Said again it stops again: a permission somebody is about to confirm no longer counts. */
+export async function stopAutopilot(memberId: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {
+  return db.transaction(async (tx) => {
+    await lockTeamAutopilot(tx);
+    return (await allowed(tx)) ? setTeamAutopilot(tx, memberId, false) : { ok: false, error: "unauthorized" };
+  });
+}
+
+/** Allows autopilot again, only while everything still stands as the member saw it (`seen` of `teamAutopilot`). */
+export async function allowAutopilot(memberId: string, seen: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {
+  return db.transaction(async (tx) => {
+    await lockTeamAutopilot(tx);
+    if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
+    const now = await teamAutopilot(tx);
+    if (now.allowed) return { ok: true };
+    return now.seen === seen ? setTeamAutopilot(tx, memberId, true) : { ok: false, error: "autopilot_changed" };
+  });
 }
 
 // ---- Test log

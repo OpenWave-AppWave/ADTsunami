@@ -350,12 +350,17 @@ export const pictureOrder = z.strictObject({
   /** What the picture shows and the words on it, as the member left them. */
   concept: z.string().trim().min(1).max(1200),
   onImageText: z.string().trim().max(120),
+  /** The same order again brings the pictures there are. */
+  key: z.uuid({ version: "v4" }),
 });
 
 /** Orders pictures for the picked text; another idea for them is kept as a correction of the text's version. */
 export async function orderPictures(id: string, memberId: string, order: z.infer<typeof pictureOrder>, deps: Parameters<typeof startImages>[6] = {}): Promise<Result<{ imageIds: string[] }>> {
   const picked = await pickedText(id);
   if (!picked) return notFound;
+  const tasks = Array.from({ length: order.count }, (_, i) => `${order.key.slice(0, -1)}${i}`);
+  const sent = await db.select({ id: adImage.id }).from(adImage).where(and(eq(adImage.briefId, id), inArray(adImage.taskUuid, tasks)));
+  if (sent.length) return { ok: true, imageIds: sent.map((image) => image.id) };
   const { pick, version, goal } = picked;
   const { image } = version.pkg.ads[pick.adIndex];
   let { versionId } = pick;
@@ -365,7 +370,7 @@ export async function orderPictures(id: string, memberId: string, order: z.infer
     versionId = made;
     await keepFlow(id, { pick: { ...pick, versionId } }, memberId);
   }
-  return startImages(versionId, pick.adIndex, order.modelId, order.format as Format, order.count, memberId, deps);
+  return startImages(versionId, pick.adIndex, order.modelId, order.format as Format, order.count, memberId, deps, tasks);
 }
 
 /** The text an ad goes on with, its version, and the ad's goal and language. */
