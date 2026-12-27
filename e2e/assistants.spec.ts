@@ -114,6 +114,12 @@ test("cancelling tells the assistant, a new password does not lose the way, and 
   await expect(page.getByRole("heading", { name: "The assistant was not connected" })).toBeVisible();
   await page.goto(url);
   const theirs = page.url();
+  // Opened again after its 10 minutes, the question is not shown any more: its answer would be refused.
+  const late = new URL(theirs);
+  late.searchParams.set("exp", String(Math.floor(Date.now() / 1000) - 1));
+  await page.goto(late.href);
+  await expect(page.getByText("The request was incomplete or is no longer valid. Start again from the assistant.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect" })).toHaveCount(0);
   const other = await newUserPage(browser);
   await signIn(other, createMember("assistant3"));
   await other.goto(theirs);
