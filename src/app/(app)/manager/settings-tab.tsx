@@ -258,6 +258,7 @@ const ACTIONS = ["pause_ad", "scale_budget", "cut_budget"] as const;
 
 function AutopilotForm({ account: a, held }: { account: ManagerAccount; held: boolean }) {
   const t = useTranslations("manager.settings.autopilot");
+  const waits = useTranslations("manager.settings.team.waits");
   const tk = useTranslations("manager.kinds");
   const common = useTranslations("common");
   const format = useFormatter();
@@ -336,7 +337,7 @@ function AutopilotForm({ account: a, held }: { account: ManagerAccount; held: bo
         </div>
         <p className="max-w-prose text-sm text-text-secondary">{t("body")}</p>
       </div>
-      {a.access !== "ok" && <p className="text-sm text-warning">{t("readOnly")}</p>}
+      {a.access !== "ok" && <p className="text-sm text-warning">{a.access === "unavailable" ? waits("connection") : t("readOnly")}</p>}
       {a.access === "ok" && !ready && <p className="text-sm text-warning">{t("needsGoals")}</p>}
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">{t("actions")}</legend>

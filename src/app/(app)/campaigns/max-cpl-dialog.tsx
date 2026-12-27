@@ -126,8 +126,9 @@ export function MaxCplDialog({ id, name, currency, open, onClose, opener }: Dial
                 <p className="figure text-2xl">{max > 0 ? money(max) : "—"}</p>
                 <p className="figure text-xs text-muted-foreground">{max > 0 ? t("formula", { value: money(customerValue), share: percent(marketingPct), rate: percent(closeRate) }) : t(complete ? "tooSmall" : "fill")}</p>
               </div>
-              <label className="flex cursor-pointer items-start gap-3 text-sm has-disabled:cursor-not-allowed">
-                <Checkbox className="mt-0.5" checked={notify || byHand} disabled={pending || byHand} onChange={(e) => setNotify(e.target.checked)} />
+              <label className={cn("flex cursor-pointer items-start gap-3 text-sm", byHand && "cursor-not-allowed")}>
+                {/* Locked, yet within reach of the keyboard: the label read out with it says why. */}
+                <Checkbox className={cn("mt-0.5", byHand && "cursor-not-allowed checked:bg-disabled")} checked={notify || byHand} disabled={pending} aria-disabled={byHand || undefined} onChange={(e) => !byHand && setNotify(e.target.checked)} />
                 <span className="grid gap-0.5">
                   {t("notify")}
                   <span className="text-xs text-muted-foreground">{t(byHand ? "notifyByHand" : "notifyHelp")}</span>
