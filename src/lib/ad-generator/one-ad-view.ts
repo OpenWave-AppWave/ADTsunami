@@ -170,6 +170,3 @@ export type OneAdActions = {
   /** "Dodaj następną": the created ad's texts, pictures and settings as the next draft of its ad set, without its name. */
   nextOneAd: (id: string) => Promise<Result<{ ad: OneAd }>>;
 };
-
-/** The screen of an ad set, or of one draft in it (the list of ads links there: `AdRow.adsetId`). */
-export const oneAdLink = (adsetId: string, draft?: string) => `/campaigns/new-ad/${adsetId}${draft ? `?ad=${draft}` : ""}`;
