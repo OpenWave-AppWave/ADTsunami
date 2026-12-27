@@ -7,6 +7,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { publishForPage } from "@/lib/ad-publish";
+import { publishActs } from "@/lib/ad-publish-plan";
 import { adsManagerUrl } from "@/lib/ads-manager-url";
 import { errorText } from "@/lib/error-text";
 import { oneAdLink } from "@/lib/new-ad-link";
@@ -23,15 +24,17 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
   const { plan, state, briefId } = detail;
   const ad = detail.objects.find((o) => o.type === "ad");
   const { work, madeBy } = detail;
-  const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
-  const reason = detail.errorCode && errorText(all, detail.errorCode, "oneAd");
+  const acts = publishActs(detail);
+  // It holds the draft and there is no ad yet: its job is open.
+  const open = acts.next && !ad;
+  const waiting = open || detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
+  const code = detail.errorCode ?? (open ? "publish_waiting" : null);
+  const reason = code && errorText(all, code, "oneAd");
   const paused = [...detail.above, ...detail.objects].some((o) => o.status === "paused");
   // What stands at Meta is not what was sent: nobody switches it on from here. Not read back yet is only said.
   const differs = state === "created" && detail.errorCode === "creative_differs";
   const made = state === "created" && !work;
-  const stopped = !work && state !== "created" && state !== "deleted";
-  const redo = detail.continueRefused !== null || detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
-  const unsure = detail.errorCode === "outcome_unknown" || detail.errorCode === "change_unknown";
+  const unknown = detail.errorCode === "outcome_unknown" && !work;
   const list = `/campaigns?${new URLSearchParams({ account: detail.adAccountId, level: "ad", adset: adsetId })}`;
   return (
     <div className="grid items-start gap-x-10 gap-y-10 @2xl/main:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] @5xl/main:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
@@ -49,9 +52,10 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
         ) : (
           <div className="grid justify-items-start gap-2">
             <h2 id="one-ad-result" className="text-base font-medium">
-              {t(`states.${state === "created" ? (paused ? "created" : "on") : waiting ? "waiting" : state === "deleted" ? "deleted" : "failed"}`)}
+              {t(`states.${state === "created" ? (paused ? "created" : "on") : waiting ? "waiting" : state === "deleted" ? "deleted" : unknown ? "unknown" : "failed"}`)}
             </h2>
             {state === "created" && !differs && <p className="max-w-prose text-sm text-text-secondary">{t(paused ? "createdHelp" : "onHelp")}</p>}
+            {(state === "failed" || state === "running") && !reason && <p className="max-w-prose text-sm text-text-secondary">{t("failedHelp")}</p>}
             {ad && <Badge variant={ad.status === "active" ? "success" : "neutral"}>{all(`changes.values.${ad.status}`)}</Badge>}
           </div>
         )}
@@ -60,8 +64,8 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
             {reason}
           </p>
         )}
-        {differs && made && ad && (
-          <a href={adsManagerUrl(detail.adAccountId, "ad", ad.id)} target="_blank" rel="noopener noreferrer" className={link}>
+        {((differs && made) || unknown) && (
+          <a href={ad ? adsManagerUrl(detail.adAccountId, "ad", ad.id) : adsManagerUrl(detail.adAccountId, "adset", adsetId)} target="_blank" rel="noopener noreferrer" className={link}>
             {all("publish.result.openAdsManager")}
             <span className="sr-only"> {all("publish.result.opensNewTab")}</span>
           </a>
@@ -77,22 +81,23 @@ export async function Result({ detail, adsetId }: { detail: Detail; adsetId: str
           </div>
         )}
         {made && detail.access !== "ok" && <ChangeNotice access={detail.access} />}
-        {stopped && (
+        {!made && !work && (
           <>
-            {/* Only while nothing holds the draft: else its address leads back here. */}
-            {briefId && !unsure && madeBy === null && (
-              <Link href={oneAdLink(adsetId, briefId)} className={buttonVariants({ variant: "secondary" })}>
-                {t("back")}
-              </Link>
-            )}
-            {madeBy !== null && madeBy !== detail.id && (
-              <Link href={`${oneAdLink(adsetId)}?made=${madeBy}`} className={buttonVariants({ variant: "secondary" })}>
-                {t("seeMade")}
-              </Link>
-            )}
-            {/* Nobody can finish it, so the draft goes on from here. */}
-            {briefId && madeBy === detail.id && (redo || unsure) && <NextAd id={briefId} publish={detail.id} adsetId={adsetId} />}
-            <PublishActions id={detail.id} joined="adset" canContinue={!redo && !unsure} canDelete={detail.objects.length > 0} />
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {/* Only while nothing holds the draft: else its address leads back here. */}
+              {briefId && acts.fields && (
+                <Link href={oneAdLink(adsetId, briefId)} className={buttonVariants({ variant: "secondary" })}>
+                  {t("back")}
+                </Link>
+              )}
+              {briefId && acts.next && <NextAd id={briefId} publish={detail.id} adsetId={adsetId} />}
+              {madeBy !== null && madeBy !== detail.id && (
+                <Link href={`${oneAdLink(adsetId)}?made=${madeBy}`} className={buttonVariants({ variant: "secondary" })}>
+                  {t("seeMade")}
+                </Link>
+              )}
+            </div>
+            <PublishActions id={detail.id} joined="adset" canContinue={acts.canContinue} canDelete={acts.canDelete} />
           </>
         )}
         <Link href={`/generator/publish/${detail.id}`} className={link}>

@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { changeHistory } from "@/lib/ad-changes";
 import { publishForPage } from "@/lib/ad-publish";
+import { publishActs } from "@/lib/ad-publish-plan";
 import { adsManagerUrl } from "@/lib/ads-manager-url";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
@@ -51,12 +52,10 @@ export default async function PublishResultPage({ params }: Props) {
   const live = work !== null;
   // Nothing went wrong: Meta or Zernio is still working on it.
   const waiting = detail.errorCode === "video_processing" || detail.errorCode === "publish_waiting";
-  const stopped = detail.state === "running" && !live;
   // What only a new summary can go on from: an ad set that changed, an ad Zernio may have left parts of, or a summary somebody else confirmed or that is too old.
   const needsSummary = detail.errorCode === "adset_changed" || detail.errorCode === "publish_parts_left";
-  // `change_unknown`: its deletion had no answer, so nothing more goes into what may be gone.
-  const unfinished = !live && ((detail.state === "failed" && detail.errorCode !== "outcome_unknown" && detail.errorCode !== "change_unknown") || stopped);
-  const refused = unfinished && !needsSummary ? detail.continueRefused : null;
+  const acts = publishActs(detail);
+  const refused = acts.unfinished && !needsSummary ? detail.continueRefused : null;
   const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
   // What stands at Meta is not what was confirmed (feature 035): nobody switches the ad on from here.
   const differs = detail.state === "created" && detail.errorCode === "creative_differs";
@@ -76,6 +75,12 @@ export default async function PublishResultPage({ params }: Props) {
         <p role="alert" className={waiting ? "max-w-prose text-sm text-warning" : "text-sm text-destructive"}>
           {reason}
         </p>
+      )}
+      {!live && detail.errorCode === "outcome_unknown" && (
+        <a href={adsManagerUrl(detail.adAccountId, "adset", plan.adset?.id ?? detail.steps.find((s) => s.step === "adset")?.id ?? null)} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          {t("result.openAdsManager")}
+          <span className="sr-only"> {t("result.opensNewTab")}</span>
+        </a>
       )}
       <ol className="grid gap-4 text-sm">
         {detail.steps.map((s) => (
@@ -100,7 +105,7 @@ export default async function PublishResultPage({ params }: Props) {
         ))}
       </ol>
       {refused && <p className="max-w-prose text-sm text-warning">{errorText(tAll, refused)}</p>}
-      {detail.briefId && unfinished && detail.madeBy === null && (refused || needsSummary) && (
+      {detail.briefId && acts.fields && (refused || needsSummary) && (
         <Link href={`/generator/${detail.briefId}?step=check`} className={linkClass}>
           {t("result.newSummary")}
         </Link>
@@ -108,8 +113,8 @@ export default async function PublishResultPage({ params }: Props) {
       <PublishActions
         id={detail.id}
         joined={plan.adset ? "adset" : plan.campaign.kind === "existing" ? "campaign" : null}
-        canContinue={unfinished && !needsSummary && !refused}
-        canDelete={!live && (detail.state === "failed" || detail.state === "created" || stopped) && objects.length > 0}
+        canContinue={acts.canContinue}
+        canDelete={acts.canDelete}
       />
     </>
   );
@@ -139,9 +144,9 @@ export default async function PublishResultPage({ params }: Props) {
               {t("result.openAd")}
             </Link>
           )}
-          {detail.briefId && !live && (detail.state === "created" || detail.madeBy === null) && (
+          {detail.briefId && (acts.fields || acts.next) && (
             <Link href={`/generator/${detail.briefId}?step=text`} className={buttonVariants({ variant: "secondary" })}>
-              {t(detail.state === "created" ? "result.again" : "result.back")}
+              {t(detail.state === "created" || acts.next ? "result.again" : "result.back")}
             </Link>
           )}
           {detail.state === "created" && (

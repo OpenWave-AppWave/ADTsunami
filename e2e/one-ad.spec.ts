@@ -464,7 +464,8 @@ test("an ad Meta shows with another form than was confirmed is not switched on f
     set(`state = 'failed', error_code = '${code}', running_until = null, progress = jsonb_build_object('ad', jsonb_build_object('change', '${job}', 'job', 'job-1'))`);
     await page.goto(draft);
     await expect(page).toHaveURL(result);
-    await expect(button(en.publish.result.continue)).toBeVisible();
+    await expect(page.getByRole("heading", { name: t.result.states.waiting })).toBeVisible();
+    for (const press of [en.publish.result.continue, t.result.another]) await expect(button(press)).toBeVisible();
     await expect(back).toHaveCount(0);
   }
 

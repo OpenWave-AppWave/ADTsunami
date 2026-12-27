@@ -1580,10 +1580,12 @@
         "on": "The ad is on",
         "waiting": "Meta is still working on it",
         "failed": "The ad was not created to the end",
+        "unknown": "Nobody knows whether the ad was created",
         "deleted": "The ad was deleted"
       },
       "createdHelp": "It spends nothing. Turn it on now or later in the ad set.",
       "onHelp": "It shares the budget with the other ads of the ad set.",
+      "failedHelp": "The creation stopped before the end. Nothing is spent while the ad is not turned on.",
       "switchOn": "Turn on ad",
       "another": "Add another",
       "seeAdset": "See it in the ad set",
@@ -1622,6 +1624,7 @@
       "currency_unknown": "The account's currency could not be confirmed. Refresh the connection in Integrations and try again.",
       "creative_differs": "The ad was created paused, but Meta shows it differently from what we sent. Check it in Ads Manager before you turn it on.",
       "creative_unread": "The ad was created paused, but Meta did not show it to us yet, so we could not check that it is what you confirmed. Look at it in the ad set before you turn it on.",
+      "outcome_unknown": "Meta did not answer in time. Check in Ads Manager whether this ad is there before you make it again. Otherwise there may be two.",
       "network": "No answer arrived, so we do not know whether it worked. Check your connection and try again: the same press is not charged twice."
     }
   },

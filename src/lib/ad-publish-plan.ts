@@ -510,3 +510,24 @@ export function zernioBody(step: PublishStep, plan: PublishPlan, progress: Progr
  */
 export const publishWork = ({ state, runningUntil }: { state: "running" | "created" | "failed" | "deleted"; runningUntil: Date | null }, now = new Date()): "making" | "working" | null =>
   state === "deleted" || runningUntil === null || runningUntil <= now ? null : state === "running" ? "making" : "working";
+
+// The ad may be there, only partly, or for something that changed: nothing more is sent under this publish.
+const ENDED = ["outcome_unknown", "change_unknown", "publish_parts_left", "adset_changed"];
+type Publish = { id: string; state: "running" | "created" | "failed" | "deleted"; errorCode: string | null; continueRefused: string | null; objects: unknown[]; work: "making" | "working" | null; madeBy: string | null };
+/**
+ * What a member can do at a publish, the same on both result pages (its states stand in ad-publish.db.test.ts). While
+ * somebody works on it, nothing. `fields`: its draft is free, so a link to it does not lead back here. `next`: it holds the
+ * draft, which goes on with "Add another". One of the two is always there for an ad of one screen.
+ */
+export function publishActs({ id, state, errorCode, continueRefused, objects, work, madeBy }: Publish) {
+  const idle = work === null;
+  const unfinished = idle && (state === "failed" || state === "running") && !ENDED.includes(errorCode ?? "");
+  return {
+    /** It could be finished, though maybe not by this member (`continueRefused`). */
+    unfinished,
+    canContinue: unfinished && continueRefused === null && (madeBy === null || madeBy === id),
+    canDelete: idle && state !== "deleted" && objects.length > 0,
+    fields: idle && madeBy === null,
+    next: idle && madeBy === id,
+  };
+}

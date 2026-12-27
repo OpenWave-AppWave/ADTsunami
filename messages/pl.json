@@ -1580,10 +1580,12 @@
         "on": "Reklama jest włączona",
         "waiting": "Meta jeszcze nad nią pracuje",
         "failed": "Reklama nie powstała do końca",
+        "unknown": "Nie wiadomo, czy reklama powstała",
         "deleted": "Reklama została usunięta"
       },
       "createdHelp": "Nic nie wydaje. Włącz ją teraz albo później w zestawie.",
       "onHelp": "Dzieli budżet z innymi reklamami w zestawie.",
+      "failedHelp": "Tworzenie zatrzymało się przed końcem. Nic nie wydaje pieniędzy, dopóki reklama nie jest włączona.",
       "switchOn": "Włącz reklamę",
       "another": "Dodaj następną",
       "seeAdset": "Zobacz w zestawie",
@@ -1622,6 +1624,7 @@
       "currency_unknown": "Nie udało się potwierdzić waluty konta. Odśwież połączenie w Integracjach i spróbuj ponownie.",
       "creative_differs": "Reklama powstała wstrzymana, ale Meta pokazuje ją inaczej, niż ją wysłaliśmy. Sprawdź ją w Menedżerze reklam, zanim ją włączysz.",
       "creative_unread": "Reklama powstała wstrzymana, ale Meta jeszcze nam jej nie pokazała, więc nie sprawdziliśmy, czy jest taka, jaką potwierdzono. Obejrzyj ją w zestawie, zanim ją włączysz.",
+      "outcome_unknown": "Meta nie odpowiedziała na czas. Sprawdź w Menedżerze reklam, czy ta reklama tam jest, zanim zrobisz ją jeszcze raz. Inaczej mogą powstać dwie.",
       "network": "Nie dostaliśmy odpowiedzi, więc nie wiemy, czy to się udało. Sprawdź połączenie i spróbuj ponownie: to samo naciśnięcie nie policzy się dwa razy."
     }
   },

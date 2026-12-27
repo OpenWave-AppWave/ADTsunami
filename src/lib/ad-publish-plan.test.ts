@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
-import { buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishSteps, publishWork, zernioBody, zonedMidnight } from "./ad-publish-plan";
+import { buildPlan, leftNothing, missingAcknowledgements, nativeBody, publishInput, type PublishInput, type PublishPlan, publishActs, publishSteps, publishWork, zernioBody, zonedMidnight } from "./ad-publish-plan";
 import { adsManagerUrl } from "./ads-manager-url";
 import { assertWriteAllowed, writeRequest } from "./ads-http";
 
@@ -500,3 +500,40 @@ it.each([
   ["running", "2026-12-27T11:59:59Z", null],
   ["failed", null, null],
 ] as const)("a %s publish with its lease until %s: %s", (state, until, work) => expect(publishWork({ state, runningUntil: until && new Date(until) }, new Date("2026-12-27T12:00:00Z"))).toBe(work));
+
+describe("publishActs", () => {
+  type Publish = Parameters<typeof publishActs>[0];
+  // state, code, work, holds the draft, refused, something made | what stands on the page
+  const rows: [Publish["state"], string | null, Publish["work"], boolean, string | null, boolean, string][] = [
+    ["running", null, "making", true, null, false, ""],
+    ["running", null, null, false, null, false, "continue fields"],
+    ["running", null, null, false, "publish_too_old", false, "fields"],
+    ["running", null, null, true, null, false, "continue next"],
+    ["running", null, null, true, null, true, "continue delete next"],
+    ["running", null, null, true, "publish_too_old", true, "delete next"],
+    ["failed", null, null, false, null, false, "continue fields"],
+    ["failed", "video_processing", null, false, null, false, "continue fields"],
+    ["failed", "video_processing", null, false, "publish_too_old", false, "fields"],
+    ["failed", "publish_waiting", null, true, null, false, "continue next"],
+    ["failed", "zernio_unavailable", null, true, null, false, "continue next"],
+    ["failed", "zernio_unavailable", null, false, "publish_too_old", false, "fields"],
+    ["failed", "outcome_unknown", null, false, null, false, "fields"],
+    ["failed", "publish_parts_left", null, false, null, false, "fields"],
+    ["failed", "adset_changed", null, false, null, false, "fields"],
+    ["failed", null, null, true, null, true, "continue delete next"],
+    ["failed", "change_unknown", null, true, "publish_too_old", true, "delete next"],
+    ["failed", null, "working", true, null, true, ""],
+    ["created", null, null, true, null, true, "delete next"],
+    ["created", "creative_differs", null, true, "publish_too_old", true, "delete next"],
+    ["created", null, "working", true, null, true, ""],
+    ["deleted", null, null, false, null, false, "fields"],
+    ["deleted", "objects_missing", null, false, "publish_too_old", true, "fields"],
+  ];
+  it.each(rows)("%s, %s, work %s, holds %s, %s, made %s: %s", (state, errorCode, work, holds, continueRefused, made, expected) => {
+    const { canContinue, canDelete, fields, next } = publishActs({ id: "p", state, errorCode, work, madeBy: holds ? "p" : null, continueRefused, objects: made ? [{}] : [] });
+    expect([canContinue && "continue", canDelete && "delete", fields && "fields", next && "next"].filter(Boolean).join(" ")).toBe(expected);
+  });
+  it("another publish holds the draft: neither its fields nor a second ad", () => {
+    expect(publishActs({ id: "p", state: "failed", errorCode: null, work: null, madeBy: "other", continueRefused: null, objects: [] })).toMatchObject({ canContinue: false, fields: false, next: false });
+  });
+});
