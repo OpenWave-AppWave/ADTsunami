@@ -78,10 +78,10 @@ function languageName(names: Intl.DisplayNames, code: FormLocale) {
   return names.of(FORM_LOCALES.filter((l) => l.startsWith(code.slice(0, 2))).length > 1 ? `${language}-${code.slice(3)}` : language) ?? code;
 }
 
-type Props = { pages: BuilderStart["pages"]; copy: BuilderStart["copy"]; /** The member's own language, for a new form. */ locale: FormLocale; aiReady: boolean };
+type Props = { pages: BuilderStart["pages"]; /** The Page to start with. */ page: string | null; /** The ad that waits for the form: it opens again with the new one. */ back: string | null; copy: BuilderStart["copy"]; /** The member's own language, for a new form. */ locale: FormLocale; aiReady: boolean };
 
 /** Builds a lead form: every section beside a live preview, a review, then exactly one write. */
-export function FormBuilder({ pages, copy, locale, aiReady }: Props) {
+export function FormBuilder({ pages, page: asked, back, copy, locale, aiReady }: Props) {
   const t = useTranslations("forms.builder");
   const tf = useTranslations("forms");
   const contactName = useTranslations("generator.prefill");
@@ -94,7 +94,7 @@ export function FormBuilder({ pages, copy, locale, aiReady }: Props) {
   const formElement = useRef<HTMLFormElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
 
-  const [pageId, setPageId] = useState(pages.find((p) => p.id === copy?.pageId)?.id ?? pages[0].id);
+  const [pageId, setPageId] = useState(pages.find((p) => p.id === (copy?.pageId ?? asked))?.id ?? pages[0].id);
   const [draft, setDraft] = useState<Draft>(() => toDraft(copy ? { ...copy.form, name: t("copyName", { name: copy.form.name.slice(0, FORM_LIMITS.name - 20).trimEnd() }) } : emptyForm(locale)));
   const [screen, setScreen] = useState<Screen>("intro");
   // Counts the tries: from the first one on every field says what is wrong with it, and each moves the focus there.
@@ -248,7 +248,7 @@ export function FormBuilder({ pages, copy, locale, aiReady }: Props) {
       if (result.ok) {
         setDone(true);
         toast({ title: t("done", { name: review.form.name }) });
-        router.push("/campaigns/forms");
+        router.push(back ? `${back}${back.includes("?") ? "&" : "?"}form=${result.readBack}` : "/campaigns/forms");
         return;
       }
       // The review ran out: it opens again with the same form, to be confirmed once more.
@@ -550,7 +550,7 @@ export function FormBuilder({ pages, copy, locale, aiReady }: Props) {
             <Button ref={submit} type="submit" pending={checking}>
               {t("check")}
             </Button>
-            <Link href="/campaigns/forms" className={buttonVariants({ variant: "ghost" })}>
+            <Link href={back ?? "/campaigns/forms"} className={buttonVariants({ variant: "ghost" })}>
               {common("cancel")}
             </Link>
           </div>

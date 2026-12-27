@@ -15,33 +15,33 @@ const ANSWER_MS = 5_000;
 export const isActive = (run: RunView | null | undefined): run is RunView & { state: "waiting" | "writing" } => run?.state === "waiting" || run?.state === "writing";
 
 /**
- * What the AI writes for an ad and what is kept of its first steps, asked for again every second while something is
- * written, else now and then. `change` runs what this page changes itself: answers from before it are out of date.
- * `lost`: the server does not answer (no connection, signed out), so what `writing` says of a run may be long over.
+ * Something the server keeps that changes under the page, asked for again every second while it is `busy`, else now and
+ * then. `change` runs what this page changes itself: answers from before it are out of date. `lost`: the server does not
+ * answer (no connection, signed out), so what is shown of a run may be long over.
  */
-export function useWriting(id: string | undefined, initial: Writing | null) {
+export function useLive<T>(url: string | undefined, initial: T | null, isBusy: (now: T | null) => boolean) {
   const router = useRouter();
-  const [writing, setWriting] = useState(initial);
+  const [now, setNow] = useState(initial);
   const [round, setRound] = useState(0);
   const [lost, setLost] = useState(false);
   const missed = useRef(0);
   const changes = useRef(0);
-  const busy = [writing?.details, writing?.texts].some((run) => run && !run.settled);
+  const busy = isBusy(now);
 
   useEffect(() => {
-    if (!id) return;
+    if (!url) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const ask = async () => {
       const asked = changes.current;
-      const response = await fetch(`/api/generator/briefs/${id}/writing`, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
+      const response = await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
       // Deleted: the page says so.
       if (!stopped && response?.status === 404) return router.refresh();
-      const now = response?.ok ? ((await response.json().catch(() => null)) as Writing | null) : null;
+      const answer = response?.ok ? ((await response.json().catch(() => null)) as T | null) : null;
       if (stopped) return;
-      missed.current = now ? 0 : missed.current + 1;
+      missed.current = answer ? 0 : missed.current + 1;
       setLost(missed.current >= UNANSWERED);
-      if (now && asked === changes.current) setWriting(now);
+      if (answer && asked === changes.current) setNow(answer);
       timer = setTimeout(turn, busy ? BUSY_MS : IDLE_MS);
     };
     const turn = () => {
@@ -55,9 +55,9 @@ export function useWriting(id: string | undefined, initial: Writing | null) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", turn);
     };
-  }, [id, busy, round, router]);
+  }, [url, busy, round, router]);
 
-  const change = useCallback(async <T>(work: () => Promise<T>): Promise<T> => {
+  const change = useCallback(async <R>(work: () => Promise<R>): Promise<R> => {
     changes.current += 1;
     try {
       return await work();
@@ -65,7 +65,14 @@ export function useWriting(id: string | undefined, initial: Writing | null) {
       changes.current += 1;
     }
   }, []);
-  return { writing, lost, setWriting, change, askNow: useCallback(() => setRound((n) => n + 1), []) };
+  return { now, lost, setNow, change, askNow: useCallback(() => setRound((n) => n + 1), []) };
+}
+
+const isWriting = (writing: Writing | null) => [writing?.details, writing?.texts].some((run) => run && !run.settled);
+/** What the AI writes for an ad and what is kept of its first steps. */
+export function useWriting(id: string | undefined, initial: Writing | null) {
+  const { now, setNow, ...live } = useLive(id && `/api/generator/briefs/${id}/writing`, initial, isWriting);
+  return { ...live, writing: now, setWriting: setNow };
 }
 
 /** Whether a save ended without the server's answer: what it carried may be kept all the same. */

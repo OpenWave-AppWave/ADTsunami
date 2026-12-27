@@ -110,8 +110,13 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - „Uzupełnij z AI” opisze szczegóły oferty za Ciebie. To, co wpiszesz lub poprawisz, zostaje bez zmian.
 - To, co piszesz, zapisuje się samo. Gdy dwie osoby zmienią to samo pole, aplikacja zapyta, czyje słowa mają zostać.
 - Strona, odbiorcy, formularz i budżet dzienny są już wypełnione na podstawie ostatniej kampanii i celu leadów.
-- Zestaw do kampanii albo reklamę do zestawu dodasz prosto z widoku kampanii. Reklama w istniejącym zestawie dzieli jego
-  budżet, odbiorców i daty.
+- Kolejną reklamę do zestawu robisz na jednym ekranie, otwieranym z widoku kampanii. Wpisz tekst i nagłówek, dodaj obraz
+  i utwórz ją, albo napisz w dwóch zdaniach, co reklamujesz, a AI wypełni puste pola. Strona, formularz, przycisk i adres
+  są już wzięte z najnowszej reklamy zestawu. Reklama dzieli z zestawem budżet, odbiorców i daty.
+- „Inna wersja” pokazuje po kolei teksty, które AI już napisało, bez opłat. Nowe zamawia osobny przycisk z ceną.
+- Parametry śledzenia (UTM) w reklamach prowadzących na stronę: typowy zestaw jednym kliknięciem albo własne, a przed
+  utworzeniem reklamy widzisz cały adres.
+- Zestaw do kampanii dodasz prosto z widoku kampanii.
 - Kampanii o innym celu niż leady nie oceniamy po koszcie leada: nie mają werdyktu ani propozycji wstrzymania.
 - Reklama powstaje w Meta wstrzymana. Nie wydaje pieniędzy, dopóki jej nie włączysz.
 

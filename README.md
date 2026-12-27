@@ -104,8 +104,13 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - "Fill in with AI" describes the offer in detail for you. What you typed or corrected stays as it is.
 - What you type is saved by itself. When two people change the same field, the app asks whose words should stay.
 - The Page, the audience, the form and the daily budget are filled in from your last campaign and your lead goal.
-- Add an ad set to a campaign, or an ad to an ad set, straight from the campaigns view. An ad in an existing ad set
-  shares its budget, audience and dates.
+- One more ad for an ad set takes a single screen, opened from the campaigns view. Type the text and the headline, add a
+  picture and create it, or say in two sentences what you advertise and let the AI fill the empty fields. The Page, the form,
+  the button and the address come from the ad set's newest ad. The ad shares the ad set's budget, audience and dates.
+- "Another version" goes through the texts the AI has already written, at no cost. New ones are a separate button with its price.
+- Tracking parameters (UTM) for ads that lead to a website: the usual set with one press, or your own, and the whole address
+  before you create the ad.
+- Add an ad set to a campaign straight from the campaigns view.
 - Campaigns for another goal than leads are not judged by the cost per lead: no verdict and no proposal to pause them.
 - The ad is created in Meta paused. It spends nothing until you turn it on.
 

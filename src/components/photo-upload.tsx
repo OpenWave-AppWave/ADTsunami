@@ -36,8 +36,10 @@ async function prepared(file: File): Promise<Blob> {
   return promise;
 }
 
-/** Uploads a member's own photo for an ad (feature 022); `place`: the generated ad it belongs to. */
-export function PhotoUpload({ place, disabled, onUploaded }: { place?: { versionId: string; adIndex: number }; disabled?: boolean; onUploaded: (id: string) => void }) {
+type Place = { versionId: string; adIndex: number };
+
+/** Uploads a member's own photo for an ad (feature 022); `place`: the generated ad it belongs to, or what makes it first (null: it could not). */
+export function PhotoUpload({ place, disabled, onUploaded }: { place?: Place | (() => Promise<Place | null>); disabled?: boolean; onUploaded: (id: string) => void }) {
   const t = useTranslations("photoUpload");
   const errorText = useErrorText();
   const id = useId();
@@ -48,7 +50,9 @@ export function PhotoUpload({ place, disabled, onUploaded }: { place?: { version
   const upload = (file: File) =>
     startSending(async () => {
       setError(null);
-      const query = place ? `?${new URLSearchParams({ versionId: place.versionId, adIndex: String(place.adIndex) })}` : "";
+      const at = typeof place === "function" ? await place() : place;
+      if (at === null) return;
+      const query = at ? `?${new URLSearchParams({ versionId: at.versionId, adIndex: String(at.adIndex) })}` : "";
       const response = await fetch(`/api/uploads/photos${query}`, { method: "POST", body: await prepared(file) }).catch(() => null);
       const result = (await response?.json().catch(() => null)) as { ok: true; id: string } | { ok: false; error: string } | null | undefined;
       if (result?.ok) onUploaded(result.id);

@@ -4,7 +4,6 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
-import { AdImage } from "@/components/ad-parts";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { useOwnVideos, VideoCell, VideoUpload } from "@/components/own-videos";
@@ -25,6 +24,7 @@ import { useLongTask } from "@/lib/use-long-task";
 import { useSendingKey } from "@/lib/use-sending-key";
 import { choosePictureAction, chooseVideoAction, takeAdPictureAction } from "./actions";
 import { unanswered } from "./live";
+import { OtherPictures } from "./other-pictures";
 import { type AiBlock, AiNotice, Fold, StepBar, useGo } from "./parts";
 
 // Product names, the same in every language.
@@ -289,32 +289,18 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
           {others.length > 0 && (
             <Fold title={t("others.title")} hint={format.number(others.length)}>
               <p className="max-w-prose text-sm text-text-secondary">{t("others.intro")}</p>
-              <ul className="grid grid-cols-2 gap-3 @xl/main:grid-cols-3 @3xl/main:grid-cols-6">
-                {others.map((ad) => (
-                  <li key={ad.id} className="grid content-start gap-1.5 text-xs">
-                    <AdImage adId={ad.id} image="media" alt="" className="aspect-square h-auto w-full" />
-                    <span className="truncate">{ad.name}</span>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="w-fit"
-                      disabled={taking}
-                      onClick={() =>
-                        startTaking(async () => {
-                          setOrderError(null);
-                          const result = await takeAdPictureAction(id, ad.id);
-                          if (!result.ok) return setOrderError(errorText(result.error));
-                          added(result.id);
-                        })
-                      }
-                    >
-                      {t("others.use")}
-                      <span className="sr-only">: {ad.name}</span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              <OtherPictures
+                others={others}
+                disabled={taking}
+                onTake={(adId) =>
+                  startTaking(async () => {
+                    setOrderError(null);
+                    const result = await takeAdPictureAction(id, adId);
+                    if (!result.ok) return setOrderError(errorText(result.error));
+                    added(result.id);
+                  })
+                }
+              />
             </Fold>
           )}
         </div>

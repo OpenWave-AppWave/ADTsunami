@@ -59,6 +59,8 @@ export default async function PublishResultPage({ params }: Props) {
   const refused = unfinished && !needsSummary ? detail.continueRefused : null;
   const done = detail.steps.filter((s) => s.id).length;
   const adId = detail.state === "created" ? objects.find((o) => o.type === "ad")?.id : undefined;
+  // What stands at Meta is not what was confirmed (feature 035): nobody switches the ad on from here.
+  const differs = detail.state === "created" && detail.errorCode === "creative_differs";
   const linkable = (step: string): step is "campaign" | "adset" | "ad" => step === "campaign" || step === "adset" || step === "ad";
 
   const progress = (
@@ -161,8 +163,13 @@ export default async function PublishResultPage({ params }: Props) {
 
       {detail.state === "created" && (
         <Panel variant="plain" aria-labelledby="publish-activate-title" title={<span id="publish-activate-title">{t("result.activateTitle")}</span>} bodyClassName="grid gap-5">
+          {differs && (
+            <p role="alert" className="max-w-prose text-sm text-warning">
+              {tAll("oneAd.errors.creative_differs")}
+            </p>
+          )}
           <div className="grid max-w-prose gap-1 text-sm text-text-secondary">
-            <p>{t("result.activateIntro")}</p>
+            {!differs && <p>{t("result.activateIntro")}</p>}
             {objects.some((o) => o.status === "active") && (
               <p className={paused.length ? "text-warning" : undefined}>
                 {unsure ? t("result.unsure") : paused.length ? t("result.stillPaused", { levels: paused.map((o) => t(`result.steps.${o.type}`).toLocaleLowerCase()).join(", ") }) : t("result.allOn")}
@@ -171,7 +178,7 @@ export default async function PublishResultPage({ params }: Props) {
             {detail.review && <p className="text-warning">{t(`result.${detail.review}`)}</p>}
             {plan.adset ? <p>{t("result.existingAdset", { name: plan.adset.name, campaign: plan.campaign.name })}</p> : plan.campaign.kind === "existing" && <p>{t("result.existingCampaign", { name: plan.campaign.name })}</p>}
           </div>
-          {detail.access === "ok" && adId && paused.some((o) => o.type !== "ad") && (
+          {detail.access === "ok" && adId && !differs && paused.some((o) => o.type !== "ad") && (
             <div>
               <SwitchOnButton id={adId} name={objects.find((o) => o.id === adId)?.name ?? plan.headline} accountId={detail.adAccountId} currency={plan.currency} />
             </div>
@@ -186,7 +193,7 @@ export default async function PublishResultPage({ params }: Props) {
                   </span>
                   <span className="flex items-center gap-3">
                     <Badge variant={o.status === "active" ? "success" : "neutral"}>{tAll(`changes.values.${o.status}`)}</Badge>
-                    <ChangeControls type={o.type} id={o.id} name={o.name} currency={plan.currency} status={o.status} budget={null} activate />
+                    {!(differs && o.type === "ad" && o.status === "paused") && <ChangeControls type={o.type} id={o.id} name={o.name} currency={plan.currency} status={o.status} budget={null} activate />}
                   </span>
                 </li>
               ))}

@@ -18,6 +18,7 @@ import { briefVideos } from "@/lib/ad-videos";
 import { briefPublishes } from "@/lib/ad-publish";
 import { copiedPlaces } from "@/lib/copied-words";
 import { withoutQueryValues } from "@/lib/db";
+import { oneAdLink } from "@/lib/new-ad-link";
 import { allow } from "@/lib/rate-limit";
 import { requireMember } from "@/lib/session";
 import { aiBlocks } from "../ai-blocks";
@@ -51,6 +52,8 @@ export default async function AdPage({ params, searchParams }: Props) {
     const made = outcomeOf(publishes[0], ad.updatedAt);
     if (made) redirect(`/generator/publish/${made.id}`);
   }
+  // Filled on one screen, it has no steps.
+  if (ad.flow.single) redirect(oneAdLink(ad.flow.single.adsetId, ad.id));
   const reached = reachedStep(ad.flow);
   const step = openStep(query.step ?? (version ? "text" : null), reached);
   // Without the AI there is nothing to pick from.

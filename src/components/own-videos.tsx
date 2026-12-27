@@ -61,8 +61,8 @@ export function useOwnVideos(initial: OwnVideo[]) {
   };
 }
 
-/** Uploads a member's own video for an ad (feature 022) in parts, with its progress and a way to stop; `briefId`: the new ad it is for. */
-export function VideoUpload({ briefId, onUploaded }: { briefId?: string; onUploaded: (id: string) => void }) {
+/** Uploads a member's own video for an ad (feature 022) in parts, with its progress and a way to stop; `briefId`: the new ad it is for, or what makes it first (null: it could not). */
+export function VideoUpload({ briefId, onUploaded }: { briefId?: string | (() => Promise<string | null>); onUploaded: (id: string) => void }) {
   const t = useTranslations(NS);
   const errorText = useErrorText(NS);
   const format = useFormatter();
@@ -75,10 +75,12 @@ export function VideoUpload({ briefId, onUploaded }: { briefId?: string; onUploa
   const upload = async (file: File) => {
     setError(null);
     if (file.size > MAX_VIDEO_BYTES) return setError(errorText("video_too_large"));
+    const brief = typeof briefId === "function" ? await briefId() : briefId;
+    if (brief === null) return;
     const stop = new AbortController();
     const at = { size: file.size, stop };
     setSending({ ...at, share: 0 });
-    const query = new URLSearchParams({ size: String(file.size), type: file.type, ...(briefId && { brief: briefId }) });
+    const query = new URLSearchParams({ size: String(file.size), type: file.type, ...(brief && { brief }) });
     const sent = await uploadInParts(file, { open: { url: `/api/uploads/videos?${query}`, body: null }, parts: "/api/uploads/videos", onProgress: (share) => setSending({ ...at, share }), signal: stop.signal });
     setSending(null);
     if (sent.ok) return onUploaded(sent.id);

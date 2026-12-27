@@ -991,7 +991,8 @@
       "empty": {
         "title": "No ads here yet",
         "body": "Start the first one with “New ad”. It shows up here with the step it is at."
-      }
+      },
+      "oneScreen": "To fill in"
     },
     "menu": {
       "label": "Actions: {name}",
@@ -1412,6 +1413,208 @@
       "form": "In the form: “{passage}”",
       "toPicture": "Correct the words on the picture",
       "toForm": "Correct the form"
+    }
+  },
+  "oneAd": {
+    "title": "Add ad",
+    "where": "Campaign “{campaign}”, ad set “{adset}”",
+    "backToAdset": "Back to the ad set",
+    "backToAd": "Back to the ad",
+    "form": "New ad in the ad set",
+    "refused": "No ad can be added to this ad set now.",
+    "elsewhere": "Add an ad somewhere else",
+    "goesOn": "This is an unfinished ad. You can go on with it.",
+    "lastTry": "See what stopped its creation",
+    "over": {
+      "label": "Start over",
+      "title": "Start over?",
+      "body": "The texts and pictures of this unfinished ad will go. This cannot be undone.",
+      "confirm": "Start over"
+    },
+    "ai": {
+      "title": "Let the AI prepare it",
+      "help": "Two sentences are enough. The AI fills the empty fields and leaves what you typed as it is.",
+      "last": "Use the last description of this ad set",
+      "prepare": "Prepare with AI",
+      "again": "Prepare again",
+      "price": "Texts and a picture, about {cost}",
+      "priceTexts": "Texts, about {cost}",
+      "noPicture": "The AI cannot draw a picture now, so upload your own.",
+      "writing": "The AI is writing the texts",
+      "drawing": "The AI is drawing the picture",
+      "stages": {
+        "texts": "Texts",
+        "picture": "Picture"
+      },
+      "expect": "This usually takes up to two minutes. You can go on typing or close this page."
+    },
+    "overwrite": {
+      "title": "What may the AI write anew?",
+      "body": "These fields were filled or changed by hand, so they stay as they are. Tick the ones the AI should replace.",
+      "legend": "Fields to replace"
+    },
+    "versions": {
+      "other": "Another version",
+      "of": "{n} of {of}",
+      "ready": "{count, plural, one {# ready} other {# ready}}",
+      "write": "Write new ones",
+      "draw": "Draw a new one",
+      "paid": "{label}, about {price}"
+    },
+    "fields": {
+      "description": "What do you advertise?",
+      "texts": "Primary text",
+      "headlines": "Headline",
+      "addition": "Short addition",
+      "cta": "Button",
+      "media": "Picture or video",
+      "pageId": "Facebook Page",
+      "instagramId": "Instagram",
+      "formId": "Form",
+      "websiteUrl": "Address the ad opens",
+      "greeting": "Greeting",
+      "questions": "Ready questions",
+      "urlTags": "Tracking parameters",
+      "name": "Ad name"
+    },
+    "words": "Texts",
+    "additionHelp": "Optional, up to {max} characters. Meta does not always show it.",
+    "nameHelp": "Only the team sees it. Left empty, it is made of the campaign's name and the headline.",
+    "media": {
+      "chosen": "The chosen picture",
+      "film": "A frame of the chosen video",
+      "films": "Videos",
+      "draw": "Draw with AI",
+      "drawHelp": "One picture for these texts, about {cost}"
+    },
+    "opens": {
+      "leads": "What it opens",
+      "site": "Where it leads",
+      "chat": "Chat: {app}",
+      "noForm": "The Page “{page}” has no form yet, and this ad needs one. Create it and you will come back here. What you filled in stays.",
+      "formsUnread": "The forms of this Page could not be read. {why}",
+      "notThereYet": "Meta does not show the new form yet. Refresh this page in a moment.",
+      "makeForm": "Create a new form"
+    },
+    "tags": {
+      "title": "Tracking parameters",
+      "none": "none",
+      "count": "{count, plural, one {# parameter} other {# parameters}}",
+      "intro": "Additions to the address that tell your site's statistics that somebody came from this ad.",
+      "usual": "Add the usual set",
+      "add": "Add a parameter",
+      "key": "Name {n}",
+      "value": "Value {n}",
+      "remove": "Remove",
+      "wrong": "Use letters without accents, digits and _ - . ~ % +, without spaces. Only Meta's own names can stand in double braces.",
+      "taken": "This address already has: {names}. We will not add them a second time.",
+      "whole": "The whole address",
+      "filled": "Meta puts real names in place of the words in double braces, e.g. the campaign's."
+    },
+    "more": "Page, Instagram and name",
+    "pageFixed": "The whole ad set promotes this Page.",
+    "from": "The settings come from the ad “{name}”.",
+    "changedElsewhere": "Somebody changed the same meanwhile, maybe you in another window: {fields}. Whose version should stay?",
+    "checking": "Checking with Meta that everything is right",
+    "preview": "How people will see it",
+    "toPreview": "Preview",
+    "incomplete": "{count, plural, one {One thing is missing. It is marked above.} other {# things are missing. They are marked above.}}",
+    "missing": {
+      "texts": {
+        "required": "Write the ad's text."
+      },
+      "headlines": {
+        "required": "Write a headline."
+      },
+      "media": {
+        "required": "Add a picture or a video.",
+        "not_ready": "The picture or video is not ready yet. Wait a moment or choose another."
+      },
+      "pageId": {
+        "required": "Choose a Facebook Page."
+      },
+      "instagramId": {
+        "required": "This ad opens a chat on Instagram, so tick Instagram. If it is not here, connect it with the Page in Meta."
+      },
+      "formId": {
+        "required": "Choose the form the ad opens."
+      },
+      "websiteUrl": {
+        "required": "Enter the address of the site.",
+        "invalid": "Enter a full address that starts with https://."
+      },
+      "urlTags": {
+        "invalid": "Correct the marked parameter. Names cannot repeat, and each needs a value."
+      },
+      "greeting": {
+        "required": "Add a greeting or remove the ready questions."
+      },
+      "questions": {
+        "required": "Add at least one question or remove the greeting.",
+        "invalid": "Questions can have up to {max} characters."
+      }
+    },
+    "create": {
+      "open": "Create ad",
+      "title": "Create this ad?",
+      "body": "It is created paused. It spends nothing until you turn it on.",
+      "site": "Address with the ad",
+      "both": "{page} on Facebook and @{instagram} on Instagram",
+      "facebook": "{page} on Facebook",
+      "videoLater": "The video goes to Meta after this. Processing can take a few minutes.",
+      "creating": "Creating the ad in Meta",
+      "creatingExpect": "This usually takes several seconds.",
+      "ticks": "Tick every note first.",
+      "confirm": "Create paused"
+    },
+    "result": {
+      "running": "The ad is being created in Meta",
+      "states": {
+        "created": "The ad is ready and paused",
+        "on": "The ad is on",
+        "waiting": "Meta is still working on it",
+        "failed": "The ad was not created to the end",
+        "deleted": "The ad was deleted"
+      },
+      "createdHelp": "It spends nothing. Turn it on now or later in the ad set.",
+      "onHelp": "It shares the budget with the other ads of the ad set.",
+      "switchOn": "Turn on ad",
+      "another": "Add another",
+      "seeAdset": "See it in the ad set",
+      "back": "Back to the ad's fields",
+      "details": "Details of the creation"
+    },
+    "errors": {
+      "description_required": "First say what you advertise. Two sentences are enough.",
+      "ai_not_configured": "The AI is not connected. Save a Runware or OpenRouter key in Integrations, or fill the fields in yourself.",
+      "runware_not_configured": "Drawing needs a Runware key. Save it in Integrations or upload your own photo.",
+      "budget_reached": "This month's AI budget is not enough for this order. Raise it in Integrations or fill the fields in yourself.",
+      "ai_busy": "The AI is still working on this ad. Wait until it is done, or stop it.",
+      "pictures_sending": "This picture is ordered already. If it does not appear within 2 minutes, order it again.",
+      "pictures_lost": "The order broke off before the picture was made. Press again to order it anew.",
+      "incomplete": "Fill in the marked fields.",
+      "changed_elsewhere": "The fields changed while they were checked. Create the ad again.",
+      "preview_expired": "More than 10 minutes passed or something changed. The window is up to date now: check it and confirm again.",
+      "compliance_unconfirmed": "There are new notes. Tick each of them and confirm again.",
+      "writing_interrupted": "The writing broke off on our side. Press again.",
+      "writing_not_started": "The writing did not start because the server was busy. Press again.",
+      "writing_failed": "Something went wrong on our side and the writing broke off. Press again.",
+      "access_ended": "We stopped the writing because the person who asked for it lost access, or their password was changed.",
+      "openrouter_balance": "The OpenRouter account has no credit left. Top it up at OpenRouter.",
+      "openrouter_timeout": "OpenRouter did not finish in time. Press again.",
+      "openrouter_refused": "OpenRouter did not take this task. Check the chosen model in Integrations.",
+      "openrouter_invalid_response": "OpenRouter sent an answer that could not be read. Press again.",
+      "adset_gone": "It is deleted, archived or in another campaign.",
+      "adset_dynamic": "It uses dynamic creative, and such an ad set holds only one ad.",
+      "adset_ended": "It has ended, so the ad would not be shown. Change its end date first.",
+      "adset_other_page": "It promotes a Facebook Page this account has no access to.",
+      "target_goal": "Its campaign has a goal we do not support here.",
+      "target_gone": "This campaign or ad set is no longer on this account, or is archived.",
+      "no_pages": "This ad account has no access to any Facebook Page. Give it in the business settings in Meta.",
+      "choices_gone": "Something chosen here is gone. Check the form, the Page and the picture.",
+      "currency_unknown": "The account's currency could not be confirmed. Refresh the connection in Integrations and try again.",
+      "creative_differs": "The ad was created paused, but Meta shows it differently from what we sent. Check it in Ads Manager before you turn it on.",
+      "network": "No answer arrived, so we do not know whether it worked. Check your connection and try again: the same press is not charged twice."
     }
   },
   "errors": {
