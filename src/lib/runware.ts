@@ -274,7 +274,7 @@ export async function messages(key: string, input: { model: string; system: stri
   );
   if (!failed && end === "whole") return { ok: true, value: { text, stop, usage: given && output !== null ? { ...given, output } : null, cost } };
   const { free, ...error }: RunwareError = failed ? refusalOf(ERROR_STATUS[failed] ?? 400, { code: failed }, []).error : { code: end === "timeout" ? "runware_timeout" : "runware_unavailable", retryable: true };
-  return { ok: false, error: { ...error, ...((free || failed === OVERLOADED) && !begun && { free: true }), ...(cost !== null && { cost }), ...(given && { usage: given }) } };
+  return { ok: false, error: { ...error, ...((free || failed === OVERLOADED) && !begun && !text && { free: true }), ...(cost !== null && { cost }), ...(given && { usage: given }) } };
 }
 
 export type ImageRequest = { taskUUID: string; model: string; prompt: string; width: number; height: number; references: string[] };

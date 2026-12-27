@@ -223,6 +223,8 @@ describe("messages (Claude in Anthropic's format)", () => {
     expect(await messages("k", input)).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, free: true } });
     vi.stubGlobal("fetch", streamed(event({ type: "error", error: { type: "overloaded_error" } })));
     expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true, free: true } });
+    vi.stubGlobal("fetch", streamed(word("Zaż"), event({ type: "error", error: { type: "overloaded_error" } })));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true } });
     vi.stubGlobal("fetch", streamed(event({ type: "error", error: { type: "api_error" } })));
     expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true } });
     vi.stubGlobal("fetch", streamed(start, "data: {broken"));

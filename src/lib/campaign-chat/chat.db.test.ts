@@ -276,6 +276,63 @@ describe("a question", () => {
     expect((await turnOf(other.q)).answer).toBe("Zadzwoń pod 700 800 900, ul. Lipowa 7.");
   });
 
+  describe("a person erased while an answer is written", () => {
+    // Of another account: nobody here recognises her.
+    const stranger = async (over: object = {}) => (await db.insert(lead).values({ metaLeadId: "3396", source: "native", createdTime: new Date(), fullName: "Bożena Kwiecińska", adAccountId: "3302", ...over }).returning({ id: lead.id }))[0].id;
+    const NAMED = /Bożen|Kwieci/;
+    const rows = async () => JSON.stringify(await db.select().from(campaignChatTurn));
+
+    it.each([["the question names", "Czy Bożena Kwiecińska widziała reklamę?", "Bożena Kwiecińska mogła"], ["only the worker holds", "Kto jest w reklamie?", "W reklamie jest"]])("does not come back when %s her", async (_what, asks, saved) => {
+      const id = await stranger();
+      const q = await asked({ question: asks });
+      const ai = claude();
+      const working = runAnswer(q.id, { ask: ai.ask, saveMs: 5 });
+      await ai.write(saved);
+      await vi.waitFor(async () => expect((await turnOf(q)).answer).toBe(saved));
+      expect(await eraseLead(id, memberId)).toEqual({ ok: true });
+      const whole = "W reklamie jest Bożena Kwiecińska.";
+      await ai.write(whole);
+      ai.end(said(whole));
+      expect(await working).toBe("cancelled");
+      expect(await rows()).not.toMatch(NAMED);
+      const next = await answeredWith(said("Tak."), { chatId: q.chatId });
+      expect(JSON.stringify(next.ai.calls[0].input.messages)).not.toMatch(NAMED);
+    });
+
+    it("does not stay in an answer that began while the conversations were searched", async () => {
+      const id = await stranger();
+      const { q: old } = await answeredWith(said("Tak."), { question: "Czy Bożena Kwiecińska widziała reklamę?" });
+      const [held, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const holding = db.transaction(async (tx) => {
+        await tx.select().from(campaignChatTurn).where(eq(campaignChatTurn.id, old.id)).for("update");
+        held.resolve();
+        await release.promise;
+      });
+      await held.promise;
+      const erasing = eraseLead(id, memberId);
+      await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows).toHaveLength(1), { timeout: 5_000 });
+      const q = await asked();
+      const ai = claude();
+      const working = runAnswer(q.id, { ask: ai.ask, saveMs: 5 });
+      await ai.write("Bożena Kwiecińska");
+      await vi.waitFor(async () => expect((await turnOf(q)).answer).toBe("Bożena Kwiecińska"));
+      release.resolve();
+      await holding;
+      expect(await erasing).toEqual({ ok: true });
+      ai.end(said("Bożena Kwiecińska."));
+      expect(await working).toBe("cancelled");
+      expect(await rows()).not.toMatch(NAMED);
+    });
+
+    it.each(["<test lead: dummy data for full_name>", "Test Test", "Testowy Lead 2"])("takes no ordinary word with it when it was %s", async (fullName) => {
+      const id = await stranger({ fullName, email: "proba@klient.example" });
+      const words = "Is a test worth it? Full name, data and cost per lead. Testowy lead.";
+      const { q } = await answeredWith(said(`${words} proba@klient.example`), { question: words });
+      expect(await eraseLead(id, memberId)).toEqual({ ok: true });
+      expect(await turnOf(q)).toMatchObject({ question: words, answer: `${words} [usunięto: e-mail]` });
+    });
+  });
+
   it("an erasure under way holds up only that lead and the questions that name them", async () => {
     const naming = await answeredWith(said("Nie wiem."), { question: "Czy Zofia Wiśniewska widziała reklamę?" });
     const other = await answeredWith(said("Reklama 0."));
