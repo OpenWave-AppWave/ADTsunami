@@ -30,7 +30,8 @@ export const QUESTIONS_PER_HOUR = 30;
 /** A conversation that has cost this much takes no more questions. */
 export const MAX_CHAT_USD = 2;
 const SAVE_MS = 400;
-const BEAT_MS = 5_000;
+/** How often the worker says that it lives, and looks whether the question is still wanted. */
+const BEAT_MS = 1_000;
 /** Without a sign of life for this long, the worker that answered is gone. */
 const DEAD_MS = 30_000;
 /** Never begun: the worker is not running, or has too much to do. */
@@ -196,6 +197,9 @@ async function answered({ id, chatId, campaignId, since, until, question, locale
   if (!setting) return failed("ai_not_configured");
   // Asked last, before anything is reserved or paid.
   const reservation = await db.transaction(async (tx): Promise<{ id: string } | { error: string }> => {
+    // Stopped or removed while the data were read: nothing is asked. Locked, so that a stop comes before this or finds the call.
+    const [turn] = await tx.select({ state: campaignChatTurn.state }).from(campaignChatTurn).where(eq(campaignChatTurn.id, id)).for("update");
+    if (turn?.state !== "writing") return { error: "chat_lost" };
     if (createdById === null || !(await stillStands(createdById, ends)(tx))) return { error: "access_ended" };
     const row = await reserveCost(tx, { name: "runware", budgetUsd: setting.budgetUsd }, { kind: "chat", memberId: createdById, taskUuid: id }, reserved);
     return row ? { id: row } : { error: "budget_reached" };

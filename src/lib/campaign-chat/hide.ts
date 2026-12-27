@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { setImmediate as othersFirst } from "node:timers/promises";
 import { and, desc, eq, isNull, or, isNotNull, sql } from "drizzle-orm";
 import { campaignChatTurn, lead } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -65,7 +66,10 @@ export async function eraseFromChats(tx: Tx, gone: Pick<typeof lead.$inferSelect
   const theirs = (kind: Kind, hmac: string) => kind === "OSOBA" || kind === "FIRMA" || (kind === "ADRES" && addressed) || hmacs.has(hmac);
   const columns = { id: campaignChatTurn.id, question: campaignChatTurn.question, answer: campaignChatTurn.answer, locale: campaignChatTurn.locale };
   const without = ({ question, answer, locale }: { question: string; answer: string; locale: Locale }) => withoutPeople([question, answer], people, locale, { hmacKey, theirs });
+  // A conversation about any campaign can name them, so all are read (no lock, some 0.8 ms each); SQL cannot rule one out: "Lew" is "Lwa" in a sentence.
   for (const turn of await tx.select(columns).from(campaignChatTurn).orderBy(campaignChatTurn.chatId, campaignChatTurn.createdAt)) {
+    // Seconds for thousands of questions: the web answers everybody else between two of them.
+    await othersFirst();
     if (!(await without(turn)).hidden) continue;
     // Read again under a lock: its answer may have grown meanwhile. `hidden` stays: it says that the AI never saw them.
     const [now] = await tx.select(columns).from(campaignChatTurn).where(eq(campaignChatTurn.id, turn.id)).for("update");

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adAccountGoal, adChange, adDay, adMedia, adset, appSetting, campaign, campaignChatTurn, generationCost, lead, metaConnection } from "@/db/schema";
+import { ad, adAccount, adAccountGoal, adChange, adDay, adMedia, adset, appSetting, campaign, campaignChatTurn, generationCost, lead, leadRecording, metaConnection } from "@/db/schema";
 import { adAnalysis, parseAnalysisFilters } from "@/lib/ad-analysis";
 import { saveRunwareKey, setRunwareBudget } from "@/lib/ad-generator/service";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
@@ -18,6 +18,7 @@ import { signedIn } from "@/test/signed-in";
 import { markerOf } from "./answer";
 import { askCampaign, chatOf, type ChatQuestion, MAX_CHAT_USD, QUESTIONS_PER_HOUR, removeChat, runAnswer, stopAnswer, waitingQuestions } from "./chat";
 import { buildContext, FIGURES, readSources } from "./context";
+import { eraseFromChats } from "./hide";
 
 // Feature 033. Claude is a stub that writes as far as a test lets it; any real request fails the test.
 const ACCOUNT = "3301";
@@ -275,6 +276,64 @@ describe("a question", () => {
     expect((await turnOf(other.q)).answer).toBe("Zadzwoń pod 700 800 900, ul. Lipowa 7.");
   });
 
+  it("an erasure under way holds up only that lead and the questions that name them", async () => {
+    const naming = await answeredWith(said("Nie wiem."), { question: "Czy Zofia Wiśniewska widziała reklamę?" });
+    const other = await answeredWith(said("Reklama 0."));
+    const [{ id }] = await db.insert(lead).values({ metaLeadId: "3394", source: "native", createdTime: new Date(), fullName: "Zofia Wiśniewska", adAccountId: ACCOUNT, campaignId: CAMPAIGN }).returning({ id: lead.id });
+    const [recording] = await db.insert(leadRecording).values({ leadId: id, fileName: "a.ogg", mime: "audio/ogg", sizeBytes: 1 }).returning({ id: leadRecording.id });
+    const [held, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    // The erasure deletes recordings after it went through the conversations: there it waits for us.
+    const holding = db.transaction(async (tx) => {
+      await tx.select().from(leadRecording).where(eq(leadRecording.id, recording.id)).for("update");
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    const erasing = eraseLead(id, memberId);
+    try {
+      await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%lead_recording%'`)).rows).toHaveLength(1), { timeout: 5_000 });
+      const now = (work: (tx: Tx) => Promise<unknown>) =>
+        db.transaction(async (tx) => {
+          await tx.execute(sql`set local lock_timeout = '300ms'`);
+          await work(tx);
+        }).then(() => "went on", (error) => (error as { cause?: { code?: string } }).cause?.code);
+      const goesOn = {
+        "reading all leads, hers too": now((tx) => tx.select().from(lead)),
+        "another lead": now((tx) => tx.update(lead).set({ stage: "contacted" }).where(eq(lead.metaLeadId, "330"))),
+        "a new lead": now((tx) => tx.insert(lead).values({ metaLeadId: "3395", source: "native", createdTime: new Date(), adAccountId: ACCOUNT, campaignId: CAMPAIGN })),
+        "a sync": now((tx) => tx.update(adAccount).set({ lastSyncedAt: new Date() }).then(() => tx.update(campaign).set({ status: "paused" })).then(() => tx.update(adDay).set({ spend: "1" }))),
+        "another answer": now((tx) => tx.update(campaignChatTurn).set({ answer: "Dalej" }).where(eq(campaignChatTurn.id, other.q.id))),
+        "a new question": send(question()).then((r) => (r.ok ? "went on" : r.error)),
+        "her lead": now((tx) => tx.update(lead).set({ stage: "contacted" }).where(eq(lead.id, id))),
+        "the question that names her": now((tx) => tx.update(campaignChatTurn).set({ answer: "Dalej" }).where(eq(campaignChatTurn.id, naming.q.id))),
+      };
+      const LOCKED = "55P03";
+      expect(Object.fromEntries(await Promise.all(Object.entries(goesOn).map(async ([what, done]) => [what, await done])))).toEqual({
+        "reading all leads, hers too": "went on", "another lead": "went on", "a new lead": "went on", "a sync": "went on", "another answer": "went on", "a new question": "went on", "her lead": LOCKED, "the question that names her": LOCKED,
+      });
+    } finally {
+      release.resolve();
+      await holding;
+    }
+    expect(await erasing).toEqual({ ok: true });
+    expect((await turnOf(naming.q)).question).toBe("Czy [usunięto: imię lub nazwisko] widziała reklamę?");
+  });
+
+  it("an erasure lets the web answer others while it goes through the conversations", async () => {
+    await db.execute(sql`insert into campaign_chat_turn (id, chat_id, campaign_id, since, until, question, hidden, locale, model, state, answer, access_ends)
+      select gen_random_uuid(), gen_random_uuid(), ${CAMPAIGN}, now(), now(), 'Która?', false, 'pl', 'm', 'done', repeat('Reklama wydała 1 204,50 zł i przyniosła 32 leady, więc koszt leada to 37,64 zł. ', 25), 0 from generate_series(1, 400)`);
+    const began = performance.now();
+    let [last, longest] = [began, 0];
+    const timer = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 1);
+    await db.transaction((tx) => eraseFromChats(tx, { id: randomUUID(), name: "Zofia Wiśniewska", email: null, phone: null, answers: [] }));
+    clearInterval(timer);
+    longest = Math.max(longest, performance.now() - last);
+    expect(longest).toBeLessThan((performance.now() - began) / 2);
+  });
+
   it("holds nothing the next member cannot see", async () => {
     expect((await turnOf(await asked({ question: "Ile\u202e kosztuje\u{e0049}\u200b ❤️?" }))).question).toBe("Ile kosztuje ❤️?");
     expect(await send(question({ question: "\u200b\u2063" }))).toEqual({ ok: false, error: "invalid" });
@@ -415,6 +474,41 @@ describe("what a question that went wrong costs", () => {
     await stopAnswer(waiting.id);
     expect(await turnOf(waiting)).toMatchObject({ state: "cancelled", costUsd: 0, costKnown: true });
     expect(await runAnswer(waiting.id, { ask: ai.ask })).toBe("skipped");
+  });
+
+  it.each([["stopped", (q: ChatQuestion) => stopAnswer(q.id)], ["removed with its conversation", (q: ChatQuestion) => removeChat(q.chatId)]] as const)("nothing when it was %s while the data were read: the AI is never asked", async (what, end) => {
+    const q = await asked();
+    const [held, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    // The worker has taken the question and waits here for the figures.
+    const holding = db.transaction(async (tx) => {
+      await tx.execute(sql`lock table ad_day in access exclusive mode`);
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    const ai = claude();
+    ai.end(said("Tak."));
+    const working = runAnswer(q.id, { ask: ai.ask });
+    await vi.waitFor(async () => expect((await db.select({ state: campaignChatTurn.state }).from(campaignChatTurn).where(eq(campaignChatTurn.id, q.id)))[0].state).toBe("writing"));
+    await end(q);
+    release.resolve();
+    await holding;
+    expect(await working).toBe("cancelled");
+    expect([ai.calls.length, await spent(q.id)]).toEqual([0, []]);
+    expect((await view(q.chatId)).turns.map((t) => [t.state, t.costUsd, t.costKnown, t.error])).toEqual(what === "stopped" ? [["cancelled", 0, true, null]] : []);
+  });
+
+  it("the most it can have been when it was stopped while the AI only thought, which is noticed within a second or so", async () => {
+    const q = await asked();
+    const ai = claude();
+    const working = runAnswer(q.id, { ask: ai.ask });
+    await vi.waitFor(() => expect(ai.calls).toHaveLength(1), { timeout: 5_000 });
+    const began = performance.now();
+    await stopAnswer(q.id);
+    expect(await working).toBe("cancelled");
+    expect(performance.now() - began).toBeLessThan(3_000);
+    expect(ai.calls[0].signal?.aborted).toBe(true);
+    expect(await turnOf(q)).toMatchObject({ state: "cancelled", answer: "", costUsd: MOST, costKnown: false });
   });
 
   it("its reservation when the worker died, and it is never asked again by itself", async () => {

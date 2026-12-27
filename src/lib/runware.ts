@@ -219,6 +219,8 @@ const messageEvent = z.object({
 const messageRefusal = z.object({ error: messageError, errors: z.array(errorItem).optional().catch(undefined) });
 /** The HTTP status an error stands for that comes inside a stream. */
 const ERROR_STATUS: Record<string, number> = { authentication_error: 401, billing_error: 402, permission_error: 403, rate_limit_error: 429, api_error: 500, timeout_error: 504, overloaded_error: 529 };
+// "The API is temporarily overloaded" (platform.claude.com/docs/en/api/errors): turned away, so before an answer began nothing ran. Any other 5xx may have.
+const OVERLOADED = "overloaded_error";
 // It thinks without a word before it writes; the pings between are not promised.
 const MESSAGE_IDLE_MS = 2 * 60_000;
 
@@ -238,7 +240,8 @@ export async function messages(key: string, input: { model: string; system: stri
     } catch {
       // No JSON: the status says enough.
     }
-    return refusalOf(response.status, refusal.errors?.[0] ?? (refusal.error?.type ? { code: refusal.error.type } : undefined), []);
+    const { error } = refusalOf(response.status, refusal.errors?.[0] ?? (refusal.error?.type ? { code: refusal.error.type } : undefined), []);
+    return { ok: false, error: { ...error, ...((response.status === 529 || (response.status === 503 && refusal.error?.type === OVERLOADED)) && { free: true }) } };
   }
   let text = "";
   let stop: string | null = null;
@@ -271,7 +274,7 @@ export async function messages(key: string, input: { model: string; system: stri
   );
   if (!failed && end === "whole") return { ok: true, value: { text, stop, usage: given && output !== null ? { ...given, output } : null, cost } };
   const { free, ...error }: RunwareError = failed ? refusalOf(ERROR_STATUS[failed] ?? 400, { code: failed }, []).error : { code: end === "timeout" ? "runware_timeout" : "runware_unavailable", retryable: true };
-  return { ok: false, error: { ...error, ...(free && !begun && { free }), ...(cost !== null && { cost }), ...(given && { usage: given }) } };
+  return { ok: false, error: { ...error, ...((free || failed === OVERLOADED) && !begun && { free: true }), ...(cost !== null && { cost }), ...(given && { usage: given }) } };
 }
 
 export type ImageRequest = { taskUUID: string; model: string; prompt: string; width: number; height: number; references: string[] };

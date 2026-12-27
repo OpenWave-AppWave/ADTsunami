@@ -197,8 +197,13 @@ describe("messages (Claude in Anthropic's format)", () => {
     }
     vi.stubGlobal("fetch", answer(400, { errors: [{ code: "invalidModel" }] }));
     expect(await messages("k", input)).toMatchObject({ ok: false, error: { code: "runware_invalidModel", free: true } });
-    for (const status of [408, 500, 502, 529]) {
-      vi.stubGlobal("fetch", answer(status, error("overloaded_error")));
+    // Too busy to begin; other errors of a server, or of a gateway before it, may come after the work.
+    for (const [status, body] of [[529, error("overloaded_error")], [529, {}], [503, error("overloaded_error")]] as const) {
+      vi.stubGlobal("fetch", answer(status, body));
+      expect(await messages("k", input), String(status)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true, free: true } });
+    }
+    for (const [status, body] of [[408, {}], [500, error("api_error")], [502, {}], [503, {}], [503, error("api_error")], [504, error("timeout_error")]] as const) {
+      vi.stubGlobal("fetch", answer(status, body));
       const failed = await messages("k", input);
       expect(failed.ok || "free" in failed.error, String(status)).toBe(false);
     }
@@ -216,6 +221,10 @@ describe("messages (Claude in Anthropic's format)", () => {
     expect(await messages("k", input)).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, usage: given } });
     vi.stubGlobal("fetch", streamed(event({ type: "error", error: { type: "rate_limit_error" } })));
     expect(await messages("k", input)).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, free: true } });
+    vi.stubGlobal("fetch", streamed(event({ type: "error", error: { type: "overloaded_error" } })));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true, free: true } });
+    vi.stubGlobal("fetch", streamed(event({ type: "error", error: { type: "api_error" } })));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true } });
     vi.stubGlobal("fetch", streamed(start, "data: {broken"));
     expect(await messages("k", input)).toMatchObject({ ok: false, error: { code: "runware_unavailable" } });
   });
