@@ -15,7 +15,7 @@ import { createMember, deactivateMember, reactivateMember, type Tx } from "@/lib
 import { knowLeads } from "@/test/leads-known";
 import { signedIn } from "@/test/signed-in";
 import { askCampaign, chatOf, type ChatQuestion, MAX_CHAT_USD, QUESTIONS_PER_HOUR, removeChat, runAnswer, stopAnswer, waitingQuestions } from "./chat";
-import { buildContext, readSources } from "./context";
+import { buildContext, FIGURES, readSources } from "./context";
 
 // Feature 033. Claude is a stub that writes as far as a test lets it; any real request fails the test.
 const ACCOUNT = "3301";
@@ -120,21 +120,30 @@ describe("what the AI is shown", () => {
     const json = JSON.parse(data);
     const shown = new Map<string, Record<string, unknown>>([json.campaign, ...json.adSets, ...json.ads].map((o) => [refs.get(o.ref)!.id, o]));
     const account = { id: ACCOUNT, timeZone: "Europe/Warsaw" };
-    let compared = 0;
+    let [compared, numbers] = [0, 0];
+    const shownAs = (value: number, kind: (typeof FIGURES)[number][2]) => new Intl.NumberFormat("pl", kind === "money" ? { style: "currency", currency: "PLN" } : { maximumFractionDigits: 2, ...(kind === "percent" && { style: "percent" }) }).format(value);
     for (const level of ["campaign", "adset", "ad"] as const) {
       const { rows, basis } = await adAnalysis(account, { ...parseAnalysisFilters({ level, campaign: CAMPAIGN }, today, null), period }, DEFAULT_SCORE_RULES);
       expect(basis).toEqual({ kind: "target", cpl: 40 });
       for (const row of rows) {
         const o = shown.get(row.key)!;
-        expect(o, row.name).toMatchObject({ spend: row.spend, impressions: row.impressions, linkClicks: row.linkClicks, verdict: { scale: "scale", watch: "watch", stop: "stop", unknown: "not judged" }[row.verdict.lane] });
-        if (row.cpl !== null) expect(o.costPerLead).toBe(Math.round(row.cpl * 100) / 100);
+        // Every figure the page has, rounded as the page rounds it; one it has none of is "unknown", or left out where there is nothing to divide by.
+        for (const [name, key, kind] of FIGURES) {
+          const [ours, page] = [json.unknownOfAll.includes(name) ? "unknown" : o[name], row[key]];
+          const said = `${row.name} ${name}: ${ours} for ${page}`;
+          if (typeof ours !== "number") expect(ours === undefined ? page === null : page === null || (page === 0 && ours === "unknown"), said).toBe(true);
+          else expect(shownAs(kind === "percent" ? ours / 100 : ours, kind), said).toBe(shownAs(page!, kind));
+          if (typeof ours === "number") numbers++;
+        }
+        expect(o.verdict).toBe({ scale: "scale", watch: "watch", stop: "stop", unknown: "not judged" }[row.verdict.lane]);
         compared++;
       }
     }
     expect(compared).toBe(9);
-    expect(shown.get("340")).toMatchObject({ leads: 2, qualified: 1, won: 1, revenueFromWon: 900, costPerLead: 60 });
+    expect(numbers).toBeGreaterThan(70);
+    expect(shown.get("340")).toMatchObject({ leads: 2, qual: 1, won: 1, rev: 900, cpl: 60 });
     // One whose leads nobody could read is not one without leads.
-    expect([shown.get("344")?.leads, shown.get("345")?.leads, shown.get("345")?.costPerLead]).toEqual([0, "unknown", "unknown"]);
+    expect([shown.get("344")?.leads, shown.get("345")?.leads, shown.get("345")?.cpl]).toEqual([0, "unknown", "unknown"]);
     expect(data).not.toMatch(/Testowa|Wrzesińska|klient\.example|600100200|Chat Tester/);
   });
 
@@ -146,7 +155,7 @@ describe("what the AI is shown", () => {
     const [first] = ai.calls[0].input.messages;
     expect(first.content.flatMap((b) => (b.type === "image" ? [b.source] : []))).toEqual([{ type: "base64", media_type: "image/png", data: PNG.toString("base64") }, { type: "base64", media_type: "image/png", data: PNG.toString("base64") }]);
     const data = JSON.parse(sentText(ai).find((t) => t.startsWith("<campaign_data>"))!.replace(/<\/?campaign_data>/g, ""));
-    expect(data.ads.map((a: { picture: string }) => a.picture)).toEqual(["attached", "not attached", "the app has none", "attached", "not attached", "the app has none"]);
+    expect(data.ads.map((a: { picture?: string }) => a.picture ?? "")).toEqual(["attached", "", "none stored", "attached", "", "none stored"]);
   });
 
   it("is computed anew for each question, and earlier ones keep their own period and hour", async () => {
@@ -158,7 +167,7 @@ describe("what the AI is shown", () => {
     const { ai, turn } = await answeredWith(said("Teraz inaczej."), { chatId, question: "A w tym tygodniu?", period: { days: 7 } });
     const texts = sentText(ai);
     expect(texts[0]).toContain(`"period":{"since":"${since}","until":"${today}"}`);
-    expect(texts[0]).toContain('"spend":77');
+    expect(texts[0]).toContain('"spend":77,');
     expect(texts.slice(1)).toEqual([
       `Question (period ${addDays(today, -29)} to ${today}, figures read 2026-12-20 09:00):\nKtóra reklama jest najdroższa?`,
       "Najdroższa jest Reklama 5.",

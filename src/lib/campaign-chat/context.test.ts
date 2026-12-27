@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type AnalysisRow, type RawRow, rateRow, sumsOf } from "@/lib/ad-analysis";
 import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
 import { buildContext, figuresOf, MAX_CONTEXT, type Sources } from "./context";
+import { ceilingOf } from "./price";
 import { type Answered, conversation, systemPrompt } from "./prompt";
 
 const basis = { kind: "target", cpl: 40 } as const;
@@ -37,33 +38,89 @@ const read = (s: Sources) => {
 };
 
 describe("figures", () => {
-  it("say unknown for what is not known, never zero, and none where there is nothing to divide by", () => {
-    const known = { unread: false, gap: false };
-    expect(figuresOf(rated(raw("1", { leads: 0 })), known)).toMatchObject({ spend: 100, leads: 0, costPerLead: "none", linkClickRate: "1%", costPerLinkClick: 1, landingPageViews: "unknown", costPerLandingPageView: "unknown", metaResults: "unknown", won: 0, costPerWon: "none", revenueFromWon: 0 });
+  it("say unknown for what is not known, never zero, and leave out what has nothing to divide by", () => {
+    const known = { unread: false, gap: false, decimals: 2 };
+    const plain = figuresOf(rated(raw("1", { leads: 0 })), known);
+    expect(plain).toMatchObject({ spend: 100, leads: 0, ctr: 1, cpc: 1, views: "unknown", cpv: "unknown", res: "unknown", won: 0, rev: 0 });
+    expect(Object.keys(plain).filter((name) => ["cpl", "cpq", "cpw", "hook", "hold"].includes(name))).toEqual([]);
     // Leads that may not have come through: how many there are is not known, and no cost of them.
-    const unread = figuresOf(rated(raw("1", { leads: 0 }), { unread: true }), { unread: true, gap: false });
-    expect(unread).toMatchObject({ leads: "unknown", costPerLead: "unknown", qualified: "unknown", costPerQualified: "unknown", verdict: "not judged", why: [{ kind: "leadsUnread" }] });
-    expect(unread.leadsNote).toBeTruthy();
-    expect(figuresOf(rated(raw("1", { leads: 2 }), { unread: true }), { unread: true, gap: false })).toMatchObject({ leads: 2, leadsNote: unread.leadsNote });
+    expect(figuresOf(rated(raw("1", { leads: 0 }), { unread: true }), { ...known, unread: true })).toMatchObject({ leads: "unknown", cpl: "unknown", qual: "unknown", cpq: "unknown", verdict: "not judged", why: "leadsUnread", leadsNote: "maybe more" });
+    expect(figuresOf(rated(raw("1", { leads: 2 }), { unread: true }), { ...known, unread: true })).toMatchObject({ leads: 2, leadsNote: "maybe more" });
     // Another goal, and days that are missing.
-    expect(figuresOf(rated(raw("1", { leads: 0 }, { otherGoal: true })), known)).toMatchObject({ leads: "unknown", costPerLead: "unknown", why: [{ kind: "otherGoal" }] });
-    expect(figuresOf(rated(raw("1", { spend: 0, leads: 3 }), { whole: false }), { unread: false, gap: true })).toMatchObject({ spend: "unknown", leads: 3, costPerLead: "unknown", verdict: "not judged", why: [{ kind: "daysMissing" }] });
-    // Won, but nobody wrote the amount down.
-    expect(figuresOf(rated(raw("1", { won: 2, revenue: null })), known)).toMatchObject({ won: 2, revenueFromWon: "unknown", revenuePerSpend: "unknown" });
+    expect(figuresOf(rated(raw("1", { leads: 0 }, { otherGoal: true })), known)).toMatchObject({ leads: "unknown", cpl: "unknown", why: "otherGoal", leadsNote: "elsewhere" });
+    expect(figuresOf(rated(raw("1", { spend: 0, leads: 3 }), { whole: false }), { ...known, gap: true })).toMatchObject({ spend: "unknown", leads: 3, cpl: "unknown", verdict: "not judged", why: "daysMissing" });
+    // Won, but nobody wrote the amount down; a film nobody counted the plays of; a currency without decimals.
+    expect(figuresOf(rated(raw("1", { won: 2, revenue: null }, { format: "video" })), known)).toMatchObject({ won: 2, rev: "unknown", roas: "unknown", hook: "unknown" });
+    expect(figuresOf(rated(raw("1", { leads: 3 })), { ...known, decimals: 0 })).toMatchObject({ cpl: 33 });
   });
 });
 
 describe("the data", () => {
   it("names objects by short names in order of spend, which stand for nothing else", () => {
     const { json, refs } = read(sources());
-    expect([...refs]).toEqual([["c", { type: "campaign", id: "11" }], ["s1", { type: "adset", id: "22" }], ["s2", { type: "adset", id: "21" }], ["a1", { type: "ad", id: "32" }], ["a2", { type: "ad", id: "31" }], ["a3", { type: "ad", id: "33" }]]);
-    expect(json.ads.map((a: Record<string, unknown>) => [a.ref, a.adSet, a.spend, a.name])).toEqual([["a1", "s1", 200, "Reklama 32"], ["a2", "s2", 100, "Reklama 31"], ["a3", "s2", 0, "Reklama 33"]]);
+    expect([...refs]).toEqual([["c", { type: "campaign", id: "11" }], ["s1", { type: "adset", id: "22" }], ["s2", { type: "adset", id: "21" }], ["a1", { type: "ad", id: "32" }], ["a2", { type: "ad", id: "31" }]]);
+    expect(json.ads.map((a: Record<string, unknown>) => [a.ref, a.set, a.spend, a.name])).toEqual([["a1", "s1", 200, "Reklama 32"], ["a2", "s2", 100, "Reklama 31"]]);
     expect(json).toMatchObject({ currency: "PLN", figuresReadAt: "2026-12-27 12:00", judgedBy: { costPerLead: 40 }, campaign: { ref: "c", switch: "on", budget: "held by the ad sets", spend: 300 }, adsLeftOut: 0 });
     expect(json.adSets.map((s: Record<string, unknown>) => [s.switch, s.dailyBudget])).toEqual([["off", 50], ["on", 50]]);
+    // One that spent nothing is only named, and many are only counted.
+    expect(json.adsWithoutSpend).toEqual({ count: 1, switchedOn: 1, spend: 0, ads: [{ name: "Reklama 33", switch: "on" }] });
+    const idle = Array.from({ length: 9 }, (_, i) => adOf(`4${i}`, "21", { ownStatus: "paused" }));
+    expect(read(sources({ ads: [...sources().ads, ...idle] })).json.adsWithoutSpend).toEqual({ count: 10, switchedOn: 1, spend: 0 });
     // Without all days nobody knows that an ad spent nothing.
     const { json: gap } = read(sources({ judging: { ...sources().judging, gap: "start" } }));
-    expect(gap.ads[2].spend).toBe("unknown");
+    expect(gap.adsWithoutSpend.spend).toBe("unknown");
     expect(gap.missingDays).toBeTruthy();
+  });
+
+  it("says once what is unknown of everything, and for each ad what is unknown of some", () => {
+    const { json } = read(sources());
+    expect(json.unknownOfAll).toEqual(["views", "cpv", "res", "cpr", "out", "buys", "buyValue", "buyRoas"]);
+    expect([json.campaign, ...json.adSets, ...json.ads].flatMap((o) => Object.values(o))).not.toContain("unknown");
+    const known = sources({ analysis: { ...sources().analysis, ad: [rated(raw("32", { spend: 200, landing_page_views: 50, landing_spend: 200 })), rated(raw("31"))] } });
+    const some = read(known).json;
+    expect(some.unknownOfAll).not.toContain("views");
+    expect(some.ads.map((a: Record<string, unknown>) => [a.views, a.cpv])).toEqual([[50, 4], ["unknown", "unknown"]]);
+    expect([some.campaign.views, some.adSets[0].views]).toEqual(["unknown", "unknown"]);
+    // A cost some cannot have (no lead) is not unknown of all, though nobody knows it of the others.
+    const s = sources();
+    s.judging.known.unknown.ad.add("31");
+    const mixed = read({ ...s, analysis: { campaign: [rated(raw("11", { leads: 0 }))], adset: [], ad: [rated(raw("32", { spend: 200, leads: 0 })), rated(raw("31", { leads: 0 }), { unread: true })] } }).json;
+    expect(mixed.unknownOfAll).not.toContain("cpl");
+    expect(mixed.ads.map((a: Record<string, unknown>) => [a.leads, a.cpl])).toEqual([[0, undefined], ["unknown", "unknown"]]);
+  });
+
+  it("has whole texts of the eight ads that spent most, the beginning of the others, and a shared one once", () => {
+    const ids = Array.from({ length: 12 }, (_, i) => String(400 + i));
+    const long = (id: string) => `${id} ${"Ogrody zimowe na wymiar. ".repeat(30)}`.trim();
+    const s = sources({ ads: ids.map((id, i) => adOf(id, "21", { creative: creative(long(i === 5 || i === 11 ? "400" : i === 10 ? "409" : id), `Nagłówek numer ${id}`), picture: i !== 3 })), analysis: { ...sources().analysis, ad: ids.map((id, i) => rated(raw(id, { spend: 100 - i }))) }, pictures: new Map([["400", { type: "image/png", data: "AAAA" }]]) });
+    const { json } = read(s);
+    const texts = json.ads.map((a: Record<string, string>) => a.text);
+    expect(texts[0]).toBe(long("400"));
+    expect(texts[7]).toBe(long("407"));
+    expect(texts[8]).toBe(`${long("408").slice(0, 150)}…`);
+    expect([texts[5], texts[10], texts[11]]).toEqual(["=a1", "=a10", "=a1"]);
+    expect(json.ads[11].head).toBe("Nagłówek numer 411");
+    // The same for all of them: once, at the top.
+    expect(json.everyAd).toEqual({ format: "image", button: "GET_QUOTE" });
+    expect(json.ads[0].button).toBeUndefined();
+    expect(json.ads.map((a: Record<string, string>) => a.picture ?? "")).toEqual(["attached", "", "", "none stored", ...Array(8).fill("")]);
+  });
+
+  it("stays small: 5 ad sets and 40 ads, and 1 with 5", () => {
+    const figures = (id: string, spend: number, format: string | null = "image") => rated(raw(id, { spend, impressions: spend * 73, clicks: spend * 2, link_clicks: Math.round(spend * 0.71), link_impressions: spend * 73, link_spend: spend, landing_page_views: Math.round(spend / 2), landing_spend: spend, results: Math.round(spend / 33), leads: Math.round(spend / 31), qualified: Math.round(spend / 90), won: Math.round(spend / 400), revenue: 5200 }, { format, resultType: "onsite_conversion.lead_grouped" }));
+    // No two ads share a text: the dearest case.
+    const text = (n: number) => `Wersja ${n}. Marzysz o ogrodzie, w którym usiądziesz także w listopadzie? Projektujemy i stawiamy ogrody zimowe na Śląsku od 14 lat.\n\n✅ Bezpłatny pomiar w 3 dni\n✅ Projekt 3D przed podpisaniem umowy\n✅ 10 lat gwarancji na konstrukcję\n\nZostaw numer, oddzwonimy z wstępną wyceną jeszcze w tym tygodniu. Terminy na wiosnę szybko się kończą, a montaż trwa zwykle tylko 4 dni.`;
+    const size = (sets: number, count: number) => {
+      const adsets = Array.from({ length: sets }, (_, i) => String(500 + i));
+      const ids = Array.from({ length: count }, (_, i) => String(120210000000000 + i));
+      const { data, json } = read(sources({ adsets: adsets.map((id) => setOf(id, { name: `Zestaw Śląsk 30-55 nr ${id}` })), ads: ids.map((id, i) => adOf(id, adsets[i % sets], { name: `Ogrody zimowe | Śląsk 30-55 | film ${i} – wersja B`, creative: creative(text(i), `Ogród zimowy ${i} z bezpłatnym pomiarem`) })), analysis: { campaign: [figures("11", 20_000, null)], adset: adsets.map((id, i) => figures(id, 5000 - i, null)), ad: ids.map((id, i) => figures(id, 1000 - i * 17)) } }));
+      expect(json.ads).toHaveLength(count);
+      return data.length;
+    };
+    const [big, small] = [size(5, 40), size(1, 5)];
+    if (process.env.SIZES) process.stderr.write(`sizes ${big} ${small} rules ${systemPrompt("pl").length} most ${ceilingOf("anthropic:claude@opus-5.6", big, 4)}\n`);
+    expect(big).toBeLessThanOrEqual(28_000);
+    expect(small).toBeLessThanOrEqual(6_000);
   });
 
   it("says who changed something without anybody's name", () => {
@@ -83,8 +140,7 @@ describe("the data", () => {
 
   it("leaves out the ads that spent least once it is full, counts them, and gives them no short name", () => {
     const many = Array.from({ length: 300 }, (_, i) => `9${String(i).padStart(3, "0")}`);
-    const text = "Montujemy automatyczne nawadnianie. ".repeat(100);
-    const s = sources({ ads: many.map((id) => adOf(id, "21", { creative: creative(text) })), analysis: { ...sources().analysis, ad: many.map((id, i) => rated(raw(id, { spend: 1000 - i }))) } });
+        const s = sources({ ads: many.map((id) => adOf(id, "21", { creative: creative(`${id} montuje automatyczne nawadnianie. `.repeat(10)) })), analysis: { ...sources().analysis, ad: many.map((id, i) => rated(raw(id, { spend: 1000 - i }))) } });
     const { data, json, refs } = read(s);
     expect(data.length).toBeLessThanOrEqual(MAX_CONTEXT);
     expect(data.length).toBeGreaterThan(MAX_CONTEXT * 0.9);
@@ -97,7 +153,7 @@ describe("the data", () => {
     expect(crowded.data.length).toBeLessThanOrEqual(MAX_CONTEXT);
     expect(crowded.json.adSets.length + crowded.json.adSetsLeftOut).toBe(900);
     expect(crowded.json.ads.length).toBeGreaterThan(5);
-    expect(crowded.json.ads[0].adSet).toBe("left out");
+    expect(crowded.json.ads[0].set).toBe("left out");
   });
 
   it("stays one block of data whatever the names and texts of ads say", () => {

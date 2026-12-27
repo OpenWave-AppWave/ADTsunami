@@ -14,8 +14,9 @@ import type { Period } from "@/lib/stats";
 import { toStorable } from "@/lib/storable";
 import type { Refs } from "./answer";
 
-// Feature 033: what the AI is shown of a campaign. Every figure is one the analysis shows (`adAnalysis`), under a word that
-// says what it is; what the app does not know is the word "unknown". Never anything of a lead or the name of a member.
+// Feature 033: what the AI is shown of a campaign. Every figure is one the analysis shows (`adAnalysis`), as its page rounds
+// it, under a short name that `prompt.ts` explains; what the app does not know is the word "unknown". What is the same for
+// all is said once, because every character is paid for. Never anything of a lead or the name of a member.
 
 /** All of the data, in characters. The ads that spent least stay out, and are counted. */
 export const MAX_CONTEXT = 60_000;
@@ -24,45 +25,53 @@ const PICTURES = 4;
 const MAX_PICTURE = (5 * 1024 * 1024 * 3) / 4;
 const MAX_SIDE = 8000;
 const CHANGES = 20;
+/** The ads that spent most have their whole texts, the others only how they begin. */
+const WHOLE_TEXTS = 8;
+/** This many ads that spent nothing are named, more are only counted. */
+const NAMED = 8;
 
 const UNKNOWN = "unknown";
-/** Nothing to divide by: no lead, so no cost of one. */
-const NONE = "none";
 
 type Key = keyof AnalysisRow & (keyof typeof RATIOS | "spend" | "impressions" | "linkClicks" | "landingPageViews" | "results" | "leads" | "qualified" | "won" | "revenue" | "videoPlays" | "outboundClicks" | "purchases" | "purchaseValue");
-/** What each figure is called, and whether it is a share. */
-const FIGURES: [string, Key, "share"?][] = [
-  ["spend", "spend"], ["impressions", "impressions"], ["costPer1000Impressions", "cpm"],
-  ["linkClicks", "linkClicks"], ["linkClickRate", "linkCtr", "share"], ["costPerLinkClick", "costPerLinkClick"],
-  ["landingPageViews", "landingPageViews"], ["costPerLandingPageView", "costPerLandingPageView"],
-  ["metaResults", "results"], ["costPerMetaResult", "costPerResult"],
-  ["leads", "leads"], ["costPerLead", "cpl"], ["qualified", "qualified"], ["costPerQualified", "costPerQualified"],
-  ["won", "won"], ["costPerWon", "cac"], ["revenueFromWon", "revenue"], ["revenuePerSpend", "roasLeads"],
+/** What each figure is called (`prompt.ts` says what it means), and how the analysis shows it. */
+export const FIGURES: [string, Key, "count" | "money" | "percent"][] = [
+  ["spend", "spend", "money"], ["impr", "impressions", "count"], ["cpm", "cpm", "money"],
+  ["clicks", "linkClicks", "count"], ["ctr", "linkCtr", "percent"], ["cpc", "costPerLinkClick", "money"],
+  ["views", "landingPageViews", "count"], ["cpv", "costPerLandingPageView", "money"],
+  ["res", "results", "count"], ["cpr", "costPerResult", "money"],
+  ["leads", "leads", "count"], ["cpl", "cpl", "money"], ["qual", "qualified", "count"], ["cpq", "costPerQualified", "money"],
+  ["won", "won", "count"], ["cpw", "cac", "money"], ["rev", "revenue", "money"], ["roas", "roasLeads", "count"],
+  ["hook", "hookRate", "percent"], ["hold", "holdRate", "percent"], ["out", "outboundClicks", "count"],
+  ["buys", "purchases", "count"], ["buyValue", "purchaseValue", "money"], ["buyRoas", "roasMeta", "count"],
 ];
-/** Said only where there is one: most ads have no film and sell nothing on a website. */
-const EXTRA: typeof FIGURES = [["videoHookRate", "hookRate", "share"], ["videoHoldRate", "holdRate", "share"], ["outboundClicks", "outboundClicks"], ["purchasesByMeta", "purchases"], ["purchaseValueByMeta", "purchaseValue"], ["purchaseValuePerSpend", "roasMeta"]];
 const OF_LEADS: string[] = ["leads", "qualified", "won", "revenue"];
 const VERDICTS = { scale: "scale", watch: "watch", stop: "stop", unknown: "not judged" } as const;
 
-const round = (value: number) => Math.round(value * 100) / 100;
+/** Decimals of an amount as the page shows it. */
+const decimalsOf = (currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
 
-/** A row's figures. `unread`: some of its leads may not have reached the app; `gap`: days of the period are missing. A zero that may only be a lack of data is no zero. */
-export function figuresOf(row: AnalysisRow, { unread, gap }: { unread: boolean; gap: boolean }) {
+/**
+ * A row's figures. `unread`: some of its leads may not have reached the app; `gap`: days of the period are missing. A zero
+ * that may only be a lack of data is no zero. One with nothing to divide by (no lead, so no cost of one) is left out.
+ */
+export function figuresOf(row: AnalysisRow, { unread, gap, decimals }: { unread: boolean; gap: boolean; decimals: number }) {
   const lacking = (key: string) => (OF_LEADS.includes(key) ? unread || row.otherGoal : gap);
-  const said = (key: Key, share?: "share") => {
+  const said = (key: Key, kind: (typeof FIGURES)[number][2]) => {
     const value = row[key];
     const [amount, by] = key in RATIOS ? RATIOS[key as keyof typeof RATIOS] : [key as keyof AnalysisRow, null];
-    if (value === null) return by !== null && row[by] === 0 && row[amount] !== null && !lacking(by) ? NONE : UNKNOWN;
+    // Only a film is watched.
+    if (value === null && key.endsWith("Rate") && row.format !== "video") return null;
+    if (value === null) return by !== null && row[by] === 0 && row[amount] !== null && !lacking(by) ? null : UNKNOWN;
     if (value === 0 && lacking(amount)) return UNKNOWN;
-    return share ? `${round(value * 100)}%` : round(value);
+    return kind === "percent" ? Number((Number(value.toFixed(4)) * 100).toFixed(2)) : Number(value.toFixed(kind === "money" ? decimals : 2));
   };
   return {
-    ...Object.fromEntries(FIGURES.map(([name, key, share]) => [name, said(key, share)])),
-    ...Object.fromEntries(EXTRA.filter(([, key]) => row[key] !== null).map(([name, key, share]) => [name, said(key, share)])),
-    ...(row.resultType && { metaResultType: row.resultType }),
-    ...(row.otherGoal ? { leadsNote: "leads of this one do not come through Meta's forms, the app does not count them" } : unread ? { leadsNote: "more leads may have come than the app knows of" } : {}),
+    ...Object.fromEntries(FIGURES.flatMap(([name, key, kind]) => { const value = said(key, kind); return value === null ? [] : [[name, value]]; })),
+    ...(row.resultType && { resType: row.resultType }),
+    ...(row.otherGoal ? { leadsNote: "elsewhere" } : unread ? { leadsNote: "maybe more" } : {}),
     verdict: VERDICTS[row.verdict.lane],
-    why: row.verdict.reasons.map((reason) => Object.fromEntries(Object.entries(reason).map(([name, value]) => [name, typeof value === "number" ? round(value) : (value ?? UNKNOWN)]))),
+    // What each reason compares is in the figures and at the top already.
+    why: row.verdict.reasons.map((reason) => (reason.kind === "changed" ? `changed ${reason.on}` : reason.kind)).join(", "),
   };
 }
 
@@ -105,13 +114,37 @@ const SWITCHES: Record<string, string> = { active: "on", with_issues: "on", paus
 const switchOf = (status: string | null) => (status === null ? UNKNOWN : (SWITCHES[status] ?? status));
 const budgetOf = ({ dailyBudget, lifetimeBudget }: Held) => (dailyBudget ? { dailyBudget: Number(dailyBudget) } : lifetimeBudget ? { lifetimeBudget: Number(lifetimeBudget) } : {});
 
-function textsOf(creative: Sources["ads"][number]["creative"]) {
-  if (!creative) return UNKNOWN;
-  const { format, title, body, description, cta, cards, bodies, titles } = creative;
-  const others = (values: string[], first: string | null) => values.filter((v) => v !== first).slice(0, 3).map((v) => short(v, 300));
-  const all = { format, text: body && short(body, 1500), headline: title && short(title, 300), description: description && short(description, 300), button: cta, otherTexts: others(bodies, body), otherHeadlines: others(titles, title), cards: cards.slice(0, 5).flatMap((c) => (c.title ? [short(c.title, 200)] : [])) };
-  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== null && v.length > 0));
+type Item = Record<string, unknown>;
+/** Takes out of `items` what all of them say the same of `keys`: that is said once. */
+function common(items: Item[], keys: string[]): Item {
+  const same = keys.filter((key) => items.length > 1 && items[0][key] !== undefined && items.every((item) => item[key] === items[0][key]));
+  const once = Object.fromEntries(same.map((key) => [key, items[0][key]]));
+  for (const item of items) for (const key of same) delete item[key];
+  return once;
 }
+
+/** What the ads say. A text that an earlier ad has as well is named by that ad: `=a1`. */
+function textsOf() {
+  const first = new Map<string, string>();
+  return (creative: Sources["ads"][number]["creative"], ref: string, whole: boolean): Item => {
+    if (!creative) return { text: UNKNOWN };
+    const { format, title, body, description, cta, cards, bodies, titles } = creative;
+    const once = (field: string, value: string | null, max: number) => {
+      const holder = first.get(`${field} ${value}`);
+      if (value && !holder) first.set(`${field} ${value}`, ref);
+      return value && holder && value.length > 10 ? `=${holder}` : value && short(value, max);
+    };
+    const others = (values: string[], than: string | null) => values.filter((v) => v !== than).slice(0, 3).map((v) => short(v, 300));
+    const said = {
+      format, button: cta, head: once("head", title, whole ? 300 : 150), text: once("text", body, whole ? 1500 : 150),
+      ...(whole && { desc: once("desc", description, 300), otherTexts: others(bodies, body), otherHeads: others(titles, title), cards: cards.slice(0, 5).flatMap((c) => (c.title ? [short(c.title, 200)] : [])) }),
+    };
+    return Object.fromEntries(Object.entries(said).filter(([, v]) => v && v.length > 0));
+  };
+}
+
+/** Meta's own word for the state, where it is another than the switch says. */
+const metaOf = (own: string | null, effective: string | null) => ((own === "active" && effective === "ACTIVE") || (own === "paused" && effective === "PAUSED") ? {} : { meta: effective ?? UNKNOWN });
 
 /** The hour the figures are from, as the account's clock shows it. */
 export function hourOf(at: Date | null, timeZone: string) {
@@ -125,16 +158,20 @@ export function buildContext(s: Sources): { data: string; refs: Refs } {
   const { currency, timeZone, syncedAt } = s.account;
   const { known, gap, target, accountCpq } = s.judging;
   const dayOf = (at: Date) => localTime(at, timeZone).date;
-  const figures = (level: AnalysisLevel, row: AnalysisRow | null) => (row ? figuresOf(row, { unread: known.unknown[level].has(row.key), gap: gap !== null }) : { spend: gap ? UNKNOWN : 0 });
+  const decimals = decimalsOf(currency);
+  const amount = (value: number) => Number(value.toFixed(decimals));
+  const figures = (level: AnalysisLevel, row: AnalysisRow | null): Item => (row ? figuresOf(row, { unread: known.unknown[level].has(row.key), gap: gap !== null, decimals }) : { spend: gap ? UNKNOWN : 0 });
   const refs = new Map<string, { type: AdObject; id: string }>([["c", { type: "campaign", id: s.campaign.id }]]);
   const names = new Map([[s.campaign.id, "c"]]);
 
   const sets = ranked(s.adsets, s.analysis.adset, bareAdset);
-  const ads = ranked(s.ads, s.analysis.ad, bareAd);
+  const ranking = ranked(s.ads, s.analysis.ad, bareAd);
+  const ads = ranking.filter(({ row }) => row && (row.spend > 0 || row.leads > 0));
+  const idle = ranking.filter((one) => !ads.includes(one)).map(({ object }) => ({ name: nameOf(object.name, object.id), switch: switchOf(object.ownStatus) }));
   const held = budgetOf(s.campaign);
   const adsetItems = sets.map(({ object, row }, i) => ({
     id: object.id,
-    item: { ref: `s${i + 1}`, name: nameOf(object.name, object.id), switch: switchOf(object.ownStatus), metaStatus: object.effectiveStatus ?? UNKNOWN, ...budgetOf(object), ...(object.endTime && { ends: dayOf(object.endTime) }), ...figures("adset", row) },
+    item: { ref: `s${i + 1}`, name: nameOf(object.name, object.id), switch: switchOf(object.ownStatus), ...metaOf(object.ownStatus, object.effectiveStatus), ...budgetOf(object), ...(object.endTime && { ends: dayOf(object.endTime) }), ...figures("adset", row) },
   }));
   // What was changed here, and what the sync found changed in Meta itself.
   const inMeta = [{ type: "campaign", ...s.campaign }, ...s.adsets.map((o) => ({ type: "adset", ...o })), ...s.ads.map((o) => ({ type: "ad", ...o }))].flatMap(({ type, id, name, changedAt }) =>
@@ -143,10 +180,26 @@ export function buildContext(s: Sources): { data: string; refs: Refs } {
   const here = s.changes.flatMap((c) => {
     const state = shownState(c);
     if (state === "failed") return [];
-    const amount = (units: string) => (/^\d+$/.test(units) ? Number(metaAmountToMajor(BigInt(units), c.currency ?? currency)) : units);
-    const values = c.field === "status" ? { from: c.before, to: c.after } : c.field === "daily_budget" || c.field === "lifetime_budget" ? { from: amount(c.before), to: amount(c.after) } : {};
+    const major = (units: string) => (/^\d+$/.test(units) ? Number(metaAmountToMajor(BigInt(units), c.currency ?? currency)) : units);
+    const values = c.field === "status" ? { from: c.before, to: c.after } : c.field === "daily_budget" || c.field === "lifetime_budget" ? { from: major(c.before), to: major(c.after) } : {};
     return [{ at: c.requestedAt, type: c.objectType, id: c.objectId, name: c.objectName, by: c.actor === "autopilot" ? "autopilot" : "somebody from the team", what: c.field.replace("_", " "), ...values, ...(state !== "applied" && { outcome: state }) }];
   });
+
+  const whole: Item = { ref: "c", name: nameOf(s.campaign.name, s.campaign.id), switch: switchOf(s.campaign.status), objective: s.campaign.objective ?? UNKNOWN, ...(Object.keys(held).length ? held : { budget: s.adsets.some((o) => Object.keys(budgetOf(o)).length) ? "held by the ad sets" : UNKNOWN }), ...figures("campaign", s.analysis.campaign[0] ?? null) };
+  const shows = textsOf();
+  const adItems = ads.map(({ object, row }, i) => {
+    const ref = `a${i + 1}`;
+    // Its ad set's short name comes once it is known which ones are listed.
+    const item: Item & { ref: string } = { ref, set: object.adsetId ?? UNKNOWN, name: nameOf(object.name, object.id), switch: switchOf(object.ownStatus), ...metaOf(object.ownStatus, object.effectiveStatus), ...figures("ad", row), ...shows(object.creative, ref, i < WHOLE_TEXTS), ...(s.pictures.get(object.id) ? { picture: "attached" } : !object.picture && { picture: "none stored" }) };
+    return { id: object.id, item };
+  });
+  // Known of nothing in the campaign: said once. Known of some, "unknown" stays with each of the others.
+  const rows = [whole, ...adsetItems.map((o) => o.item), ...adItems.map((o) => o.item)] as Item[];
+  const counted = rows.filter((r) => r.impr !== undefined);
+  const unknownOfAll = FIGURES.map(([name]) => name).filter((name) => counted.length > 0 && counted.every((r) => r[name] === UNKNOWN));
+  for (const row of rows) for (const name of unknownOfAll) delete row[name];
+  const everything = common(rows.filter((r) => r.resType !== undefined), ["resType"]);
+  const learning = [...s.analysis.campaign, ...s.analysis.adset, ...s.analysis.ad].flatMap((r) => r.verdict.reasons).find((reason) => reason.kind === "learning");
 
   const head = {
     now: dayOf(s.now),
@@ -156,12 +209,17 @@ export function buildContext(s: Sources): { data: string; refs: Refs } {
     ...(known.unread && { leadsNotKnown: { ofAdsInTheAccount: known.unread.ads, because: known.unread.why } }),
     currency,
     timeZone,
-    judgedBy: { what: { campaign: "the campaign's own maximum cost of a lead", target: "the account's target cost of a lead", average: "the account's average cost of a lead in the period" }[s.basis.kind], costPerLead: s.basis.cpl === null ? UNKNOWN : round(s.basis.cpl) },
-    accountTargetCostPerLead: target === null ? "not set" : round(target),
-    accountCostPerQualified: accountCpq === null ? UNKNOWN : round(accountCpq),
-    campaign: { ref: "c", name: nameOf(s.campaign.name, s.campaign.id), switch: switchOf(s.campaign.status), objective: s.campaign.objective ?? UNKNOWN, ...(Object.keys(held).length ? held : { budget: s.adsets.some((o) => Object.keys(budgetOf(o)).length) ? "held by the ad sets" : UNKNOWN }), ...figures("campaign", s.analysis.campaign[0] ?? null) },
+    judgedBy: { what: { campaign: "the campaign's own maximum cost of a lead", target: "the account's target cost of a lead", average: "the account's average cost of a lead in the period" }[s.basis.kind], costPerLead: s.basis.cpl === null ? UNKNOWN : amount(s.basis.cpl) },
+    accountTargetCostPerLead: target === null ? "not set" : amount(target),
+    accountCostPerQualified: accountCpq === null ? UNKNOWN : amount(accountCpq),
+    ...(learning && { tooEarlyUnder: { leads: learning.minLeads, orSpend: learning.minSpend === null ? UNKNOWN : amount(learning.minSpend) } }),
+    ...(unknownOfAll.length && { unknownOfAll }),
+    ...everything,
+    campaign: whole,
+    everyAd: common(adItems.map((o) => o.item), ["format", "button", "leadsNote", "picture"]),
+    ...(idle.length && { adsWithoutSpend: { count: idle.length, switchedOn: idle.filter((o) => o.switch === "on").length, spend: gap ? UNKNOWN : 0, ...(idle.length <= NAMED && { ads: idle }) } }),
   };
-  // Room for the counts and names of the lists.
+  // The rest is for the counts and names of the lists.
   let room = MAX_CONTEXT - json(head).length - 200;
   const fitting = <T extends { id: string; item: { ref: string } }>(items: T[], type: AdObject, share: number) => {
     let left = Math.floor(room * share);
@@ -180,19 +238,7 @@ export function buildContext(s: Sources): { data: string; refs: Refs } {
   const changes = [...inMeta, ...here].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, CHANGES);
   room -= changes.reduce((sum, c) => sum + json(c).length + 1, 0);
   const adSets = fitting(adsetItems, "adset", 0.5);
-  const adItems = ads.map(({ object, row }, i) => ({
-    id: object.id,
-    item: {
-      ref: `a${i + 1}`,
-      adSet: object.adsetId === null ? UNKNOWN : (names.get(object.adsetId) ?? "left out"),
-      name: nameOf(object.name, object.id),
-      switch: switchOf(object.ownStatus),
-      metaStatus: object.effectiveStatus ?? UNKNOWN,
-      ...figures("ad", row),
-      shows: textsOf(object.creative),
-      picture: s.pictures.get(object.id) ? "attached" : object.picture ? "not attached" : "the app has none",
-    },
-  }));
+  for (const { item } of adItems) if (item.set !== UNKNOWN) item.set = names.get(String(item.set)) ?? "left out";
   const kept = fitting(adItems, "ad", 1);
   const lastChanges = changes.map(({ at, type, id, name, ...rest }) => ({ day: dayOf(at), object: names.get(id) ?? `${type}: ${nameOf(name, id)}`, ...rest }));
   return { data: json({ ...head, adSets, adSetsLeftOut: adsetItems.length - adSets.length, ads: kept, adsLeftOut: adItems.length - kept.length, lastChanges }), refs };
