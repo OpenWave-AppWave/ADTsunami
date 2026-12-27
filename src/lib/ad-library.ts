@@ -609,9 +609,12 @@ export async function fetchPictures(signal?: AbortSignal, deps: PictureDeps = {}
 /** `clock`: a reading takes minutes, and the searches of the hour are counted by when each is made. */
 type Reading = { clock?: () => Date; search?: Search; signal?: AbortSignal };
 const readyAt = (now: Date) => or(isNull(libraryPage.retryAt), lte(libraryPage.retryAt, now));
-/** Not read since six this morning. */
-const dueAt = (now: Date) =>
-  or(isNull(libraryPage.readAt), sql`${libraryPage.readAt} < (${todayOf(now)}::date + ${READ_HOUR} * interval '1 hour') at time zone ${DEFAULT_TEAM_TIME_ZONE} at time zone 'UTC'`);
+/** Not read since the last six in the morning: before six, that is yesterday's. */
+const dueAt = (now: Date) => {
+  const { date, hour } = localTime(now, DEFAULT_TEAM_TIME_ZONE);
+  const six = sql`(${date}::date - ${hour < READ_HOUR ? 1 : 0}::int + ${READ_HOUR} * interval '1 hour') at time zone ${DEFAULT_TEAM_TIME_ZONE} at time zone 'UTC'`;
+  return or(isNull(libraryPage.readAt), sql`${libraryPage.readAt} < ${six}`);
+};
 
 /**
  * Reads the followed Pages that are due, as many as the worker's half of the hour's searches allows; the rest waits for
@@ -619,12 +622,10 @@ const dueAt = (now: Date) =>
  */
 export async function readPages({ clock = () => new Date(), search = searchAdLibrary, signal }: Reading = {}, only?: string): Promise<number> {
   const now = clock();
-  const { hour } = localTime(now, DEFAULT_TEAM_TIME_ZONE);
   const pages = await db
     .select({ id: libraryPage.id, readAt: libraryPage.readAt, running: sql<number>`(select count(*) from ${libraryAd} a where a.page_id = "library_page"."id" and a.active)::int` })
     .from(libraryPage)
-    // Before six only a Page that was never read is due.
-    .where(and(readyAt(now), hour < READ_HOUR ? isNull(libraryPage.readAt) : dueAt(now), only ? eq(libraryPage.id, only) : undefined))
+    .where(and(readyAt(now), dueAt(now), only ? eq(libraryPage.id, only) : undefined))
     .orderBy(sql`${libraryPage.readAt} asc nulls first`, libraryPage.id);
   const batches: { ids: string[]; ads: number }[] = [];
   for (const { id, readAt, running } of pages) {
