@@ -211,6 +211,15 @@ it("is removed only as the question told it, with its own rule and that rule's a
   expect(await db.$count(alert)).toBe(1);
 });
 
+it("is not removed by an answer about an earlier one, also without a rule that would tell", async () => {
+  await saveCampaignGoal(member, "251", { ...input, notify: false });
+  const { at, rule } = (await campaignGoalOf("251"))!;
+  expect(rule).toBeNull();
+  await saveCampaignGoal(member, "251", { ...input, closeRate: 5, notify: false });
+  expect(await saveCampaignGoal(member, "251", null, { at, rule: null })).toEqual({ ok: false, error: "max_cpl_limit_changed" });
+  expect(await campaignGoalOf("251")).toMatchObject({ maxCpl: 50 });
+});
+
 it("waits for a rule somebody is just adding by hand, and then makes none of its own", async () => {
   let saving: ReturnType<typeof saveCampaignGoal> | undefined;
   await db.transaction(async (tx) => {

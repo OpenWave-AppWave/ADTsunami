@@ -115,6 +115,12 @@ export function ConnectionProblem({ connection }: { connection: Pick<ConnectionV
 
 /** What a dialog asks before something is removed; `cancel` is the button that has the focus. */
 export function RemoveQuestion({ title, body, confirm, instead, pending, cancel, onConfirm }: { title: string; body: ReactNode; confirm: string; /** Something milder that does as well, such as switching off. */ instead?: { label: string; onPress: () => void }; pending: boolean; cancel: ReactNode; onConfirm: () => void }) {
+  // Which of the two was pressed: that one shows the progress.
+  const [milder, setMilder] = useState(false);
+  const press = (instead: boolean, go: () => void) => () => {
+    setMilder(instead);
+    go();
+  };
   return (
     <>
       <AlertDialogHeader>
@@ -124,11 +130,11 @@ export function RemoveQuestion({ title, body, confirm, instead, pending, cancel,
       <AlertDialogFooter>
         {cancel}
         {instead && (
-          <Button type="button" variant="secondary" disabled={pending} onClick={instead.onPress}>
+          <Button type="button" variant="secondary" pending={pending && milder} disabled={pending && !milder} onClick={press(true, instead.onPress)}>
             {instead.label}
           </Button>
         )}
-        <Button type="button" variant="destructive" pending={pending} onClick={onConfirm}>
+        <Button type="button" variant="destructive" pending={pending && !milder} disabled={pending && milder} onClick={press(false, onConfirm)}>
           {confirm}
         </Button>
       </AlertDialogFooter>
