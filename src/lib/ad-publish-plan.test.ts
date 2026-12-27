@@ -508,17 +508,18 @@ describe("publishActs", () => {
     ["running", null, "making", true, null, false, ""],
     ["running", null, null, false, null, false, "continue fields"],
     ["running", null, null, false, "publish_too_old", false, "fields"],
-    ["running", null, null, true, null, false, "continue next"],
+    ["running", null, null, true, null, false, "continue next check"],
     ["running", null, null, true, null, true, "continue delete next"],
     ["running", null, null, true, "publish_too_old", true, "delete next"],
     ["failed", null, null, false, null, false, "continue fields"],
     ["failed", "video_processing", null, false, null, false, "continue fields"],
     ["failed", "video_processing", null, false, "publish_too_old", false, "fields"],
-    ["failed", "publish_waiting", null, true, null, false, "continue next"],
-    ["failed", "zernio_unavailable", null, true, null, false, "continue next"],
-    ["failed", "zernio_unavailable", null, false, "publish_too_old", false, "fields"],
-    ["failed", "outcome_unknown", null, false, null, false, "fields"],
-    ["failed", "publish_parts_left", null, false, null, false, "fields"],
+    ["failed", "publish_waiting", null, true, null, false, "continue next check"],
+    ["failed", "zernio_unavailable", null, true, null, false, "continue next check"],
+    ["failed", "zernio_unavailable", null, false, "publish_too_old", false, "fields check"],
+    ["failed", "zernio_unavailable", null, true, "publish_not_yours", false, "next check"],
+    ["failed", "outcome_unknown", null, false, null, false, "fields check"],
+    ["failed", "publish_parts_left", null, false, null, false, "fields check"],
     ["failed", "adset_changed", null, false, null, false, "fields"],
     ["failed", null, null, true, null, true, "continue delete next"],
     ["failed", "change_unknown", null, true, "publish_too_old", true, "delete next"],
@@ -530,10 +531,13 @@ describe("publishActs", () => {
     ["deleted", "objects_missing", null, false, "publish_too_old", true, "fields"],
   ];
   it.each(rows)("%s, %s, work %s, holds %s, %s, made %s: %s", (state, errorCode, work, holds, continueRefused, made, expected) => {
-    const { canContinue, canDelete, fields, next } = publishActs({ id: "p", state, errorCode, work, madeBy: holds ? "p" : null, continueRefused, objects: made ? [{}] : [] });
-    expect([canContinue && "continue", canDelete && "delete", fields && "fields", next && "next"].filter(Boolean).join(" ")).toBe(expected);
+    const { canContinue, canDelete, fields, next, mayExist } = publishActs({ id: "p", state, errorCode, work, madeBy: holds ? "p" : null, replacedBy: null, continueRefused, objects: made ? [{ type: "ad" }] : [] });
+    expect([canContinue && "continue", canDelete && "delete", fields && "fields", next && "next", mayExist && "check"].filter(Boolean).join(" ")).toBe(expected);
   });
   it("another publish holds the draft: neither its fields nor a second ad", () => {
-    expect(publishActs({ id: "p", state: "failed", errorCode: null, work: null, madeBy: "other", continueRefused: null, objects: [] })).toMatchObject({ canContinue: false, fields: false, next: false });
+    expect(publishActs({ id: "p", state: "failed", errorCode: null, work: null, madeBy: "other", replacedBy: null, continueRefused: null, objects: [] })).toMatchObject({ canContinue: false, fields: false, next: false, finished: "other", mayExist: false });
+  });
+  it("a later try made its ad, and the draft moved on: that ad, and the fields of the next one", () => {
+    expect(publishActs({ id: "p", state: "failed", errorCode: null, work: null, madeBy: null, replacedBy: "later", continueRefused: "already_made", objects: [] })).toMatchObject({ canContinue: false, fields: true, next: false, finished: "later" });
   });
 });

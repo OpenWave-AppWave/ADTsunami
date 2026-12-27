@@ -332,12 +332,12 @@ export async function madeOf(briefId: string, on: Tx | typeof db = db, other: st
   return rows[0] ? { id: rows[0].id, state: rows[0].done ? "created" : "running", mine: rows[0].mine } : null;
 }
 
-/** Whether a later try made the ad this publish was for, before the draft moved on from both of them. */
-async function replaced(id: string, on: Tx | typeof db): Promise<boolean> {
-  const { rows } = await on.execute(sql`
-    select 1 from ad_publish p join ad_brief b on b.id = p.brief_id join ad_publish later on later.brief_id = b.id and later.created_at > p.created_at
+/** The later try that made the ad this publish was for, before the draft moved on from both of them. */
+async function replaced(id: string, on: Tx | typeof db): Promise<string | null> {
+  const { rows } = await on.execute<{ id: string }>(sql`
+    select later.id from ad_publish p join ad_brief b on b.id = p.brief_id join ad_publish later on later.brief_id = b.id and later.created_at > p.created_at
     where p.id = ${id} and p.progress->'ad'->>'id' is null and b.flow->'single'->'passed' ?& array[p.id::text, later.id::text] and later.progress->'ad'->>'id' is not null limit 1`);
-  return rows.length > 0;
+  return rows[0]?.id ?? null;
 }
 
 /** The account, connection, version and plan of an input, or why it cannot be published (nothing is sent); `ticked`: as if every compliance note was. */
@@ -445,7 +445,7 @@ export async function continuePublish(memberId: string, id: string, options: Run
     // Then the publish, before its job is looked at: one that another run closed meanwhile would be sent again.
     const [row] = await tx.select({ createdById: adPublish.createdById, progress: adPublish.progress, old: tooOld }).from(adPublish).where(eq(adPublish.id, id)).for("update");
     if (!row) return { error: "not_found" };
-    const made = briefId !== null && ((await madeOf(briefId, tx, id)) !== null || (await replaced(id, tx)));
+    const made = briefId !== null && ((await madeOf(briefId, tx, id)) !== null || (await replaced(id, tx)) !== null);
     const refused = options.follow ? "publish_busy" : continueProblem(row, memberId) ?? (made ? "already_made" : null);
     const change = row.progress.ad?.change;
     // Following the job sends nothing: anybody may, at any time.
@@ -1024,6 +1024,7 @@ export async function deleteCreated(memberId: string, id: string, allowed: Allow
  * (paused before it has one). `above`: the campaign or ad set that was there before, when it is off. `review`: Meta rejected the ad or still
  * reviews it. `continueRefused`: why the member looking at it may not finish it. `work`: what goes on with it now.
  * `madeBy`: the publish that holds its draft of one screen (`madeOf`), whose fields are out of reach until it moves on.
+ * `replacedBy`: the later one that made its ad.
  */
 export async function publishForPage(id: string, memberId: string) {
   if (!z.uuid().safeParse(id).success) return null;
@@ -1047,7 +1048,7 @@ export async function publishForPage(id: string, memberId: string) {
     db.select({ status: adset.ownStatus }).from(adset).where(eq(adset.id, adsetId)),
     db.select({ status: ad.ownStatus, effective: ad.effectiveStatus }).from(ad).where(eq(ad.id, publish.progress.ad?.id ?? "")),
     publish.briefId ? madeOf(publish.briefId) : null,
-    publish.briefId ? replaced(id, db) : false,
+    publish.briefId ? replaced(id, db) : null,
   ]);
   // A campaign's one status also says how it runs: every other one means that it is on.
   const off = (status: string | null | undefined) => status === "paused" || status === "archived" || status === "deleted";
@@ -1064,6 +1065,7 @@ export async function publishForPage(id: string, memberId: string) {
     memberName: row.memberName,
     work: publishWork(publish),
     madeBy: made?.id ?? null,
+    replacedBy: over,
     continueRefused: jobRunning(publish.progress, changes) ? null : continueProblem({ createdById: publish.createdById, old: row.old }, memberId) ?? (over ? "already_made" : null),
     access: changeAccess({ kind: row.kind, status: row.status, canWrite: row.canWrite }),
     steps: steps.map((step) => {

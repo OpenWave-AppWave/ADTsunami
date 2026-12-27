@@ -18,6 +18,7 @@ import { adsManagerUrl } from "@/lib/ads-manager-url";
 import { withoutQueryValues } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { Fold } from "../../parts";
+import { MayExist } from "./may-exist";
 import { PublishActions } from "./publish-actions";
 import { PublishTide } from "./publish-tide";
 
@@ -76,12 +77,7 @@ export default async function PublishResultPage({ params }: Props) {
           {reason}
         </p>
       )}
-      {!live && detail.errorCode === "outcome_unknown" && (
-        <a href={adsManagerUrl(detail.adAccountId, "adset", plan.adset?.id ?? detail.steps.find((s) => s.step === "adset")?.id ?? null)} target="_blank" rel="noopener noreferrer" className={linkClass}>
-          {t("result.openAdsManager")}
-          <span className="sr-only"> {t("result.opensNewTab")}</span>
-        </a>
-      )}
+      {acts.mayExist && <MayExist accountId={detail.adAccountId} adsetId={plan.adset?.id ?? detail.steps.find((s) => s.step === "adset")?.id ?? null} said={detail.errorCode === "outcome_unknown" || detail.errorCode === "publish_parts_left"} />}
       <ol className="grid gap-4 text-sm">
         {detail.steps.map((s) => (
           <li key={s.step} className="grid gap-x-6 gap-y-1.5 @xl/main:grid-cols-[minmax(0,1fr)_auto] @xl/main:items-start">
@@ -147,6 +143,11 @@ export default async function PublishResultPage({ params }: Props) {
           {detail.briefId && (acts.fields || acts.next) && (
             <Link href={`/generator/${detail.briefId}?step=text`} className={buttonVariants({ variant: "secondary" })}>
               {t(detail.state === "created" || acts.next ? "result.again" : "result.back")}
+            </Link>
+          )}
+          {acts.finished && (
+            <Link href={`/generator/publish/${acts.finished}`} className={buttonVariants({ variant: "secondary" })}>
+              {tAll("oneAd.result.seeMade")}
             </Link>
           )}
           {detail.state === "created" && (

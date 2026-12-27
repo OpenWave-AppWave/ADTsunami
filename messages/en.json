@@ -1581,6 +1581,7 @@
         "waiting": "Meta is still working on it",
         "failed": "The ad was not created to the end",
         "unknown": "Nobody knows whether the ad was created",
+        "other": "Another try took this ad over",
         "deleted": "The ad was deleted"
       },
       "createdHelp": "It spends nothing. Turn it on now or later in the ad set.",
@@ -4620,6 +4621,7 @@
       },
       "id": "ID <code>{id}</code>",
       "openAdsManager": "Open in Ads Manager",
+      "mayExist": "The previous ad may have been created already, or may still be on its way. Check in Ads Manager before you make another one.",
       "opensNewTab": "(opens in a new tab)",
       "continue": "Finish publishing",
       "continued": "Publish finished. Everything is paused: check it in Ads Manager, then switch it on here.",

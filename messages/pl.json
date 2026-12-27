@@ -1581,6 +1581,7 @@
         "waiting": "Meta jeszcze nad nią pracuje",
         "failed": "Reklama nie powstała do końca",
         "unknown": "Nie wiadomo, czy reklama powstała",
+        "other": "Tą reklamą zajęła się inna próba",
         "deleted": "Reklama została usunięta"
       },
       "createdHelp": "Nic nie wydaje. Włącz ją teraz albo później w zestawie.",
@@ -4620,6 +4621,7 @@
       },
       "id": "ID <code>{id}</code>",
       "openAdsManager": "Otwórz w Menedżerze reklam",
+      "mayExist": "Poprzednia reklama mogła już powstać albo dopiero powstaje. Zanim zrobisz następną, sprawdź to w Menedżerze reklam.",
       "opensNewTab": "(otwiera się w nowej karcie)",
       "continue": "Dokończ publikację",
       "continued": "Publikacja dokończona. Wszystko jest wstrzymane: sprawdź to w Menedżerze reklam i włącz tutaj.",

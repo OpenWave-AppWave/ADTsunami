@@ -513,13 +513,13 @@ export const publishWork = ({ state, runningUntil }: { state: "running" | "creat
 
 // The ad may be there, only partly, or for something that changed: nothing more is sent under this publish.
 const ENDED = ["outcome_unknown", "change_unknown", "publish_parts_left", "adset_changed"];
-type Publish = { id: string; state: "running" | "created" | "failed" | "deleted"; errorCode: string | null; continueRefused: string | null; objects: unknown[]; work: "making" | "working" | null; madeBy: string | null };
+type Publish = { id: string; state: "running" | "created" | "failed" | "deleted"; errorCode: string | null; continueRefused: string | null; objects: { type: string }[]; work: "making" | "working" | null; madeBy: string | null; replacedBy: string | null };
 /**
  * What a member can do at a publish, the same on both result pages (its states stand in ad-publish.db.test.ts). While
  * somebody works on it, nothing. `fields`: its draft is free, so a link to it does not lead back here. `next`: it holds the
  * draft, which goes on with "Add another". One of the two is always there for an ad of one screen.
  */
-export function publishActs({ id, state, errorCode, continueRefused, objects, work, madeBy }: Publish) {
+export function publishActs({ id, state, errorCode, continueRefused, objects, work, madeBy, replacedBy }: Publish) {
   const idle = work === null;
   const unfinished = idle && (state === "failed" || state === "running") && !ENDED.includes(errorCode ?? "");
   return {
@@ -529,5 +529,9 @@ export function publishActs({ id, state, errorCode, continueRefused, objects, wo
     canDelete: idle && state !== "deleted" && objects.length > 0,
     fields: idle && madeBy === null,
     next: idle && madeBy === id,
+    /** Another publish that made the ad this one was for, or makes it. */
+    finished: idle && madeBy !== id ? (madeBy ?? replacedBy) : null,
+    /** Its ad may be there, or still come, though nobody saw it: said beside whatever makes another one. */
+    mayExist: idle && !objects.some(({ type }) => type === "ad") && (madeBy === id || (madeBy === null && (errorCode === "outcome_unknown" || errorCode === "publish_parts_left" || (errorCode === "zernio_unavailable" && continueRefused === "publish_too_old")))),
   };
 }
