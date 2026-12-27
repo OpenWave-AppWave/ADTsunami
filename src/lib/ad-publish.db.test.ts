@@ -1,8 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adBrief, adChange, adCopyVersion, adImage, adPublish, adset, adVideo, appSetting, campaign, changePreview, metaConnection, notification, session } from "@/db/schema";
+import { EMPTY_FIELDS } from "@/lib/ad-generator/one-ad";
 import type { CopyPackage } from "@/lib/ad-generator/schema";
+import { NO_FLOW } from "@/lib/ad-generator/steps";
 import { applyChange, previewChange } from "@/lib/ad-changes";
 import { continuePublish, deleteCreated, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
 import { type PublishInput, storySpec } from "@/lib/ad-publish-plan";
@@ -1353,6 +1356,75 @@ describe("publishing through Zernio", () => {
       expect(ads().filter((key) => key?.startsWith(unsure.key))).toHaveLength(1);
       expect(await deleteCreated(memberId, unsure.key)).toEqual({ ok: false, error: "delete_unknown" });
     }
+  });
+
+  describe("of a draft of one screen", () => {
+    const brief = async () => (await db.select({ id: adBrief.id, flow: adBrief.flow }).from(adBrief).innerJoin(adCopyVersion, eq(adCopyVersion.briefId, adBrief.id)).where(eq(adCopyVersion.id, versionId)))[0];
+    let before: Awaited<ReturnType<typeof brief>>;
+    beforeEach(async () => {
+      before = await brief();
+      // Whatever the other tests published of it is behind it.
+      const passed = (await db.select({ id: adPublish.id }).from(adPublish).where(eq(adPublish.briefId, before.id))).map(({ id }) => id);
+      const single = { ...EMPTY_FIELDS, media: undefined, adsetId: JOINED[ZERNIO].adset, ai: {}, home: versionId, origin: null, closed: false, passed, own: { texts: [], headlines: [] } };
+      await db.update(adBrief).set({ flow: { ...NO_FLOW, single } }).where(eq(adBrief.id, before.id));
+    });
+    afterEach(() => db.update(adBrief).set({ flow: before.flow }).where(eq(adBrief.id, before.id)));
+    const sentAds = () => writes.filter((w) => /ads$/.test(w.path)).length;
+    /** Zernio took the ad, and then did not say what became of it. */
+    async function unheard() {
+      const request = input(ZERNIO);
+      unread = "/jobs/job_1";
+      await published(request);
+      unread = null;
+      expect(await publish(request.key)).toMatchObject({ state: "failed", errorCode: "zernio_unavailable", progress: { ad: { job: "job_1" } } });
+      return request.key;
+    }
+
+    it("makes no second ad while Zernio may still make the first, whose job anybody may ask about", async () => {
+      const first = await unheard();
+      expect(await published(input(ZERNIO))).toEqual({ ok: false, error: "already_made", publish: first });
+      const other = await createMember(`publish.job.${randomBytes(3).toString("hex")}@db-test.example`, "Next Publisher", "db-test-password-1234");
+      if (!other.ok) throw new Error("member");
+      await db.update(adPublish).set({ createdAt: sql`now() - interval '3 days'` }).where(eq(adPublish.id, first));
+      expect(await publishForPage(first, other.userId)).toMatchObject({ continueRefused: null });
+      expect(await continuePublish(other.userId, first)).toEqual({ ok: true, running: false });
+      expect(await publish(first)).toMatchObject({ state: "created", progress: { ad: { id: "88003" } } });
+      expect(await published(input(ZERNIO))).toEqual({ ok: false, error: "already_made", publish: first });
+      expect(sentAds()).toBe(1);
+    });
+
+    it("lets go of a job that ended, also when the server stopped before the publish said so", async () => {
+      const first = await unheard();
+      await db.update(adChange).set({ state: "failed", errorCode: "publish_refused" }).where(eq(adChange.id, (await publish(first)).progress.ad?.change ?? ""));
+      await db.update(adPublish).set({ state: "running", errorCode: null, runningUntil: sql`now() - interval '1 day'`, updatedAt: sql`now() - interval '2 days'` }).where(eq(adPublish.id, first));
+      const next = input(ZERNIO);
+      expect(await published(next)).toEqual({ ok: true, id: next.key });
+    });
+
+    it("sends nothing anew for somebody who asks as another run closes the job", async () => {
+      const first = await unheard();
+      const other = await createMember(`publish.closed.${randomBytes(3).toString("hex")}@db-test.example`, "Next Publisher", "db-test-password-1234");
+      if (!other.ok) throw new Error("member");
+      const { progress } = await publish(first);
+      const change = progress.ad?.change ?? "";
+      const going = await db.transaction(async (tx) => {
+        await tx.update(adPublish).set({ errorCode: "publish_refused", progress: { ...progress, ad: { change, emptied: 1 } } }).where(eq(adPublish.id, first));
+        const asked = continuePublish(other.userId, first);
+        await sleep(300);
+        await tx.update(adChange).set({ state: "failed", errorCode: "publish_refused" }).where(eq(adChange.id, change));
+        // Inside an object: a promise returned from here would be waited for before the lock goes.
+        return { asked };
+      });
+      expect(await going.asked).toEqual({ ok: false, error: "publish_not_yours" });
+      expect(sentAds()).toBe(1);
+    });
+
+    it("is not being made while what a broken-off publish left is deleted", async () => {
+      const first = await unheard();
+      await db.update(adPublish).set({ state: "running", errorCode: null, runningUntil: sql`now() - interval '1 day'` }).where(eq(adPublish.id, first));
+      expect(await deleteCreated(memberId, first)).toEqual({ ok: false, error: "publish_waiting" });
+      expect(await publish(first)).toMatchObject({ state: "failed", runningUntil: null });
+    });
   });
 
   it("does not say deleted while the ad is still being made", async () => {

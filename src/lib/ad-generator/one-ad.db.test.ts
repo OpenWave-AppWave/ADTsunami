@@ -590,8 +590,6 @@ describe("creating it", () => {
       await db.update(adPublish).set({ state, progress: {} });
       expect((await previewOneAd(id, memberId)).ok, state).toBe(true);
     }
-    await db.update(adPublish).set({ state: "failed", errorCode: "publish_waiting" });
-    expect(await previewOneAd(id, memberId)).toEqual(refused);
   });
 
   it("shows a publish that broke off as failed, and does not finish it once another one made the ad", async () => {
@@ -700,10 +698,38 @@ describe("creating it", () => {
       expect(await continuePublish(memberId, next)).toEqual({ ok: true, running: false });
     });
 
-    it("counts one whose ad Zernio was making when its server stopped", async () => {
+    it("says that it goes on while it does, and why not when it did not", async () => {
       const { id, first } = await broken();
-      await db.update(adPublish).set({ state: "running", progress: { ad: { job: "job_1" } }, runningUntil: sql`now() - interval '1 minute'`, updatedAt: sql`now() - interval '20 minutes'` });
-      expect(await previewOneAd(id, memberId)).toEqual({ ok: false, error: "already_made", publish: first });
+      const row = async () => (await db.select().from(adPublish).where(eq(adPublish.id, first)))[0];
+      const other = await createMember(`one-ad.other.${randomBytes(3).toString("hex")}@db-test.example`, "Inna Osoba", "db-test-password-1234");
+      if (!other.ok) throw new Error(other.error);
+      const refusedAt = await row();
+      expect(refusedAt).toMatchObject({ state: "failed", errorCode: "publish_refused" });
+      expect(await continuePublish(other.userId, first)).toEqual({ ok: false, error: "publish_not_yours" });
+      expect(await row()).toEqual(refusedAt);
+
+      let during: Awaited<ReturnType<typeof row>> | undefined;
+      let busy: unknown;
+      const look = async () => {
+        during = await row();
+        busy = await continuePublish(memberId, first);
+      };
+      sending = look;
+      refuses = "ads";
+      expect(await continuePublish(memberId, first)).toMatchObject({ ok: false });
+      expect(during).toMatchObject({ state: "running", errorCode: null });
+      expect(busy).toEqual({ ok: false, error: "publish_busy" });
+      expect(await row()).toMatchObject({ state: "failed", errorCode: "publish_refused", runningUntil: null });
+
+      // Its server died there: it broke off, holds nothing, not even once somebody else was refused, and can go on.
+      await db.update(adPublish).set({ ...during, runningUntil: sql`now() - interval '1 minute'`, updatedAt: sql`now() - interval '20 minutes'` });
+      expect(await continuePublish(other.userId, first)).toEqual({ ok: false, error: "publish_not_yours" });
+      // Null: the draft was looked at again since.
+      expect((await now(id)).publish).toBeNull();
+      await preview(id);
+      refuses = null;
+      expect(await continuePublish(memberId, first)).toEqual({ ok: true, running: false });
+      expect(await row()).toMatchObject({ state: "created", runningUntil: null });
     });
   });
 

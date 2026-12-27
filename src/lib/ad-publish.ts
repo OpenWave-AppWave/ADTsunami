@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { ad, adAccount, adBrief, adChange, type AdChangeObject, adCopyVersion, adImage, adMedia, type AdObject, adPublish, adset, adVideo, campaign, metaConnection, user } from "@/db/schema";
 import { adShape } from "@/lib/ad-content";
@@ -309,14 +310,13 @@ export async function startPublish(memberId: string, input: PublishInput, option
 /**
  * Whether the publish `p` made the ad of a draft of one screen (feature 035), or is making it: only until the draft moves on
  * (`single.passed`), and not one that failed, broke off with its server or was deleted. Whatever its state, one somebody works
- * on now (its lease) counts: a failed one that is continued says "failed" until it is done. So does one whose ad Zernio was
- * still making when anybody last asked. The five steps have no such draft.
+ * on now (its lease) counts, and one whose ad Zernio still makes (`jobRunning`). The five steps have no such draft.
  */
 export const madeFrom = (brief: SQL) => sql`p.brief_id = ${brief}.id and not (${brief}.flow->'single'->'passed' ? p.id::text) and (
   p.state = 'created' or (p.state <> 'deleted' and p.progress->'ad'->>'id' is not null)
   or (p.state <> 'deleted' and coalesce(p.running_until > now(), false))
-  or (p.state = 'running' and (p.updated_at > now() - ${LEASE}::interval or p.progress->'ad'->>'job' is not null))
-  or (p.state = 'failed' and p.error_code = 'publish_waiting'))`;
+  or (p.state = 'running' and p.updated_at > now() - ${LEASE}::interval)
+  or (p.state <> 'deleted' and p.progress->'ad'->>'job' is not null and exists (select 1 from ad_change c where c.id::text = p.progress->'ad'->>'change' and c.state = 'pending')))`;
 /** That publish of a draft; null when it may still make its ad. `other`: not this one. */
 export async function madeOf(briefId: string, on: Tx | typeof db = db, other: string | null = null): Promise<{ id: string; state: "running" | "created"; mine: string } | null> {
   const { rows } = await on.execute<{ id: string; done: boolean; mine: string }>(sql`
@@ -403,10 +403,10 @@ async function prepare(input: PublishInput, { ticked = false } = {}) {
 type Row = typeof adPublish.$inferSelect;
 
 /** Claims a publish for one run (a lease, so two runs never send the same step); null while another run holds it. */
-async function claim(id: string, states: Row["state"][], on: Tx | typeof db = db) {
+async function claim(id: string, states: Row["state"][], on: Tx | typeof db = db, set: PgUpdateSetSource<typeof adPublish> = {}) {
   const [row] = await on
     .update(adPublish)
-    .set({ runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date() })
+    .set({ runningUntil: sql`now() + ${LEASE}::interval`, updatedAt: new Date(), ...set })
     .where(and(eq(adPublish.id, id), inArray(adPublish.state, states), or(isNull(adPublish.runningUntil), sql`${adPublish.runningUntil} < now()`)))
     .returning();
   return row ?? null;
@@ -431,14 +431,22 @@ export async function continuePublish(memberId: string, id: string, options: Run
   const found = await db.transaction(async (tx) => {
     const stands = await confirmed(tx, memberId, allowed);
     if (!stands) return { error: "unauthorized" };
-    const [row] = await tx.select({ createdById: adPublish.createdById, briefId: adPublish.briefId, old: tooOld }).from(adPublish).where(eq(adPublish.id, id));
-    if (!row) return { error: "not_found" };
+    const [{ briefId } = { briefId: null }] = await tx.select({ briefId: adPublish.briefId }).from(adPublish).where(eq(adPublish.id, id));
     // The draft first, as a creation does it: one of the two sees that the other makes the ad.
-    if (row.briefId) await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, row.briefId)).for("update");
-    const made = row.briefId !== null && ((await madeOf(row.briefId, tx, id)) !== null || (await replaced(id, tx)));
-    return { stands, refused: continueProblem(row, memberId) ?? (made ? "already_made" : null), claimed: await claim(id, UNFINISHED, tx) };
+    if (briefId) await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, briefId)).for("update");
+    // Then the publish, before its job is looked at: one that another run closed meanwhile would be sent again.
+    const [row] = await tx.select({ createdById: adPublish.createdById, progress: adPublish.progress, old: tooOld }).from(adPublish).where(eq(adPublish.id, id)).for("update");
+    if (!row) return { error: "not_found" };
+    const made = briefId !== null && ((await madeOf(briefId, tx, id)) !== null || (await replaced(id, tx)));
+    const refused = continueProblem(row, memberId) ?? (made ? "already_made" : null);
+    const change = row.progress.ad?.change;
+    // Following the job sends nothing: anybody may, at any time.
+    if (refused && !jobRunning(row.progress, change ? await tx.select({ id: adChange.id, state: adChange.state }).from(adChange).where(eq(adChange.id, change)) : [])) return { error: refused };
+    // The last failure is over: every page shows that it goes on.
+    const claimed = await claim(id, UNFINISHED, tx, { state: "running", errorCode: null });
+    return claimed ? { stands, claimed } : { error: refused ?? "publish_busy" };
   });
-  return "error" in found ? { ok: false, error: found.error ?? "invalid" } : runPublish(memberId, found.claimed, options, found.stands, found.refused);
+  return "error" in found ? { ok: false, error: found.error ?? "invalid" } : runPublish(memberId, found.claimed, options, found.stands);
 }
 
 /**
@@ -453,20 +461,9 @@ async function sameConnection(row: Row) {
 
 const UNFINISHED: Row["state"][] = ["running", "failed"];
 /** Runs the steps not finished yet of a publish claimed for it (null: another run has it); with a video still to be sent `later`, when there is such a thing. `stands`: asked before each write whether what the member confirmed may still go. `refused`: why this member may send nothing, only follow what Zernio is still making. */
-async function runPublish(memberId: string, row: Row | null, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, stands: Allowed, refused: string | null = null): Promise<Result<{ running: boolean }>> {
-  if (!row) return { ok: false, error: refused ?? "publish_busy" };
-  const { id } = row;
-  if (refused) {
-    // Asked while the publish is claimed: a job another run closed meanwhile would be sent again.
-    const change = row.progress.ad?.change;
-    if (!jobRunning(row.progress, change ? await db.select({ id: adChange.id, state: adChange.state }).from(adChange).where(eq(adChange.id, change)) : [])) {
-      await release(id, row.state, row.errorCode);
-      return { ok: false, error: refused };
-    }
-  }
+async function runPublish(memberId: string, row: Row | null, { later, videoWaitMs = VIDEO_WAIT_MS }: RunOptions, stands: Allowed): Promise<Result<{ running: boolean }>> {
+  if (!row) return { ok: false, error: "publish_busy" };
   if (later && row.plan.video && !row.progress.video?.id) {
-    // The last failure is over: the page shows the steps again.
-    await db.update(adPublish).set({ state: "running", errorCode: null }).where(eq(adPublish.id, id));
     later(() => runSteps(memberId, row, videoWaitMs, stands));
     return { ok: true, running: true };
   }
@@ -872,8 +869,8 @@ async function deletable(source: Source, { adAccountId, plan, progress }: Pick<R
  * and forms stay (they spend nothing).
  */
 export async function deleteCreated(memberId: string, id: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result<{ missing?: true }>> {
-  // `running` with its lease over: a run the server did not live to finish.
-  const row = await claim(id, ["created", "failed", "running"]);
+  // `running` with its lease over: a run the server did not live to finish. It failed; nothing is being made while this one works.
+  const row = await claim(id, ["created", "failed", "running"], db, { state: sql`case when ${adPublish.state} = 'running' then 'failed' else ${adPublish.state} end` });
   if (!row) return { ok: false, error: "publish_busy" };
   const open = await unfinished(row);
   if (open) {
