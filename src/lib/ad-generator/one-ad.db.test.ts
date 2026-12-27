@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ad, adAccount, adBrief, adImage, adPublish, adset, adWriting, appSetting, campaign, generationCost, metaConnection } from "@/db/schema";
@@ -76,8 +77,12 @@ const pkg = (word = "Tekst"): CopyPackage => ({
 function runware(content = pkg(), before?: () => Promise<unknown>) {
   const asked: string[] = [];
   const drawn: { taskUUID: string; prompt: string }[] = [];
-  const text: typeof textInference = async (_key, { user }) => {
+  const text: typeof textInference = async (_key, { user }, { onText } = {}) => {
     asked.push(user);
+    const answer = JSON.stringify(content);
+    onText?.(answer.slice(0, answer.indexOf(": zielony")));
+    // Longer than the worker waits before it keeps what is written.
+    await sleep(30);
     await before?.();
     return { ok: true, value: { text: JSON.stringify(content), cost: 0.04 } };
   };
@@ -350,6 +355,7 @@ describe("one press for the texts and the picture", () => {
     expect(await press(id, { key })).toMatchObject({ ad: { run: { into: ["texts", "addition", "cta", "media"] } } });
     let mine: OneAdFields["media"] = null;
     const ai = runware(pkg(), async () => {
+      expect(await now(id)).toMatchObject({ busy: true, fields: { texts: [""] }, run: { state: "writing", into: ["texts", "addition", "cta", "media"], text: { primaryText: "Tekst 1", headline: "" } } });
       mine = await photo(id);
       await save({ media: mine, addition: "Moje" }, id);
     });
@@ -541,6 +547,13 @@ describe("creating it", () => {
     await runWriting(queued[0], runware(content).deps);
     expect(await previewOneAd(id, memberId)).toMatchObject({ error: "incomplete", missing: { media: "not_ready" } });
     await db.update(adImage).set({ status: "done", image: PNG, imageType: "image/png" });
+    // The AI's text as it is: no version of its own, and still a change takes the preview back.
+    await save({ formId: "6351" }, id);
+    const first = await previewOneAd(id, memberId);
+    if (!first.ok) throw new Error(first.error);
+    expect(first).toMatchObject({ compliance: [NOTE], plan: { headline: "Nagłówek Tekst 1" } });
+    await save({ addition: "Inna" }, id);
+    expect(await createAd(id, memberId, first.key, [0])).toEqual({ ok: false, error: "preview_expired" });
     const second = (await now(id)).versions[1];
     await save({ texts: [second.primaryText], formId: "6351" }, id);
     await save({ texts: [`${second.primaryText} Zadzwoń.`] }, id);
