@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { previewSrc } from "./ad-preview";
 import { parseJson } from "./ai-text";
+import { shownAnswer, suggestedIn } from "./campaign-chat/answer";
 import { csvCell } from "./csv";
 import { humaniseAnswer, mapConsents, mapLeadFields } from "./lead-fields";
 import { linkify } from "./linkify";
@@ -29,6 +30,10 @@ const readers: Record<string, (text: string) => unknown> = {
   mapConsents: (t) => mapConsents(Array.from({ length: 20_000 }, () => ({ checkbox_key: t.slice(0, 300), is_checked: 1 }))),
   humaniseAnswer: (t) => humaniseAnswer(t),
   previewSrc: (t) => previewSrc(`<iframe${t}`),
+  // On every piece of a streamed answer.
+  shownAnswer: (t) => shownAnswer(t, false),
+  "shownAnswer with a line of suggestions": (t) => shownAnswer(`${t}\nACTIONS: ${t}`, true),
+  suggestedIn: (t) => suggestedIn(`ACTIONS: ${t}`, new Map()),
 };
 
 it.each(Object.entries(readers))("%s takes under a second whatever is sent", (_name, read) => {

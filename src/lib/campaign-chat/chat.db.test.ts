@@ -1,0 +1,425 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { eq, inArray, sql } from "drizzle-orm";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ad, adAccount, adAccountGoal, adChange, adDay, adMedia, adset, appSetting, campaign, campaignChatTurn, generationCost, lead, metaConnection } from "@/db/schema";
+import { adAnalysis, parseAnalysisFilters } from "@/lib/ad-analysis";
+import { saveRunwareKey, setRunwareBudget } from "@/lib/ad-generator/service";
+import { DEFAULT_SCORE_RULES } from "@/lib/ad-score-rules";
+import { syncWindow } from "@/lib/ads-sync";
+import { db } from "@/lib/db";
+import { pruneOld } from "@/lib/notifications";
+import { addDays } from "@/lib/report-period";
+import type { messages, MessageOutcome } from "@/lib/runware";
+import { createMember, deactivateMember, reactivateMember } from "@/lib/team";
+import { knowLeads } from "@/test/leads-known";
+import { signedIn } from "@/test/signed-in";
+import { askCampaign, chatOf, type ChatQuestion, MAX_CHAT_USD, QUESTIONS_PER_HOUR, removeChat, runAnswer, stopAnswer, waitingQuestions } from "./chat";
+import { buildContext, readSources } from "./context";
+
+// Feature 033. Claude is a stub that writes as far as a test lets it; any real request fails the test.
+const ACCOUNT = "3301";
+const CAMPAIGN = "33011";
+const today = syncWindow("Europe/Warsaw").until;
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+let memberId: string;
+
+const newMember = async () => {
+  const made = await createMember(`chat.${randomBytes(4).toString("hex")}@db-test.example`, "Chat Tester", "db-test-password-1234");
+  if (!made.ok) throw new Error("member");
+  return made.userId;
+};
+
+beforeEach(async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("no request may be made"))));
+  await db.execute(sql`delete from generation_cost; delete from lead; delete from ad_day; delete from ad; delete from adset; delete from campaign; delete from ad_account; delete from meta_connection`);
+  await db.delete(appSetting).where(inArray(appSetting.name, ["runware", "openrouter", "ai_text"]));
+  // Of its own for each test: the hourly limit counts per member.
+  memberId = await newMember();
+  expect(await saveRunwareKey("runware-test-key-0001", 20, await signedIn(memberId), async () => ({ ok: true, value: null }))).toEqual({ ok: true });
+  const connectionId = randomUUID();
+  await db.insert(metaConnection).values({ id: connectionId, kind: "native", label: "Meta", appId: "1234567890", secret: "a".repeat(32), canWrite: true });
+  await db.insert(adAccount).values([
+    { id: ACCOUNT, name: "Ogrody", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true, connectionId, storedSince: addDays(today, -60), lastSyncedAt: new Date() },
+    { id: "3302", name: "Inne", status: 1, currency: "PLN", timeZone: "Europe/Warsaw", tracked: true },
+  ]);
+  await db.insert(adAccountGoal).values({ adAccountId: ACCOUNT, targetCpl: "40" });
+  await db.insert(campaign).values([
+    { id: CAMPAIGN, adAccountId: ACCOUNT, name: "Zima", status: "active", objective: "OUTCOME_LEADS" },
+    { id: "33012", adAccountId: ACCOUNT, name: "Lato", status: "active", objective: "OUTCOME_LEADS" },
+  ]);
+  await db.insert(adset).values([
+    { id: "331", campaignId: CAMPAIGN, adAccountId: ACCOUNT, name: "Polska", ownStatus: "active", dailyBudget: "50.00" },
+    { id: "332", campaignId: CAMPAIGN, adAccountId: ACCOUNT, name: "Śląsk", ownStatus: "active", dailyBudget: "30.00" },
+  ]);
+  await db.insert(ad).values([0, 1, 2, 3, 4, 5].map((n) => ({ id: `34${n}`, adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: n < 3 ? "331" : "332", name: `Reklama ${n}`, ownStatus: "active" as const, effectiveStatus: "ACTIVE" })));
+  // The first ad spent most. The last one is for a form nobody read, once `knowLeads` is over.
+  await db.insert(adDay).values([0, 1, 2, 3, 4, 5].flatMap((n) => [1, 10].map((back) => ({ adId: `34${n}`, day: addDays(today, -back), adAccountId: ACCOUNT, campaignId: CAMPAIGN, adsetId: n < 3 ? "331" : "332", spend: String(120 - n * 20), impressions: BigInt(1000), clicks: BigInt(20), linkClicks: BigInt(10) }))));
+  const came = (n: number, adId: string, back: number, over: object = {}) => ({ metaLeadId: `33${n}`, source: "native" as const, adId, adsetId: "331", campaignId: CAMPAIGN, adAccountId: ACCOUNT, formId: "3001", createdTime: new Date(Date.now() - back * 86_400_000), fullName: `Osoba Testowa${"abcdefg"[n]}`, ...over });
+  await db.insert(lead).values([came(0, "340", 1), came(1, "340", 1, { qualifiedAt: new Date(), stage: "won", value: "900", currency: "PLN" }), came(2, "341", 10, { fullName: "Grażyna Wrzesińska", email: "grazyna@klient.example", phone: "+48600100200" })]);
+  await knowLeads();
+  await db.update(ad).set({ creativeFetchedAt: null }).where(eq(ad.id, "345"));
+});
+afterEach(() => {
+  expect(fetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+afterAll(async () => {
+  await db.delete(appSetting).where(inArray(appSetting.name, ["runware", "openrouter", "ai_text"]));
+  await db.$client.end();
+});
+
+const question = (over: Partial<ChatQuestion> = {}): ChatQuestion => ({ id: randomUUID(), chatId: randomUUID(), question: "Która reklama jest najdroższa?", model: "anthropic:claude@opus-5.6", period: { days: 30 }, ...over });
+const queued: string[] = [];
+const queue = async (id: string) => void queued.push(id);
+const send = (q: ChatQuestion, by = memberId, to = CAMPAIGN) => askCampaign(to, q, { id: by, locale: "pl" }, async () => true, queue);
+async function asked(over: Partial<ChatQuestion> = {}, by = memberId) {
+  const q = question(over);
+  expect(await send(q, by)).toEqual({ ok: true });
+  return q;
+}
+const USAGE = { input: 40, cacheWrite: 7000, cacheRead: 0, output: 1500 };
+const COST = (40 * 4 + 7000 * 5 + 1500 * 20) / 1e6;
+const said = (text: string, over: object = {}): MessageOutcome => ({ ok: true, value: { text, stop: "end_turn", usage: USAGE, cost: null, ...over } });
+
+/** Claude as far as a test lets it write: `write` shows an answer, `end` finishes the call. */
+function claude() {
+  const gate = Promise.withResolvers<MessageOutcome>();
+  const begun = Promise.withResolvers<(answer: string) => void>();
+  const calls: { input: Parameters<typeof messages>[1]; signal?: AbortSignal }[] = [];
+  const ask: typeof messages = (_key, input, { onText, signal } = {}) => {
+    calls.push({ input, signal });
+    // Like a cut connection after it began.
+    signal?.addEventListener("abort", () => gate.resolve({ ok: false, error: { code: "runware_unavailable", retryable: true, usage: { input: 40, cacheWrite: 7000, cacheRead: 0 } } }));
+    begun.resolve(onText ?? (() => {}));
+    return gate.promise;
+  };
+  return { ask, calls, write: async (answer: string) => (await begun.promise)(answer), end: gate.resolve };
+}
+/** Asks and answers at once. */
+async function answeredWith(outcome: MessageOutcome, over: Partial<ChatQuestion> = {}) {
+  const q = await asked(over);
+  const ai = claude();
+  ai.end(outcome);
+  await runAnswer(q.id, { ask: ai.ask, saveMs: 5 });
+  return { q, ai, turn: await turnOf(q) };
+}
+const view = async (chatId: string | null = null, of = CAMPAIGN) => {
+  const found = await chatOf(of, chatId);
+  if (!found) throw new Error("gone");
+  return found;
+};
+const turnOf = async (q: ChatQuestion) => (await view(q.chatId)).turns.find((t) => t.id === q.id)!;
+const spent = async (id: string) => (await db.select({ cost: generationCost.cost }).from(generationCost).where(eq(generationCost.taskUuid, id))).map((r) => Number(r.cost));
+const sentText = (ai: ReturnType<typeof claude>) => ai.calls[0].input.messages.flatMap((m) => m.content.map((b) => (b.type === "text" ? b.text : `<${b.type}>`)));
+
+describe("what the AI is shown", () => {
+  it("has the figures of the analysis for the same period, level by level", async () => {
+    const period = { since: addDays(today, -6), until: today };
+    const { data, refs } = buildContext((await readSources(CAMPAIGN, period))!);
+    const json = JSON.parse(data);
+    const shown = new Map<string, Record<string, unknown>>([json.campaign, ...json.adSets, ...json.ads].map((o) => [refs.get(o.ref)!.id, o]));
+    const account = { id: ACCOUNT, timeZone: "Europe/Warsaw" };
+    let compared = 0;
+    for (const level of ["campaign", "adset", "ad"] as const) {
+      const { rows, basis } = await adAnalysis(account, { ...parseAnalysisFilters({ level, campaign: CAMPAIGN }, today, null), period }, DEFAULT_SCORE_RULES);
+      expect(basis).toEqual({ kind: "target", cpl: 40 });
+      for (const row of rows) {
+        const o = shown.get(row.key)!;
+        expect(o, row.name).toMatchObject({ spend: row.spend, impressions: row.impressions, linkClicks: row.linkClicks, verdict: { scale: "scale", watch: "watch", stop: "stop", unknown: "not judged" }[row.verdict.lane] });
+        if (row.cpl !== null) expect(o.costPerLead).toBe(Math.round(row.cpl * 100) / 100);
+        compared++;
+      }
+    }
+    expect(compared).toBe(9);
+    expect(shown.get("340")).toMatchObject({ leads: 2, qualified: 1, won: 1, revenueFromWon: 900, costPerLead: 60 });
+    // One whose leads nobody could read is not one without leads.
+    expect([shown.get("344")?.leads, shown.get("345")?.leads, shown.get("345")?.costPerLead]).toEqual([0, "unknown", "unknown"]);
+    expect(data).not.toMatch(/Testowa|Wrzesińska|klient\.example|600100200|Chat Tester/);
+  });
+
+  it("goes with whole pictures of the four ads that spent most, as far as they can be sent", async () => {
+    const GIF = Buffer.from("R0lGODlhAQABAAAAACw=", "base64");
+    // Called something else than it is: Claude would refuse the question.
+    await db.insert(adMedia).values([{ adId: "340", position: 0, bytes: PNG, type: "image/jpeg", small: Buffer.from("small") }, { adId: "341", position: 0, bytes: GIF, type: "image/gif" }, { adId: "343", position: 0, bytes: PNG, type: "image/png" }, { adId: "344", position: 0, bytes: PNG, type: "image/png" }]);
+    const { ai } = await answeredWith(said("Tak."));
+    const [first] = ai.calls[0].input.messages;
+    expect(first.content.flatMap((b) => (b.type === "image" ? [b.source] : []))).toEqual([{ type: "base64", media_type: "image/png", data: PNG.toString("base64") }, { type: "base64", media_type: "image/png", data: PNG.toString("base64") }]);
+    const data = JSON.parse(sentText(ai).find((t) => t.startsWith("<campaign_data>"))!.replace(/<\/?campaign_data>/g, ""));
+    expect(data.ads.map((a: { picture: string }) => a.picture)).toEqual(["attached", "not attached", "the app has none", "attached", "not attached", "the app has none"]);
+  });
+
+  it("is computed anew for each question, and earlier ones keep their own period and hour", async () => {
+    const chatId = randomUUID();
+    const { q } = await answeredWith(said("Najdroższa jest Reklama 5."), { chatId });
+    await db.update(campaignChatTurn).set({ dataAt: new Date("2026-12-20T08:10:00Z") }).where(eq(campaignChatTurn.id, q.id));
+    await db.update(adDay).set({ spend: "77" }).where(eq(adDay.adId, "340"));
+    const since = addDays(today, -6);
+    const { ai, turn } = await answeredWith(said("Teraz inaczej."), { chatId, question: "A w tym tygodniu?", period: { days: 7 } });
+    const texts = sentText(ai);
+    expect(texts[0]).toContain(`"period":{"since":"${since}","until":"${today}"}`);
+    expect(texts[0]).toContain('"spend":77');
+    expect(texts.slice(1)).toEqual([
+      `Question (period ${addDays(today, -29)} to ${today}, figures read 2026-12-20 09:00):\nKtóra reklama jest najdroższa?`,
+      "Najdroższa jest Reklama 5.",
+      expect.stringMatching(new RegExp(`^Question \\(period ${since} to ${today}, figures read \\d{4}-\\d\\d-\\d\\d \\d\\d:00\\):\nA w tym tygodniu\\?$`)),
+    ]);
+    expect(turn.period).toEqual({ since, until: today });
+    expect(turn.dataAt).not.toBeNull();
+  });
+});
+
+describe("a question", () => {
+  it("is stored and paid once however often it is sent, and stays one at a time in a conversation", async () => {
+    queued.length = 0;
+    const q = question();
+    expect(await Promise.all([send(q), send(q), send(q)])).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
+    expect(queued).toEqual([q.id]);
+    // Another question in the same conversation waits; one of another conversation does not.
+    expect(await send(question({ chatId: q.chatId }))).toEqual({ ok: false, error: "chat_busy" });
+    await expect(db.insert(campaignChatTurn).values({ id: randomUUID(), chatId: q.chatId, campaignId: CAMPAIGN, since: today, until: today, question: "?", hidden: false, locale: "pl", model: q.model, accessEnds: 0 })).rejects.toThrow();
+    const chatId = randomUUID();
+    const both = await Promise.all([send(question({ chatId })), send(question({ chatId }), await newMember())]);
+    expect(both.map((r) => (r.ok ? "ok" : r.error)).sort()).toEqual(["chat_busy", "ok"]);
+
+    const ai = claude();
+    ai.end(said("Reklama 5."));
+    expect((await Promise.all([runAnswer(q.id, { ask: ai.ask }), runAnswer(q.id, { ask: ai.ask })])).sort()).toEqual(["done", "skipped"]);
+    expect(await send(q)).toEqual({ ok: true });
+    expect(await runAnswer(q.id, { ask: ai.ask })).toBe("skipped");
+    expect([ai.calls.length, queued.filter((id) => id === q.id).length, await spent(q.id)]).toEqual([1, 1, [COST]]);
+    expect(await turnOf(q)).toMatchObject({ state: "done", answer: "Reklama 5.", costUsd: COST, costKnown: true, by: "Chat Tester", error: null });
+  });
+
+  it("of somebody else, of another campaign or of one the team does not have is not found", async () => {
+    const q = await asked();
+    expect(await send(q, await newMember())).toEqual({ ok: false, error: "not_found" });
+    expect(await send(q, memberId, "33012")).toEqual({ ok: false, error: "not_found" });
+    expect(await send({ ...q, chatId: randomUUID() })).toEqual({ ok: false, error: "not_found" });
+    expect(await send(question({ chatId: q.chatId }), memberId, "33012")).toEqual({ ok: false, error: "not_found" });
+    for (const to of ["999", "x", "1 or 1=1"]) expect(await send(question(), memberId, to)).toEqual({ ok: false, error: "not_found" });
+    expect(await chatOf("999", null)).toBeNull();
+    // A conversation is seen in its own campaign only.
+    expect((await view(q.chatId, "33012")).turns).toEqual([]);
+  });
+
+  it("needs a key, a member still signed in and days the analysis can show", async () => {
+    expect(await askCampaign(CAMPAIGN, question(), { id: memberId, locale: "pl" }, async () => false, queue)).toEqual({ ok: false, error: "unauthorized" });
+    for (const period of [{ since: today, until: addDays(today, -1) }, { since: today, until: addDays(today, 1) }, { since: "2001-01-01", until: today }]) expect(await send(question({ period }))).toEqual({ ok: false, error: "invalid" });
+    await db.delete(appSetting).where(eq(appSetting.name, "runware"));
+    expect(await send(question())).toEqual({ ok: false, error: "ai_not_configured" });
+    expect((await view()).ready).toBe(false);
+    expect(await db.$count(campaignChatTurn, eq(campaignChatTurn.createdById, memberId))).toBe(0);
+  });
+
+  it("loses clients' data before it is stored or sent", async () => {
+    const { q, ai, turn } = await answeredWith(said("Nie wiem."), { question: "Czy Grażynie Wrzesińskiej, 600 100 200, grazyna@klient.example podobała się reklama?" });
+    const clean = "Czy [usunięto: imię lub nazwisko], [usunięto: telefon], [usunięto: e-mail] podobała się reklama?";
+    expect(turn).toMatchObject({ question: clean, hidden: true });
+    expect(sentText(ai).at(-1)).toContain(clean);
+    const [row] = await db.select().from(campaignChatTurn).where(eq(campaignChatTurn.id, q.id));
+    expect(JSON.stringify([row, ai.calls[0].input])).not.toMatch(/Wrzesińsk|600 ?100|klient\.example/);
+    // A token would outlive the question.
+    expect((await db.execute(sql`select 1 from pii_token`)).rows).toEqual([]);
+    // Meta's test lead must not hide the word "lead".
+    await db.update(lead).set({ fullName: "<test lead: dummy data for full_name>" }).where(eq(lead.metaLeadId, "330"));
+    expect(await turnOf(await asked({ question: "Czy leady i dane są dobre?" }))).toMatchObject({ question: "Czy leady i dane są dobre?", hidden: false });
+  });
+
+  it("is refused after 30 in an hour, and in a conversation that has cost 2 dollars", async () => {
+    const { q } = await answeredWith(said("Tak.", { cost: MAX_CHAT_USD }));
+    expect(await send(question({ chatId: q.chatId }))).toEqual({ ok: false, error: "chat_full" });
+    for (let n = 1; n < QUESTIONS_PER_HOUR; n++) await stopAnswer((await asked()).id);
+    expect(await send(question())).toEqual({ ok: false, error: "rate_limited" });
+    // The same one again is no new question.
+    expect(await send(q)).toEqual({ ok: true });
+  });
+});
+
+describe("an answer", () => {
+  it("is shown as it is written, without its last line, and its suggestions are objects of ours", async () => {
+    const q = await asked();
+    expect(await turnOf(q)).toMatchObject({ state: "waiting", costUsd: null, answer: "" });
+    const ai = claude();
+    const working = runAnswer(q.id, { ask: ai.ask, saveMs: 5 });
+    await ai.write("Wstrzymaj Reklamę 5.\n\nACTI");
+    await vi.waitFor(async () => expect(await turnOf(q)).toMatchObject({ state: "writing", answer: "Wstrzymaj Reklamę 5.", costUsd: null }));
+    ai.end(said(`Wstrzymaj Reklamę 5.\n\nACTIONS: ${JSON.stringify([{ ref: "a6", action: "pause", name: "Inna nazwa" }, { ref: "a77", action: "pause" }, { ref: "s1", action: "budget" }, { ref: "c", action: "budget" }])}`));
+    expect(await working).toBe("done");
+    // The campaign holds no budget, its ad sets do.
+    expect(await turnOf(q)).toMatchObject({ answer: "Wstrzymaj Reklamę 5.", suggestions: [
+      { action: "pause", type: "ad", id: "345", name: "Reklama 5", status: "active", budget: null },
+      { action: "budget", type: "adset", id: "331", name: "Polska", status: "active", budget: { field: "daily_budget", units: "5000" } },
+    ] });
+    expect(await db.$count(adChange)).toBe(0);
+    const left = async () => (await turnOf(q)).suggestions.map((s) => s.id);
+    // What no longer runs is not offered for a pause, nor what stands under something switched off.
+    await db.update(adset).set({ ownStatus: "paused" }).where(eq(adset.id, "332"));
+    expect(await left()).toEqual(["331"]);
+    await db.update(adset).set({ dailyBudget: null }).where(eq(adset.id, "331"));
+    expect(await left()).toEqual([]);
+    await db.update(adset).set({ ownStatus: "active", dailyBudget: "50.00" }).where(eq(adset.campaignId, CAMPAIGN));
+    expect(await left()).toEqual(["345", "331"]);
+    await db.update(metaConnection).set({ canWrite: false });
+    expect(await view(q.chatId)).toMatchObject({ canChange: false, turns: [{ suggestions: [] }] });
+  });
+
+  it("cut at its length limit says so, without suggestions; without any text it failed, and both are paid", async () => {
+    const cut = await answeredWith(said('Wstrzymaj ją.\nACTIONS: [{"ref":"a1","action":"pause"}]', { stop: "max_tokens" }));
+    expect(cut.turn).toMatchObject({ state: "done", error: "answer_cut", answer: "Wstrzymaj ją.", suggestions: [], costUsd: COST });
+    for (const [text, stop, error] of [["", "max_tokens", "ai_invalid"], ['ACTIONS: [{"ref":"a1","action":"pause"}]', "end_turn", "ai_invalid"], ["", "refusal", "runware_content_refused"]]) {
+      expect((await answeredWith(said(text, { stop }))).turn).toMatchObject({ state: "failed", error, answer: "", suggestions: [], costUsd: COST, costKnown: true });
+    }
+  });
+
+  it("asks the AI only within the month's budget, also side by side", async () => {
+    await setRunwareBudget(0.35, memberId);
+    const [one, two] = [await asked(), await asked()];
+    const ai = claude();
+    const working = [one, two].map((q) => runAnswer(q.id, { ask: ai.ask, saveMs: 5 }));
+    await ai.write("Tak");
+    await vi.waitFor(async () => expect((await Promise.all([one, two].map(turnOf))).some((t) => t.state === "failed")).toBe(true));
+    ai.end(said("Tak."));
+    expect((await Promise.all(working)).sort()).toEqual(["done", "failed"]);
+    expect(ai.calls).toHaveLength(1);
+    const refused = (await Promise.all([one, two].map(turnOf))).find((t) => t.state === "failed");
+    expect(refused).toMatchObject({ error: "budget_reached", costUsd: 0, costKnown: true });
+  });
+
+  it("is not begun once its member's access was ended, also when they are back", async () => {
+    const q = await asked();
+    const colleague = await newMember();
+    expect(await deactivateMember(colleague, memberId)).toEqual({ ok: true });
+    expect(await reactivateMember(colleague, memberId)).toMatchObject({ ok: true });
+    const ai = claude();
+    expect(await runAnswer(q.id, { ask: ai.ask })).toBe("failed");
+    expect([ai.calls.length, await spent(q.id)]).toEqual([0, []]);
+    expect(await turnOf(q)).toMatchObject({ error: "access_ended", costUsd: 0, costKnown: true });
+  });
+});
+
+describe("what a question that went wrong costs", () => {
+  const failed = (error: object): MessageOutcome => ({ ok: false, error: { code: "runware_unavailable", retryable: true, ...error } });
+  /** The input as it was told, and the longest answer. */
+  const MOST = (40 * 4 + 7000 * 5 + 8000 * 20) / 1e6;
+
+  it("nothing when it was surely refused before any work", async () => {
+    expect((await answeredWith(failed({ code: "rate_limited", free: true }))).turn).toMatchObject({ state: "failed", error: "rate_limited", costUsd: 0, costKnown: true });
+  });
+
+  it("all that was reserved when nobody knows, and never less than what surely went in", async () => {
+    const lost = (await answeredWith(failed({}))).turn;
+    expect(lost).toMatchObject({ state: "failed", error: "runware_unavailable", costKnown: false });
+    expect(lost.costUsd).toBeGreaterThan(0.16);
+    const cut = (await answeredWith(failed({ usage: { input: 40, cacheWrite: 7000, cacheRead: 0 } }))).turn;
+    expect(cut).toMatchObject({ costUsd: MOST, costKnown: false });
+    // An answer without a word of what it used.
+    const silent = (await answeredWith(said("Tak.", { usage: null }))).turn;
+    expect(silent).toMatchObject({ state: "done", costKnown: false });
+    expect(silent.costUsd).toBeGreaterThan(0.16);
+    // Runware's own word comes before ours.
+    expect((await answeredWith(failed({ cost: 0.03 }))).turn).toMatchObject({ costUsd: 0.03, costKnown: true });
+  });
+
+  it("the most it can have been when it was stopped; nothing when nobody had begun", async () => {
+    const q = await asked();
+    const ai = claude();
+    const working = runAnswer(q.id, { ask: ai.ask, saveMs: 5 });
+    await ai.write("Pierwsze zdanie.");
+    await vi.waitFor(async () => expect((await turnOf(q)).answer).toBe("Pierwsze zdanie."));
+    expect(await stopAnswer(q.id)).toEqual({ ok: true });
+    await ai.write("Pierwsze zdanie. Drugie");
+    expect(await working).toBe("cancelled");
+    expect(ai.calls[0].signal?.aborted).toBe(true);
+    expect(await turnOf(q)).toMatchObject({ state: "cancelled", answer: "Pierwsze zdanie.", error: null, costUsd: MOST, costKnown: false });
+    const waiting = await asked();
+    await stopAnswer(waiting.id);
+    expect(await turnOf(waiting)).toMatchObject({ state: "cancelled", costUsd: 0, costKnown: true });
+    expect(await runAnswer(waiting.id, { ask: ai.ask })).toBe("skipped");
+  });
+
+  it("its reservation when the worker died, and it is never asked again by itself", async () => {
+    const q = await asked();
+    const ai = claude();
+    const working = runAnswer(q.id, { ask: ai.ask, saveMs: 60_000 });
+    await ai.write("Połowa");
+    await db.update(campaignChatTurn).set({ beatAt: new Date(Date.now() - 31_000) }).where(eq(campaignChatTurn.id, q.id));
+    const dead = await turnOf(q);
+    expect(dead).toMatchObject({ state: "failed", error: "chat_lost", costKnown: false });
+    expect(dead.costUsd).toBeGreaterThan(0.16);
+    expect(await waitingQuestions()).toEqual([]);
+    expect(await runAnswer(q.id, { ask: ai.ask })).toBe("skipped");
+    // Late after all: the ledger learns what it was, the answer stays lost.
+    ai.end(said("Cała odpowiedź."));
+    expect(await working).toBe("failed");
+    expect(await turnOf(q)).toMatchObject({ state: "failed", error: "chat_lost", costUsd: COST, costKnown: true });
+    // One no worker ever began, and one whose job may only be lost.
+    const [never, late] = [await asked(), await asked()];
+    await db.update(campaignChatTurn).set({ createdAt: new Date(Date.now() - 6 * 60_000) }).where(eq(campaignChatTurn.id, never.id));
+    await db.update(campaignChatTurn).set({ createdAt: new Date(Date.now() - 20_000) }).where(eq(campaignChatTurn.id, late.id));
+    expect(await waitingQuestions()).toEqual([late.id]);
+    expect(await turnOf(never)).toMatchObject({ error: "chat_lost", costUsd: 0, costKnown: true });
+  });
+
+  it("the same when the worker stopped or broke while it answered", async () => {
+    const stop = new AbortController();
+    const q = await asked();
+    const ai = claude();
+    const working = runAnswer(q.id, { ask: ai.ask, stop: stop.signal, saveMs: 5 });
+    await ai.write("Połowa");
+    stop.abort();
+    expect(await working).toBe("failed");
+    expect(await turnOf(q)).toMatchObject({ error: "chat_lost", answer: "Połowa", costUsd: MOST, costKnown: false });
+    const broken = await asked();
+    await expect(runAnswer(broken.id, { ask: async () => Promise.reject(new Error("bug")) })).rejects.toThrow("bug");
+    const turn = await turnOf(broken);
+    expect(turn).toMatchObject({ state: "failed", error: "chat_lost", costKnown: false });
+    expect(turn.costUsd).toBeGreaterThan(0.16);
+  });
+});
+
+describe("conversations", () => {
+  it("are listed newest first with who began them, how many questions and what they cost; any member goes on", async () => {
+    const chatId = randomUUID();
+    await answeredWith(said("Jeden."), { chatId, question: "Pierwsze pytanie" });
+    const other = await answeredWith(said("Inna."), { question: "Druga rozmowa" });
+    const colleague = await newMember();
+    await db.execute(sql`update "user" set name = 'Kolega' where id = ${colleague}`);
+    const more = question({ chatId, question: "Dalej" });
+    expect(await send(more, colleague)).toEqual({ ok: true });
+    const { conversations } = await view();
+    expect(conversations.map(({ id, title, by, turns, costUsd }) => ({ id, title, by, turns, costUsd }))).toEqual([
+      { id: chatId, title: "Pierwsze pytanie", by: "Chat Tester", turns: 2, costUsd: COST },
+      { id: other.q.chatId, title: "Druga rozmowa", by: "Chat Tester", turns: 1, costUsd: COST },
+    ]);
+    expect((await view(chatId)).turns.map((t) => [t.question, t.by])).toEqual([["Pierwsze pytanie", "Chat Tester"], ["Dalej", "Kolega"]]);
+  });
+
+  it("removed while an answer is written let the provider go, and what they cost stays", async () => {
+    const q = await asked();
+    const ai = claude();
+    const working = runAnswer(q.id, { ask: ai.ask, saveMs: 5 });
+    await ai.write("Zaczynam");
+    expect(await removeChat(q.chatId)).toEqual({ ok: true });
+    await ai.write("Zaczynam pisać");
+    expect(await working).toBe("cancelled");
+    expect(ai.calls[0].signal?.aborted).toBe(true);
+    expect(await spent(q.id)).toEqual([0.19516]);
+    expect((await view(q.chatId)).turns).toEqual([]);
+    // A request that was late does not bring it back.
+    expect(await send(q)).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("go with their campaign and its account, and 12 months after their last question", async () => {
+    const [old, going, elsewhere] = [randomUUID(), randomUUID(), randomUUID()];
+    const now = new Date();
+    const row = (chatId: string, days: number, campaignId = CAMPAIGN) => ({ id: randomUUID(), chatId, campaignId, since: today, until: today, question: "?", hidden: false, locale: "pl" as const, model: "anthropic:claude@opus-5.6" as const, state: "done" as const, answer: "!", accessEnds: 0, createdAt: new Date(now.getTime() - days * 86_400_000), finishedAt: now });
+    await db.insert(campaignChatTurn).values([row(old, 400), row(old, 366), row(going, 400), row(going, 364), row(elsewhere, 1, "33012")]);
+    await pruneOld(now);
+    const left = async () => (await db.select({ chatId: campaignChatTurn.chatId }).from(campaignChatTurn)).map((t) => t.chatId).sort();
+    expect(await left()).toEqual([going, going, elsewhere].sort());
+    await db.delete(campaign).where(eq(campaign.id, "33012"));
+    expect(await left()).toEqual([going, going]);
+    await db.delete(adAccount).where(eq(adAccount.id, ACCOUNT));
+    expect(await left()).toEqual([]);
+  });
+});

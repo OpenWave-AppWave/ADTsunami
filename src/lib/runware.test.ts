@@ -1,8 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { downloadImage, imageResult, runTasks, runwareUrl, startImage, textInference } from "./runware";
+import { downloadImage, imageResult, messages, runTasks, runwareUrl, startImage, textInference } from "./runware";
 
 afterEach(() => vi.unstubAllGlobals());
 const answer = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+
+/** A streamed answer cut into pieces of a few bytes, so that lines and letters break anywhere. */
+const streamed = (...lines: string[]) => {
+  const bytes = new TextEncoder().encode(lines.map((line) => `${line}\n\n`).join(""));
+  const body = new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += 7) controller.enqueue(bytes.slice(i, i + 7));
+      controller.close();
+    },
+  });
+  return vi.fn(async () => new Response(body, { headers: { "Content-Type": "text/event-stream; charset=utf-8" } }));
+};
 
 describe("runwareUrl (test hook)", () => {
   it("uses Runware's host unless the fake server is configured", () => {
@@ -69,17 +81,6 @@ describe("tasks", () => {
     expect(await textInference("k", input, { waitMs: 20, pollMs: 5 })).toEqual({ ok: false, error: { code: "runware_timeout", retryable: true } });
   });
 
-  /** A streamed answer cut into pieces of a few bytes, so that lines and letters break anywhere. */
-  const streamed = (...lines: string[]) => {
-    const bytes = new TextEncoder().encode(lines.map((line) => `${line}\n\n`).join(""));
-    const body = new ReadableStream({
-      start(controller) {
-        for (let i = 0; i < bytes.length; i += 7) controller.enqueue(bytes.slice(i, i + 7));
-        controller.close();
-      },
-    });
-    return vi.fn(async () => new Response(body, { headers: { "Content-Type": "text/event-stream; charset=utf-8" } }));
-  };
   const piece = (text: string) => `data: ${JSON.stringify({ delta: { text }, finishReason: null })}`;
 
   it("streams the text to whoever follows it, with the cost from the last event", async () => {
@@ -153,5 +154,69 @@ describe("free: whether Runware said the task did not run", () => {
     for (const [status, no] of [[400, true], [429, true], [408, false], [502, false], [504, false]] as const) expect(await free(answer(status, {}), "imageInference"), String(status)).toBe(no);
     for (const status of [401, 429, 503]) expect(await free(answer(status, { errors: [{ code: "x" }] }), "getResponse")).toBe(false);
     expect(await free(() => Promise.reject(new TypeError("x")), "imageInference")).toBe(false);
+  });
+});
+
+describe("messages (Claude in Anthropic's format)", () => {
+  const input = { model: "anthropic:claude@opus-5.6", system: "rules", messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "?" }] }], maxTokens: 8000 };
+  const event = (e: { type: string; [k: string]: unknown }) => `event: ${e.type}\ndata: ${JSON.stringify(e)}`;
+  const start = event({ type: "message_start", message: { usage: { input_tokens: 40, cache_creation_input_tokens: 7000, cache_read_input_tokens: 500, output_tokens: 1 } } });
+  const delta = (d: object) => event({ type: "content_block_delta", index: 1, delta: d });
+  const word = (text: string) => delta({ type: "text_delta", text });
+  const last = event({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 900 } });
+  const stop = event({ type: "message_stop" });
+  const given = { input: 40, cacheWrite: 7000, cacheRead: 500 };
+
+  it("sends one question without any tool to the fixed address, and reads the answer to its last event", async () => {
+    const fetch = streamed(start, event({ type: "ping" }), delta({ type: "thinking_delta", thinking: "hm" }), delta({ type: "signature_delta", signature: "x" }), word("Zażó"), event({ type: "something_new", delta: { type: "text_delta_2", text: "no" } }), word("łć"), last, stop, word("after"));
+    vi.stubGlobal("fetch", fetch);
+    const seen: string[] = [];
+    expect(await messages("secret-key", input, { onText: (text) => seen.push(text) })).toEqual({ ok: true, value: { text: "Zażółć", stop: "end_turn", usage: { ...given, output: 900 }, cost: null } });
+    expect(seen).toEqual(["Zażó", "Zażółć"]);
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.runware.ai/v1/messages");
+    expect(init).toMatchObject({ method: "POST", redirect: "error", headers: { Authorization: "Bearer secret-key" } });
+    expect(JSON.parse(init.body as string)).toEqual({ model: input.model, max_tokens: 8000, stream: true, output_config: { effort: "medium" }, system: "rules", messages: input.messages });
+  });
+
+  it("takes the cost Runware names, and says nothing of what was used when it was not told all of it", async () => {
+    vi.stubGlobal("fetch", streamed(start, word("a"), event({ type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 8000, cost: 0.21 } }), stop));
+    expect(await messages("k", input)).toMatchObject({ ok: true, value: { stop: "max_tokens", cost: 0.21 } });
+    // The one token of `message_start` is not the answer.
+    vi.stubGlobal("fetch", streamed(start, word("a"), stop));
+    expect(await messages("k", input)).toMatchObject({ ok: true, value: { usage: null, cost: null } });
+    vi.stubGlobal("fetch", streamed(word("a"), last, stop));
+    expect(await messages("k", input)).toMatchObject({ ok: true, value: { usage: null } });
+  });
+
+  it("is free only when it was surely refused before any work", async () => {
+    const error = (type: string) => ({ type: "error", error: { type, message: "x" } });
+    for (const [status, type, code] of [[400, "invalid_request_error", "runware_invalid_request_error"], [401, "authentication_error", "runware_key_refused"], [402, "billing_error", "runware_balance"], [403, "permission_error", "runware_key_refused"], [404, "not_found_error", "runware_not_found_error"], [429, "rate_limit_error", "rate_limited"]] as const) {
+      vi.stubGlobal("fetch", answer(status, error(type)));
+      expect(await messages("k", input), String(status)).toMatchObject({ ok: false, error: { code, free: true } });
+    }
+    vi.stubGlobal("fetch", answer(400, { errors: [{ code: "invalidModel" }] }));
+    expect(await messages("k", input)).toMatchObject({ ok: false, error: { code: "runware_invalidModel", free: true } });
+    for (const status of [408, 500, 502, 529]) {
+      vi.stubGlobal("fetch", answer(status, error("overloaded_error")));
+      const failed = await messages("k", input);
+      expect(failed.ok || "free" in failed.error, String(status)).toBe(false);
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("reset"))));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true } });
+  });
+
+  it("does not take an answer for whole that was cut off or ended with an error, and says what went in", async () => {
+    vi.stubGlobal("fetch", streamed(start, word("Zaż")));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true, usage: given } });
+    vi.stubGlobal("fetch", streamed(start, event({ type: "error", error: { type: "overloaded_error" } })));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "runware_unavailable", retryable: true, usage: given } });
+    // An error whose status would be free, but the model had begun to think.
+    vi.stubGlobal("fetch", streamed(start, event({ type: "error", error: { type: "rate_limit_error" } })));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, usage: given } });
+    vi.stubGlobal("fetch", streamed(event({ type: "error", error: { type: "rate_limit_error" } })));
+    expect(await messages("k", input)).toEqual({ ok: false, error: { code: "rate_limited", retryable: true, free: true } });
+    vi.stubGlobal("fetch", streamed(start, "data: {broken"));
+    expect(await messages("k", input)).toMatchObject({ ok: false, error: { code: "runware_unavailable" } });
   });
 });
