@@ -50,6 +50,8 @@ test.afterAll(() => {
 /** axe on the page as it is now, then no sideways scrolling at 390 px. */
 async function audit(label: string) {
   await page.waitForLoadState("networkidle");
+  // After a move inside the app the title arrives a moment behind the page.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG_21_AA).analyze();
   expect(violations, `${label}: ${violations.map((v) => `${v.id} (${v.nodes.length})`).join(", ")}`).toEqual([]);
   for (const width of [390, 1280]) {
@@ -204,6 +206,8 @@ async function intoAdset(account: string, { campaign, adset }: { campaign: { id:
   await page.getByRole("button", { name: one.create.open, exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText(`${WEBSITE}?${TAGS}`);
+  // A window that still fades in has weaker colours.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => null))));
   await audit(`join-summary-${account}`);
   for (const note of await dialog.getByRole("checkbox").all()) await note.check();
   await dialog.getByRole("button", { name: one.create.confirm, exact: true }).click();

@@ -60,6 +60,10 @@ const finished = () => expect(page.getByText(t.ai.writing, { exact: true }).or(p
 
 /** axe on the page as it is, then no sideways scrolling from a phone to a desktop. */
 async function audit(label: string) {
+  // A window that still fades in has weaker colours.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => null))));
+  // After a move inside the app the title arrives a moment behind the page.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((x) => `${label}: ${x.id} ${x.nodes[0].html}`)).toEqual([]);
   for (const width of [390, 768, 1440]) {
@@ -105,6 +109,9 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => {
   await fake("/fake/ai", {});
+  // A new ad takes the language of the account's last one: the specs after this one have their own.
+  const own = `(select id from "user" where email = '${member.email}')`;
+  sql(`delete from ad_publish where brief_id in (select id from ad_brief where created_by_id in ${own}); delete from ad_brief where created_by_id in ${own};`);
 });
 
 test("by hand, without any AI: two texts and a picture, and the ad is there, paused", async () => {
