@@ -95,7 +95,13 @@ test("two 4:5 pictures appear and one is chosen; the export has the corrected he
   await page.getByText(t.image.options, { exact: true }).click();
   await choose(page, t.image.shape, "portrait");
   await choose(page, t.image.count, "2");
-  await page.getByRole("button", { name: "Generate 2 pictures" }).click();
+  // Pressed twice, the second time right after the first one's answer: one order.
+  for (const time of [1, 2]) {
+    const answer = page.waitForResponse("**/api/run/orderPictures");
+    await page.getByRole("button", { name: "Generate 2 pictures" }).click();
+    expect(await (await answer).json(), `press ${time}`).toMatchObject({ ok: true });
+  }
+  expect(value(`select count(*) from ad_image where brief_id = '${adId}';`)).toBe("2");
   await expect(page.getByRole("radio")).toHaveCount(2, { timeout: 90_000 });
   await page.getByRole("radio", { name: t.image.generated.replace("{n}", "1"), exact: true }).check();
   const images = value(`select id from ad_image where brief_id = '${adId}' and width < height;`).split("\n");

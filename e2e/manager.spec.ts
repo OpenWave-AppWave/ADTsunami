@@ -200,6 +200,8 @@ test("autopilot: turned on with its caps, held by the team's switch, then cuts t
   const allowed = () => value("select value::json->>'enabled' from app_setting where name = 'manager_autopilot_global';");
   const stop = team.getByRole("button", { name: t.settings.team.stopAll });
   // Pressed twice at the same place, the second time once the page shows it: it stays stopped, and nothing is asked.
+  const other = await page.context().newPage();
+  await other.goto("/manager?tab=settings");
   await stop.scrollIntoViewIfNeeded();
   const at = (await stop.boundingBox())!;
   const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
@@ -209,6 +211,7 @@ test("autopilot: turned on with its caps, held by the team's switch, then cuts t
   await press();
   await expect(dialog()).toHaveCount(0);
   expect(allowed()).toBe("false");
+  await expect(pilot.getByText(t.settings.autopilot.stateHeld)).toBeVisible();
   compose("exec", "-T", "web", "node", "cli.mjs", "manager-run", "--account", "1001");
   expect(adWrites(await fake("/__log"))).toHaveLength(1);
   await page.goto("/manager?account=1001");
@@ -220,9 +223,14 @@ test("autopilot: turned on with its caps, held by the team's switch, then cuts t
   // Two tabs: while one asks about allowing, the other stops it once more.
   await allow.click();
   await expect(dialog()).toContainText(t.settings.team.allowBody);
-  await expect(dialog()).toContainText(`Sklep Online: ${t.kinds.cut_budget.title}. Budget step at most 20%, at most 5 changes a day.`);
+  await expect
+    .poll(async () => plain(await dialog().innerText()))
+    .toContain(`Sklep Online: ${t.kinds.cut_budget.title}. Budget step at most 20%, at most 5 changes a day, the same object at most once every 3 days. Target CPL: PLN 20.00, daily cap: PLN 500.00, weekly cap: PLN 5,000.00.`);
   await expect(dialog().getByRole("button", { name: en.common.cancel, exact: true })).toBeFocused();
-  sql("update app_setting set updated_at = now() at time zone 'UTC' where name = 'manager_autopilot_global';");
+  const before = value("select updated_at from app_setting where name = 'manager_autopilot_global';");
+  await other.getByRole("button", { name: t.settings.team.stopAll }).click();
+  await expect.poll(() => value("select updated_at from app_setting where name = 'manager_autopilot_global';")).not.toBe(before);
+  await other.close();
   await confirm.click();
   await expect(team.getByRole("alert")).toHaveText(t.errors.autopilot_changed);
   expect(allowed()).toBe("false");

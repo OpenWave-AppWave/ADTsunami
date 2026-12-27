@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, ad, adAccount, adBrief, adCopyVersion, adImage, adPublish, adVideo, type AiProvider, appSetting, generationCost, libraryAd, user } from "@/db/schema";
 import { dayRead } from "@/lib/ad-backfill";
@@ -75,6 +75,15 @@ export async function monthSpent(tx: Tx | typeof db = db, provider: AiProvider =
   return Number(row.total);
 }
 
+// Not asked for while its task is being sent: Runware would not know it yet, and it would be closed as failed.
+const SENDING_MS = 2 * 60_000;
+
+/** Why pictures that were paid for already are not ordered again: another request is sending them, or it broke off (null: nobody asked for them yet). */
+export async function askedBefore(taskUuids: string[], on: Tx | typeof db = db): Promise<{ ok: false; error: "pictures_sending" | "pictures_lost" } | null> {
+  const [asked] = await on.select({ at: generationCost.createdAt }).from(generationCost).where(inArray(generationCost.taskUuid, taskUuids)).limit(1);
+  return asked ? { ok: false, error: Date.now() - asked.at.getTime() < SENDING_MS ? "pictures_sending" : "pictures_lost" } : null;
+}
+
 /**
  * Reserves the estimate of `tasks` in the ledger when the budget (and, for images, the member's hourly limit) allows it.
  * Serialised by a lock, so two generations started at once cannot both pass the checks. Returns the reserved rows.
@@ -82,6 +91,9 @@ export async function monthSpent(tx: Tx | typeof db = db, provider: AiProvider =
 async function reserve(kind: "copy" | "image", tasks: { taskUuid: string; estimate: number }[], budgetUsd: number, memberId: string | null): Promise<Result<{ ids: string[] }>> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('runware_budget'))`);
+    // Before the budget: theirs is in it already.
+    const asked = kind === "image" ? await askedBefore(tasks.map((t) => t.taskUuid), tx) : null;
+    if (asked) return asked;
     const estimate = tasks.reduce((sum, t) => sum + t.estimate, 0);
     if ((await monthSpent(tx)) + estimate > budgetUsd + 1e-9) return { ok: false, error: "budget_reached" };
     if (kind === "image" && memberId) {
@@ -617,8 +629,6 @@ export async function exportMarkdown(versionId: string): Promise<string | null> 
 export type BriefDetail = NonNullable<Awaited<ReturnType<typeof getBrief>>>;
 export type BriefImage = BriefDetail["images"][number];
 
-// Not asked for while its task is being sent: Runware would not know it yet, and it would be closed as failed.
-const SENDING_MS = 2 * 60_000;
 type ImageDeps = { start?: typeof runware.startImage; result?: typeof runware.imageResult; download?: typeof runware.downloadImage };
 
 /** Queues `count` images of one ad at Runware (async); each row holds its own taskUUID before the task is sent. */

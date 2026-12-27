@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import { flat, pdfPages } from "../src/test/pdf-text";
-import { createMember, expect, newUserPage, openFields, signIn, test, toasts } from "./fixtures";
+import { createMember, expect, type Member, newUserPage, openFields, saveKey, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, needsRoom, sql } from "./mail";
 import { FAKE } from "./stack";
 
@@ -15,6 +15,7 @@ const fake = (path: string, body: object) => fetch(`${FAKE}${path}`, { method: "
 const value = (statement: string) => compose("exec", "-T", "db", "psql", "-U", "adtsunami", "-d", "adtsunami", "-tAc", statement).trim();
 
 let page: Page;
+let member: Member;
 let address: string;
 const file = () => page.getByRole("region", { name: t.status.title, exact: true });
 async function audit() {
@@ -36,7 +37,7 @@ test.beforeAll(async ({ browser }) => {
   await fake("/__reset", {});
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.228.0.1" } });
   page = await context.newPage();
-  const member = createMember("reports", "Rita Report");
+  member = createMember("reports", "Rita Report");
   await signIn(page, member);
   await page.goto("/integrations");
   const meta = page.getByRole("region", { name: "Meta Ads (native)" });
@@ -77,6 +78,27 @@ test("what Meta does not say is named before a draft is made", async () => {
   await expect(page).toHaveURL(/\/analysis\/reports\/[0-9a-f-]{36}$/);
   await fake("/__scenario", { scenario: "ok" });
   address = page.url();
+});
+
+test("the AI's comment asked for twice in a row is written, and paid, once", async () => {
+  await page.goto("/integrations");
+  await saveKey(page, "openrouter", member);
+  sql(`insert into app_setting (name, value) values ('ai_text', '{"provider":"openrouter","model":"google/gemini-3.8-flash"}') on conflict (name) do update set value = excluded.value;`);
+  const paid = () => Number(value("select count(*) from generation_cost where kind = 'report';"));
+  const before = paid();
+  await page.goto(address);
+  const ask = page.getByRole("button", { name: t.comment.ai, exact: true });
+  await ask.click();
+  await expect(toasts(page).getByText(t.comment.written)).toBeVisible();
+  const written = await page.getByLabel(t.comment.label).inputValue();
+  expect(written).toContain("Zimowa kampania");
+  await ask.click();
+  await expect(page.getByRole("alert").getByText(en.errors.report_draft_twice)).toBeVisible();
+  await expect(page.getByLabel(t.comment.label)).toHaveValue(written);
+  expect(paid()).toBe(before + 1);
+  await page.getByLabel(t.comment.label).fill("");
+  sql("delete from app_setting where name in ('openrouter', 'ai_text');");
+  await page.goto(address);
 });
 
 test("a client's report: comment, approval, the PDF, and nothing of the team's or of a person in it", async () => {

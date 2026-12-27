@@ -132,8 +132,8 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
       const what = JSON.stringify(wanted);
       const result = await runLong("orderPictures", id, { ...wanted, key: sending.take(what) });
       if (!result.ok) {
-        // Without an answer it may have gone through.
-        if (!unanswered(result)) sending.drop();
+        // Without an answer it may have gone through, and then it is found by its key.
+        if (!unanswered(result) && result.error !== "pictures_sending") sending.drop();
         return setOrderError(errorText(result.error));
       }
       sending.done(what);

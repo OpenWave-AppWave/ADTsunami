@@ -1580,6 +1580,8 @@
     "headline_required": "Wpisz nagłówek.",
     "link_invalid": "Podaj pełny adres, który zaczyna się od https://.",
     "form_gone": "Strona tej reklamy nie ma już takiego formularza. Wybierz inny.",
+    "pictures_sending": "Te obrazy są już zamówione i właśnie powstają. Odśwież stronę za chwilę.",
+    "pictures_lost": "Poprzednie zamówienie się urwało, zanim obrazy powstały. Naciśnij jeszcze raz, żeby zamówić je od nowa.",
     "picture_gone": "Tego zdjęcia już nie ma. Wybierz inne.",
     "video_gone": "Tego filmu już nie ma. Wybierz inny.",
     "video_checking": "Film jest jeszcze sprawdzany. Poczekaj chwilę.",
@@ -2395,7 +2397,8 @@
         },
         "note": "Notatka (opcjonalnie)",
         "save": "Zapisz kontakt",
-        "saved": "Kontakt zapisany."
+        "saved": "Kontakt zapisany.",
+        "already": "Ten kontakt jest już zapisany."
       },
       "note": {
         "title": "Dodaj notatkę",
@@ -4628,6 +4631,7 @@
         "title": "Autopilot",
         "body": "Sam wstrzymuje pojedyncze przegrywające reklamy i zmienia istniejące budżety w twardych limitach. Nie wstrzymuje całych zestawów ani ostatniej reklamy, która się w zestawie wyświetla: to czeka w planie na Twoją decyzję. Każda zmiana trafia do historii i powiadomień.",
         "stateOn": "Autopilot włączony",
+        "stateHeld": "Włączony na tym koncie, ale zatrzymany dla całego zespołu",
         "stateOff": "Autopilot wyłączony",
         "readOnly": "Brak uprawnień do zmian na tym koncie: autopilot niedostępny.",
         "needsGoals": "Ustaw cel kosztu leada oraz dzienny i tygodniowy limit wydatków, aby włączyć autopilota.",
@@ -4665,7 +4669,16 @@
         "allowTitle": "Zezwolić na autopilota?",
         "allowBody": "Autopilot jest włączony na tych kontach i od razu znów zacznie na nich działać:",
         "allowNone": "Nic nie ruszy od razu: autopilot nie jest włączony na żadnym koncie. Włączysz go osobno na każdym z nich.",
-        "allowAccount": "{name}: {actions}. Krok budżetu najwyżej {step}%, najwyżej {count} zmian dziennie.",
+        "allowAccount": "{name}: {actions}. Krok budżetu najwyżej {step}%, najwyżej {count} zmian dziennie, ten sam obiekt najwyżej raz na {days, plural, one {dzień} other {# dni}}.",
+        "allowCaps": "Cel kosztu leada: {target}, limit dzienny: {daily}, limit tygodniowy: {weekly}.",
+        "noLimit": "brak",
+        "allowLater": "Włączony, ale nie ruszy od razu:",
+        "allowNoneNow": "Nic nie ruszy od razu.",
+        "waits": {
+          "access": "Nie mamy uprawnień do zmian na tym koncie.",
+          "goals": "Brakuje celu kosztu leada albo limitu wydatków.",
+          "today": "Dziś zatrzymał się sam, ruszy najwcześniej jutro."
+        },
         "saved": "Zapisano."
       },
       "rules": {

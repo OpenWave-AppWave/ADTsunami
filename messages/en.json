@@ -1580,6 +1580,8 @@
     "headline_required": "Enter a headline.",
     "link_invalid": "Enter a full address that starts with https://.",
     "form_gone": "This ad's Page no longer has that form. Choose another one.",
+    "pictures_sending": "These pictures are already ordered and being made. Refresh the page in a moment.",
+    "pictures_lost": "The last order broke off before any picture was made. Press again to order them anew.",
     "picture_gone": "This picture is gone. Choose another one.",
     "video_gone": "This video is gone. Choose another one.",
     "video_checking": "The video is still being checked. Wait a moment.",
@@ -2395,7 +2397,8 @@
         },
         "note": "Note (optional)",
         "save": "Log contact",
-        "saved": "Contact logged."
+        "saved": "Contact logged.",
+        "already": "This contact is already saved."
       },
       "note": {
         "title": "Add note",
@@ -4628,6 +4631,7 @@
         "title": "Autopilot",
         "body": "Pauses single losing ads and changes existing budgets on its own, within hard caps. It does not pause whole ad sets, nor the last ad an ad set still shows: those wait in the plan for your decision. Every change goes to the history and the notifications.",
         "stateOn": "Autopilot on",
+        "stateHeld": "On for this account, but stopped for the whole team",
         "stateOff": "Autopilot off",
         "readOnly": "No permission to make changes on this account: autopilot unavailable.",
         "needsGoals": "Set a target CPL and both daily and weekly spend caps to turn autopilot on.",
@@ -4665,7 +4669,16 @@
         "allowTitle": "Allow autopilot?",
         "allowBody": "Autopilot is on for these accounts and will start acting on them again at once:",
         "allowNone": "Nothing starts at once: autopilot is not on for any account. You turn it on for each of them.",
-        "allowAccount": "{name}: {actions}. Budget step at most {step}%, at most {count} changes a day.",
+        "allowAccount": "{name}: {actions}. Budget step at most {step}%, at most {count} changes a day, the same object at most once {days, plural, one {a day} other {every # days}}.",
+        "allowCaps": "Target CPL: {target}, daily cap: {daily}, weekly cap: {weekly}.",
+        "noLimit": "none",
+        "allowLater": "On, but not starting at once:",
+        "allowNoneNow": "Nothing starts at once.",
+        "waits": {
+          "access": "We have no permission to make changes on this account.",
+          "goals": "The target CPL or a spend cap is missing.",
+          "today": "It stopped by itself today and starts tomorrow at the earliest."
+        },
         "saved": "Saved."
       },
       "rules": {

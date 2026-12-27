@@ -24,7 +24,7 @@ import type { Allowed, Result, Tx } from "@/lib/team";
 import { FORMATS, type Format, IMAGE_MODELS, LAST_TEXT, MAX_PHOTO, MIN_PHOTO_SIDE } from "./constants";
 import { cut, enforceLimits } from "./enforce";
 import { type Brief, briefSchema, type CopyPackage, type FormProposal, ownAt } from "./schema";
-import { flowOf, getBrief, insertVersion, keepFlow, startImages, storePhoto, winnerAds } from "./service";
+import { askedBefore, flowOf, getBrief, insertVersion, keepFlow, startImages, storePhoto, winnerAds } from "./service";
 import { addressesOf, type AdText, adText, CHAT_WORDS, CTA_CODES, type Flow, freeName, joinOf, outcomeOf, type Picked, pickShape, reachedStep, siteOf, type Step, typedText, withWords } from "./steps";
 import { campaignOf, type Target, targetFor } from "./target";
 
@@ -356,29 +356,36 @@ export const pictureOrder = z.strictObject({
 
 /** Orders pictures for the picked text; another idea for them is kept as a correction of the text's version. */
 export async function orderPictures(id: string, memberId: string, order: z.infer<typeof pictureOrder>, deps: Parameters<typeof startImages>[6] = {}): Promise<Result<{ imageIds: string[] }>> {
-  const picked = await pickedText(id);
-  if (!picked) return notFound;
+  if (!isId(id)) return notFound;
   const tasks = Array.from({ length: order.count }, (_, i) => `${order.key.slice(0, -1)}${i}`);
-  const sent = await db.select({ id: adImage.id }).from(adImage).where(and(eq(adImage.briefId, id), inArray(adImage.taskUuid, tasks)));
-  if (sent.length) return { ok: true, imageIds: sent.map((image) => image.id) };
-  const { pick, version, goal } = picked;
-  const { image } = version.pkg.ads[pick.adIndex];
-  let { versionId } = pick;
-  if (order.concept !== image.concept || order.onImageText !== image.onImageText) {
-    const made = await corrected(id, memberId, version, withAd(version.pkg, pick.adIndex, { image: { ...image, concept: order.concept, onImageText: order.onImageText } }), goal);
-    if (!made) return notFound;
-    versionId = made;
-    await keepFlow(id, { pick: { ...pick, versionId } }, memberId);
-  }
-  return startImages(versionId, pick.adIndex, order.modelId, order.format as Format, order.count, memberId, deps, tasks);
+  // One order of an ad after the other, so that the same one twice does not write its idea twice.
+  const ready = await db.transaction(async (tx): Promise<Result<{ imageIds: string[] }> | { pick: Picked }> => {
+    await tx.select({ id: adBrief.id }).from(adBrief).where(eq(adBrief.id, id)).for("update");
+    const picked = await pickedText(id, tx);
+    if (!picked) return notFound;
+    const sent = await tx.select({ id: adImage.id }).from(adImage).where(and(eq(adImage.briefId, id), inArray(adImage.taskUuid, tasks)));
+    if (sent.length) return { ok: true, imageIds: sent.map((image) => image.id) };
+    const asked = await askedBefore(tasks, tx);
+    if (asked) return asked;
+    const { pick, version, goal } = picked;
+    const { image } = version.pkg.ads[pick.adIndex];
+    if (order.concept === image.concept && order.onImageText === image.onImageText) return { pick };
+    const versionId = await corrected(id, memberId, version, withAd(version.pkg, pick.adIndex, { image: { ...image, concept: order.concept, onImageText: order.onImageText } }), goal, tx);
+    if (!versionId) return notFound;
+    await keepFlow(id, { pick: { ...pick, versionId } }, memberId, tx);
+    return { pick: { ...pick, versionId } };
+  });
+  if ("ok" in ready) return ready;
+  const { versionId, adIndex } = ready.pick;
+  return startImages(versionId, adIndex, order.modelId, order.format as Format, order.count, memberId, deps, tasks);
 }
 
 /** The text an ad goes on with, its version, and the ad's goal and language. */
-async function pickedText(id: string) {
-  const [row] = isId(id) ? await db.select({ id: adBrief.id, flow: adBrief.flow, language: sql<Brief["language"]>`${adBrief.brief}->>'language'` }).from(adBrief).where(eq(adBrief.id, id)) : [];
+async function pickedText(id: string, on: Tx | typeof db = db) {
+  const [row] = isId(id) ? await on.select({ id: adBrief.id, flow: adBrief.flow, language: sql<Brief["language"]>`${adBrief.brief}->>'language'` }).from(adBrief).where(eq(adBrief.id, id)) : [];
   if (!row) return null;
-  const { pick, goal, join } = await flowOf(row);
-  const version = pick && (await versionIn(id, pick.versionId));
+  const { pick, goal, join } = await flowOf(row, on);
+  const version = pick && (await versionIn(id, pick.versionId, on));
   return pick && version?.pkg.ads[pick.adIndex] ? { pick, version, goal, join, language: row.language } : null;
 }
 

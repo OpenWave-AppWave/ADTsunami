@@ -53,7 +53,7 @@ export function SettingsTab({ accounts, team, rules, ai }: { accounts: ManagerAc
     <>
       <AiCard ai={ai} />
       {accounts.map((a) => (
-        <AccountCard key={a.id} account={a} />
+        <AccountCard key={a.id} account={a} held={!team.allowed} />
       ))}
       <TeamSwitch team={team} />
       <RulesCard rules={rules} />
@@ -149,7 +149,7 @@ function AiCard({ ai }: { ai: Ai }) {
   );
 }
 
-function AccountCard({ account: a }: { account: ManagerAccount }) {
+function AccountCard({ account: a, held }: { account: ManagerAccount; /** The team stopped every autopilot. */ held: boolean }) {
   const t = useTranslations("manager.settings");
   return (
     <Panel
@@ -163,7 +163,7 @@ function AccountCard({ account: a }: { account: ManagerAccount }) {
       bodyClassName="grid gap-10"
     >
       <GoalForm account={a} />
-      <AutopilotForm account={a} />
+      <AutopilotForm account={a} held={held} />
     </Panel>
   );
 }
@@ -256,7 +256,7 @@ function GoalForm({ account: a }: { account: ManagerAccount }) {
 
 const ACTIONS = ["pause_ad", "scale_budget", "cut_budget"] as const;
 
-function AutopilotForm({ account: a }: { account: ManagerAccount }) {
+function AutopilotForm({ account: a, held }: { account: ManagerAccount; held: boolean }) {
   const t = useTranslations("manager.settings.autopilot");
   const tk = useTranslations("manager.kinds");
   const common = useTranslations("common");
@@ -330,7 +330,7 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
               }}
             />
             <span id={`autopilot-${a.id}-state`} className={enabled ? "font-medium" : "text-text-secondary"}>
-              {enabled ? t("stateOn") : t("stateOff")}
+              {t(enabled ? (held ? "stateHeld" : "stateOn") : "stateOff")}
             </span>
           </label>
         </div>
@@ -430,6 +430,18 @@ function TeamSwitch({ team }: { team: TeamAutopilot }) {
     if (pressed.current && document.activeElement === document.body) state.current?.focus();
     pressed.current = false;
   }, [team.allowed]);
+  const starting = asked.on.filter((a) => !a.waits);
+  const waiting = asked.on.filter((a) => a.waits);
+  const line = (a: TeamAutopilot["on"][number]) => {
+    const money = (v: string | null) => (v ? format.number(Number(v), { style: "currency", currency: a.currency }) : t("noLimit"));
+    return (
+      <li key={a.id}>
+        {t("allowAccount", { name: a.name, actions: a.actions.map((k) => tk(`${k}.title`)).join(", "), step: a.maxStepPct, count: a.maxChangesPerDay, days: a.cooldownDays })}{" "}
+        {t("allowCaps", { target: money(a.targetCpl), daily: money(a.dailySpendCap), weekly: money(a.weeklySpendCap) })}
+        {a.waits && ` ${t(`waits.${a.waits}`)}`}
+      </li>
+    );
+  };
   const change = (run: () => Promise<{ ok: boolean; error?: string }>) => {
     pressed.current = true;
     save(run, () => router.refresh());
@@ -473,14 +485,18 @@ function TeamSwitch({ team }: { team: TeamAutopilot }) {
         >
           <AlertDialogHeader>
             <AlertDialogTitle>{t("allowTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t(asked.on.length ? "allowBody" : "allowNone")}</AlertDialogDescription>
+            <AlertDialogDescription>{t(starting.length ? "allowBody" : waiting.length ? "allowNoneNow" : "allowNone")}</AlertDialogDescription>
           </AlertDialogHeader>
           {asked.on.length > 0 && (
-            <ul className="grid max-h-60 list-disc gap-1 overflow-y-auto pl-5 text-sm [overflow-wrap:anywhere]">
-              {asked.on.map((a) => (
-                <li key={a.id}>{t("allowAccount", { name: a.name, actions: a.actions.map((k) => tk(`${k}.title`)).join(", "), step: a.maxStepPct, count: a.maxChangesPerDay })}</li>
-              ))}
-            </ul>
+            <div className="grid max-h-[50dvh] gap-3 overflow-y-auto text-sm [overflow-wrap:anywhere]" tabIndex={0} role="region" aria-label={t("allowTitle")}>
+              {starting.length > 0 && <ul className="grid list-disc gap-1 pl-5">{starting.map(line)}</ul>}
+              {waiting.length > 0 && (
+                <div className="grid gap-1">
+                  <p className="font-medium">{t("allowLater")}</p>
+                  <ul className="grid list-disc gap-1 pl-5">{waiting.map(line)}</ul>
+                </div>
+              )}
+            </div>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel type="button">{common("cancel")}</AlertDialogCancel>

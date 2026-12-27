@@ -191,7 +191,9 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   without a question. An action says what it wants (`stopAutopilotAction`, `allowAutopilotAction`), never the opposite of what is;
   a start that waited in a dialog carries what the member saw, and the server refuses it once that no longer holds.
 - What must not happen twice (a contact, a paid order) is known to the server by the key of its sending (`useSendingKey`)
-  or refused by a condition in the database; a button that is blocked while it works is not enough.
+  or refused by a condition in the database; a button that is blocked while it works is not enough. An order whose answer
+  got lost is found again only where the server keeps what it made: a contact and pictures, not the AI's comment, which
+  the next press pays for anew.
 - New passwords always pass `validateNewPassword` (12–128 chars, breach check that fails open).
 - Links that leave the app (invites, reset links) are built from `BETTER_AUTH_URL`, never from the Host header.
 - Stored secrets go through `encryptSecret`/`decryptSecret` with an AAD naming row and field

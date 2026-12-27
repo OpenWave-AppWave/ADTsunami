@@ -193,6 +193,7 @@ test("a member works the lead: answers, a call, Qualified with In CRM, owner, Wo
   const again = answer();
   await page.getByRole("button", { name: t.detail.contact.save }).click();
   await again;
+  await expect(toasts(page).getByText(t.detail.contact.already)).toBeVisible();
   expect(contacts()).toBe("1");
 
   await choose(page, t.detail.stage, "qualified");

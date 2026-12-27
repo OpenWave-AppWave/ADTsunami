@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accountEvent, ad, adAccount, adAccountGoal, appSetting, AUTOPILOT_ACTIONS, managerAutopilot, managerRecommendation, managerTest, TEST_VARIABLES, user } from "@/db/schema";
-import { accessFor } from "@/lib/ad-changes";
+import { accountEvent, ad, adAccount, adAccountGoal, appSetting, AUTOPILOT_ACTIONS, managerAutopilot, managerRecommendation, managerTest, metaConnection, TEST_VARIABLES, user } from "@/db/schema";
+import { accessFor, changeAccess } from "@/lib/ad-changes";
 import { db } from "@/lib/db";
 import { readSetting, writeSetting } from "@/lib/lead-alerts";
 import { DEFAULT_MANAGER_RULES, DISMISSED_DAYS, type ManagerRules, managerRulesSchema } from "@/lib/manager/engine";
@@ -50,6 +50,9 @@ export async function saveManagerRules(memberId: string, input: unknown): Promis
   return { ok: true };
 }
 
+/** Taken first by everything that changes what a permission for the whole team would start: the switch, an account's autopilot and its goals. */
+const lockTeamAutopilot = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('manager_autopilot_global'))`);
+
 // ---- Goals
 
 const money = z.number().positive().max(1e9).nullable();
@@ -70,6 +73,7 @@ export async function saveGoal(memberId: string, accountId: unknown, input: unkn
   const only = targetOnly.safeParse(input);
   if (account && only.success)
     return db.transaction(async (tx) => {
+      await lockTeamAutopilot(tx);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${account.id}`}))`);
       const values = { targetCpl: decimal(only.data.targetCpl), updatedById: memberId, updatedAt: new Date() };
       await tx.insert(adAccountGoal).values({ adAccountId: account.id, ...values }).onConflictDoUpdate({ target: adAccountGoal.adAccountId, set: values });
@@ -90,6 +94,7 @@ export async function saveGoal(memberId: string, accountId: unknown, input: unkn
     updatedAt: new Date(),
   };
   return db.transaction(async (tx) => {
+    await lockTeamAutopilot(tx);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${account.id}`}))`);
     const [pilot] = await tx.select({ enabled: managerAutopilot.enabled }).from(managerAutopilot).where(eq(managerAutopilot.adAccountId, account.id));
     // Autopilot never runs without its caps.
@@ -122,6 +127,7 @@ export async function saveAutopilot(memberId: string, accountId: unknown, input:
     if ((await accessFor(account.id)) !== "ok") return { ok: false, error: "no_write_permission" };
   }
   return db.transaction(async (tx) => {
+    await lockTeamAutopilot(tx);
     if (!(await allowed(tx))) return { ok: false, error: "unauthorized" };
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`manager_autopilot:${account.id}`}))`);
     const [goal] = await tx.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, account.id));
@@ -152,15 +158,29 @@ export async function autopilotAllowed(conn: Tx | typeof db = db) {
   return (await readSetting("manager_autopilot_global", globalStored, conn))?.enabled ?? true;
 }
 
-/** The team's switch as a member sees it: who set it last, the accounts whose autopilot is on (they start with the permission), and `seen`, which stands for all of it. */
+/** The team's switch as a member sees it: who set it last, the accounts whose autopilot is on with its limits (`waits`: why one would not start at once), and `seen`, which stands for all of it: what the question shows is taken from `on`, and so is what is confirmed. */
 export async function teamAutopilot(conn: Tx | typeof db = db) {
   const [last] = await conn.select({ at: appSetting.updatedAt, by: user.name }).from(appSetting).leftJoin(user, eq(user.id, appSetting.updatedById)).where(eq(appSetting.name, "manager_autopilot_global"));
-  const on = await conn
-    .select({ id: adAccount.id, name: adAccount.name, actions: managerAutopilot.actions, maxStepPct: managerAutopilot.maxStepPct, maxChangesPerDay: managerAutopilot.maxChangesPerDay })
+  const rows = await conn
+    .select({
+      account: { id: adAccount.id, name: adAccount.name, currency: adAccount.currency },
+      limits: { actions: managerAutopilot.actions, maxStepPct: managerAutopilot.maxStepPct, cooldownDays: managerAutopilot.cooldownDays, maxChangesPerDay: managerAutopilot.maxChangesPerDay },
+      goal: { targetCpl: adAccountGoal.targetCpl, dailySpendCap: adAccountGoal.dailySpendCap, weeklySpendCap: adAccountGoal.weeklySpendCap },
+      connection: { kind: metaConnection.kind, status: metaConnection.status, canWrite: metaConnection.canWrite },
+      stoppedOn: managerAutopilot.stoppedOn,
+    })
     .from(managerAutopilot)
     .innerJoin(adAccount, and(eq(adAccount.id, managerAutopilot.adAccountId), eq(adAccount.tracked, true)))
+    .leftJoin(adAccountGoal, eq(adAccountGoal.adAccountId, adAccount.id))
+    .leftJoin(metaConnection, eq(metaConnection.id, adAccount.connectionId))
     .where(eq(managerAutopilot.enabled, true))
     .orderBy(adAccount.name, adAccount.id);
+  const today = planDay().date;
+  const on = rows.map(({ account, limits, goal, connection, stoppedOn }) => {
+    const { targetCpl = null, dailySpendCap = null, weeklySpendCap = null } = goal ?? {};
+    const waits = changeAccess(connection ?? { kind: null, status: null, canWrite: null }) !== "ok" ? ("access" as const) : !targetCpl || !dailySpendCap || !weeklySpendCap ? ("goals" as const) : stoppedOn === today ? ("today" as const) : null;
+    return { ...account, ...limits, targetCpl, dailySpendCap, weeklySpendCap, waits };
+  });
   const seen = createHash("sha256").update(JSON.stringify([last?.at.getTime(), on])).digest("hex");
   return { allowed: await autopilotAllowed(conn), by: last?.by ?? null, at: last?.at ?? null, on, seen };
 }
@@ -171,7 +191,6 @@ async function setTeamAutopilot(tx: Tx, memberId: string, enabled: boolean): Pro
   await tx.insert(accountEvent).values({ type: enabled ? "autopilot_on" : "autopilot_off", actorId: memberId, detail: "team" });
   return { ok: true };
 }
-const lockTeamAutopilot = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('manager_autopilot_global'))`);
 
 /** Stops every autopilot. Said again it stops again: a permission somebody is about to confirm no longer counts. */
 export async function stopAutopilot(memberId: string, allowed: Allowed = (tx) => actorIsActive(tx, memberId)): Promise<Result> {

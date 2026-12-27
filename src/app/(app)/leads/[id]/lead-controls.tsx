@@ -31,7 +31,7 @@ import { useSendingKey } from "@/lib/use-sending-key";
 import { addNoteAction, eraseLeadAction, type LeadChangeInput, logContactAction, setFollowUpAction, updateLeadAction } from "../actions";
 
 type Outcome = { ok: true } | { ok: false; error: string };
-type Run = (work: () => Promise<Outcome>, success: string, done?: () => void, inline?: (text: string) => void) => void;
+type Run = (work: () => Promise<Outcome>, success: string | (() => string), done?: () => void, inline?: (text: string) => void) => void;
 
 /**
  * Runs one change and answers it: a toast on success, the error as a toast (or `inline`). A lead changed meanwhile
@@ -46,7 +46,7 @@ function useLeadMutation() {
     startTransition(async () => {
       const result = await work();
       if (result.ok) {
-        toast({ title: success });
+        toast({ title: typeof success === "string" ? success : success() });
         done?.();
         return;
       }
@@ -601,7 +601,13 @@ export function LogContactForm({ id, erased, kinds }: { id: string; erased: bool
       onSubmit={(e) => {
         e.preventDefault();
         if (pending) return;
-        run(() => logContactAction(id, kind, erased ? "" : note, sending.take(JSON.stringify([kind, note]))), t("saved"), () => {
+        let again = false;
+        const log = async () => {
+          const result = await logContactAction(id, kind, erased ? "" : note, sending.take(JSON.stringify([kind, note])));
+          again = result.ok && Boolean(result.again);
+          return result;
+        };
+        run(log, () => t(again ? "already" : "saved"), () => {
           sending.done(JSON.stringify([kind, ""]));
           setNote("");
         });

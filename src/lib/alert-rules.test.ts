@@ -82,6 +82,8 @@ describe("parseRule", () => {
   it("refuses thresholds that are not positive, or frequency and percent above 100", () => {
     expect(parseRule({ ...base, threshold: 0 })).toEqual({ ok: false, error: "alert_threshold_invalid" });
     expect(parseRule({ ...base, threshold: Number.NaN })).toEqual({ ok: false, error: "alert_threshold_invalid" });
+    // Nothing is left of it once stored.
+    expect(parseRule({ ...base, threshold: 0.00001 })).toEqual({ ok: false, error: "alert_threshold_invalid" });
     expect(parseRule({ ...base, kind: "frequency_above", threshold: 101 })).toEqual({ ok: false, error: "alert_threshold_invalid" });
     expect(parseRule({ ...base, kind: "budget_ending", threshold: 150 })).toEqual({ ok: false, error: "alert_threshold_invalid" });
     expect(parseRule({ ...base, kind: "budget_ending", threshold: 90 }).ok).toBe(true);

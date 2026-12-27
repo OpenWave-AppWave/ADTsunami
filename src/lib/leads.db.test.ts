@@ -834,9 +834,9 @@ describe("working a lead", () => {
     const key = randomUUID();
     await Promise.all([logContact(row.id, memberId, "call", "No answer", db, key), logContact(row.id, memberId, "call", "No answer", db, key)]);
     // The form is empty after the first answer.
-    expect(await logContact(row.id, memberId, "call", null, db, key)).toMatchObject({ ok: true });
+    expect(await logContact(row.id, memberId, "call", null, db, key)).toMatchObject({ ok: true, again: true });
     expect(await contacts()).toEqual(["No answer"]);
-    await logContact(row.id, memberId, "call", null, db, randomUUID());
+    expect(await logContact(row.id, memberId, "call", null, db, randomUUID())).not.toHaveProperty("again");
     expect(await contacts()).toHaveLength(2);
     expect(await logContact(elsewhere.id, memberId, "call", null, db, key)).toEqual({ ok: false, error: "invalid" });
   });

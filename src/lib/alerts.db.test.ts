@@ -140,6 +140,25 @@ describe("a new rule", () => {
     for (const other of [{ scope: "all" }, { scope: "account:802" }, { threshold: 40.5 }, { windowDays: 7 }, { channels: ["email"] }, { active: false }, { kind: "spend_no_leads" }]) expect(await rule({ ...cpl, ...other }), JSON.stringify(other)).toEqual({ ok: true });
     expect(await rule({ ...cpl, scope: "all" })).toEqual({ ok: false, error: "alert_rule_exists" });
   });
+
+  it("is the same also when an old one is edited or switched on, by more decimals than are kept, and for a budget with any window", async () => {
+    const exists = { ok: false, error: "alert_rule_exists" };
+    const cpl = { kind: "cpl_above", threshold: 33.33333, scope: "account:801", windowDays: 3, channels: ["email"], active: true };
+    expect(await rule({ ...cpl, active: false })).toEqual({ ok: true });
+    const off = await ruleId("cpl_above");
+    expect(await rule(cpl)).toEqual({ ok: true });
+    expect(await rule(cpl)).toEqual(exists);
+    expect(await saveRule(ids.a, off, cpl)).toEqual(exists);
+    // Saved as it is, or as another one, it is no double.
+    expect(await saveRule(ids.a, off, { ...cpl, active: false })).toEqual({ ok: true });
+    expect(await saveRule(ids.a, off, { ...cpl, windowDays: 7 })).toEqual({ ok: true });
+    const budget = { ...cpl, kind: "budget_ending", threshold: 90 };
+    expect(await rule(budget)).toEqual({ ok: true });
+    expect(await rule({ ...budget, windowDays: 7 })).toEqual(exists);
+    // One from before, with the window it was saved with.
+    await db.update(alertRule).set({ windowDays: 3 }).where(eq(alertRule.kind, "budget_ending"));
+    expect(await rule(budget)).toEqual(exists);
+  });
 });
 
 describe("evaluation", () => {
