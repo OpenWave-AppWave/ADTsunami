@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ad, adAccount, adAccountGoal, adAccountReach, adBrief, adCopyVersion, adDay, adImage, adMedia, adPublish, adset, appSetting, campaign, lead, libraryAd, managerBuild, metaConnection } from "@/db/schema";
+import { ad, adAccount, adAccountGoal, adAccountReach, adBrief, adCopyVersion, adDay, adImage, adMedia, adPublish, adset, appSetting, campaign, lead, libraryAd, managerBuild, metaConnection, generationCost } from "@/db/schema";
 import type { AiJsonInput, aiJson } from "@/lib/ai-text";
 import { continuePublish } from "@/lib/ad-publish";
 import { runsOf } from "@/lib/copied-words";
@@ -252,15 +252,50 @@ describe("the texts", () => {
 });
 
 describe("the picture", () => {
+  it("ordered twice at once is sent and written down once; an order that broke off frees its way after a while", async () => {
+    const { id } = await withPicture();
+    const { versions: before } = await opened(id);
+    const sent: string[] = [];
+    let go = () => {};
+    const slow = new Promise<void>((done) => (go = done));
+    const start = async (_key: string, { taskUUID }: { taskUUID: string }) => (sent.push(taskUUID), await slow, { ok: true as const, value: null });
+    const order = { modelId: "google:gemini-nano-banana@3", format: "square" as const, count: 2, concept: "Ogród o świcie", onImageText: "", key: randomUUID() };
+    const twice = [orderPictures(id, memberId, order, { start }), orderPictures(id, memberId, order, { start })];
+    // The second one has its answer while the first still sends.
+    const second = await Promise.race(twice);
+    go();
+    const both = await Promise.all(twice);
+    if (!second.ok) expect(second.error).toBe("pictures_sending");
+    expect(both.filter((r) => r.ok && r.imageIds.length === 2)).not.toHaveLength(0);
+    expect(new Set(sent).size).toBe(2);
+    expect(sent).toHaveLength(2);
+    expect((await opened(id)).versions).toHaveLength(before.length + 1);
+
+    // Paid for, and the server gone before the first picture was written down.
+    const lost = { ...order, key: randomUUID(), concept: "Taras w deszczu" };
+    await db.insert(generationCost).values({ kind: "image", taskUuid: `${lost.key.slice(0, -1)}0`, cost: "0.04" });
+    expect(await orderPictures(id, memberId, lost, { start })).toEqual({ ok: false, error: "pictures_sending" });
+    await db.update(generationCost).set({ createdAt: new Date(Date.now() - 3 * 60_000) }).where(eq(generationCost.taskUuid, `${lost.key.slice(0, -1)}0`));
+    expect(await orderPictures(id, memberId, lost, { start })).toEqual({ ok: false, error: "pictures_lost" });
+    expect((await opened(id)).versions).toHaveLength(before.length + 1);
+    expect((await orderPictures(id, memberId, { ...lost, key: randomUUID() }, { start })).ok).toBe(true);
+  });
+
   it("is ordered for the picked text; another idea for it is kept with the text", async () => {
     const { id } = await withPicture();
     const prompts: string[] = [];
     const start = async (_key: string, { prompt }: { prompt: string }) => (prompts.push(prompt), { ok: true as const, value: null });
+    const key = randomUUID();
     const order = { modelId: "google:gemini-nano-banana@3", format: "square" as const, count: 1, concept: "Ogród 2 o zachodzie", onImageText: "Bez pracy" };
-    expect((await orderPictures(id, memberId, order, { start })).ok).toBe(true);
+    const first = await orderPictures(id, memberId, { ...order, count: 2, key }, { start });
+    expect(first).toMatchObject({ ok: true, imageIds: [expect.any(String), expect.any(String)] });
+    // The same order again, its answer lost or its button pressed once too often: nothing more is sent, or paid.
+    const again = await orderPictures(id, memberId, { ...order, count: 2, key }, { start });
+    expect(again.ok && [...again.imageIds].sort()).toEqual(first.ok && [...first.imageIds].sort());
+    expect(prompts).toHaveLength(2);
     expect((await opened(id)).versions).toHaveLength(1);
-    expect((await orderPictures(id, memberId, { ...order, concept: "Taras o świcie" }, { start })).ok).toBe(true);
-    expect(prompts[1]).toContain("Taras o świcie");
+    expect((await orderPictures(id, memberId, { ...order, concept: "Taras o świcie", key: randomUUID() }, { start })).ok).toBe(true);
+    expect(prompts[2]).toContain("Taras o świcie");
     const found = await opened(id);
     expect(found.versions[0].pkg.ads[1].image.concept).toBe("Taras o świcie");
     expect(found.flow.pick?.versionId).toBe(found.versions[0].id);

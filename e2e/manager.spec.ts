@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
-import { adWrites, choose, createMember, expect, openFields, signIn, test, toasts } from "./fixtures";
+import { adWrites, choose, createMember, expect, newUserPage, openFields, signIn, test, toasts } from "./fixtures";
 import { compose, knowLeads, sql } from "./mail";
 import { FAKE } from "./stack";
 
@@ -197,15 +197,55 @@ test("autopilot: turned on with its caps, held by the team's switch, then cuts t
   await expect(pilot.getByText(t.settings.autopilot.stateOn)).toBeVisible();
 
   const team = page.getByRole("region", { name: t.settings.team.title });
-  await team.getByRole("button", { name: t.settings.team.stopAll }).click();
+  const allowed = () => value("select value::json->>'enabled' from app_setting where name = 'manager_autopilot_global';");
+  const stop = team.getByRole("button", { name: t.settings.team.stopAll });
+  // Pressed twice at the same place, the second time once the page shows it: it stays stopped, and nothing is asked.
+  const other = await page.context().newPage();
+  await other.goto("/manager?tab=settings");
+  await stop.scrollIntoViewIfNeeded();
+  const at = (await stop.boundingBox())!;
+  const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await press();
   await expect(team.getByText(t.settings.team.off)).toBeVisible();
+  await expect(team).toContainText(`Stopped by ${value("select name from \"user\" where id = (select updated_by_id from app_setting where name = 'manager_autopilot_global');")}`);
+  await press();
+  await expect(dialog()).toHaveCount(0);
+  expect(allowed()).toBe("false");
+  await expect(pilot.getByText(t.settings.autopilot.stateHeld)).toBeVisible();
   compose("exec", "-T", "web", "node", "cli.mjs", "manager-run", "--account", "1001");
   expect(adWrites(await fake("/__log"))).toHaveLength(1);
   await page.goto("/manager?account=1001");
   await expect(plan()).toContainText(t.autopilot.teamOff);
 
   await page.goto("/manager?tab=settings&account=1001");
-  await team.getByRole("button", { name: t.settings.team.allow }).click();
+  const allow = team.getByRole("button", { name: t.settings.team.allow });
+  const confirm = dialog().getByRole("button", { name: t.settings.team.allow });
+  // Two tabs: while one asks about allowing, the other stops it once more.
+  await allow.click();
+  await expect(dialog()).toContainText(t.settings.team.allowBody);
+  await expect
+    .poll(async () => plain(await dialog().innerText()))
+    .toContain(`Sklep Online: ${t.kinds.cut_budget.title}. Budget step at most 20%, at most 5 changes a day, the same object at most once every 3 days. Target CPL: PLN 20.00, daily cap: PLN 500.00, weekly cap: PLN 5,000.00.`);
+  await expect(dialog().getByRole("button", { name: en.common.cancel, exact: true })).toBeFocused();
+  const before = value("select updated_at from app_setting where name = 'manager_autopilot_global';");
+  await other.getByRole("button", { name: t.settings.team.stopAll }).click();
+  await expect.poll(() => value("select updated_at from app_setting where name = 'manager_autopilot_global';")).not.toBe(before);
+  await other.close();
+  await confirm.click();
+  await expect(team.getByRole("alert")).toHaveText(t.errors.autopilot_changed);
+  expect(allowed()).toBe("false");
+  await allow.click();
+  await confirm.click();
+  await expect(team.getByText(t.settings.team.on)).toBeVisible();
+  // By keyboard: Enter twice stops once more, and the focus is where the state is said.
+  await stop.focus();
+  await page.keyboard.press("Enter");
+  await expect(team.getByText(t.settings.team.off)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog()).toHaveCount(0);
+  expect(allowed()).toBe("false");
+  await allow.click();
+  await confirm.click();
   await expect(team.getByText(t.settings.team.on)).toBeVisible();
   compose("exec", "-T", "web", "node", "cli.mjs", "manager-run", "--account", "1001");
   expect(adWrites(await fake("/__log")).map((w) => [w.path, w.body?.daily_budget])).toEqual([
@@ -220,6 +260,19 @@ test("autopilot: turned on with its caps, held by the team's switch, then cuts t
   await expect(row).toContainText("Autopilot");
   await expect.poll(async () => plain(await row.innerText())).toContain("Daily budget: PLN 100.00 → PLN 80.00");
   expect(Number(value(`select count(*) from notification n join ad_change c on c.id::text = n.subject_id where c.object_id = '${campaignId}' and n.kind = 'ad_change';`))).toBeGreaterThanOrEqual(1);
+});
+
+test("a member whose access was taken stops and allows nothing any more", async ({ browser }) => {
+  const gone = createMember("managergone");
+  const theirs = await newUserPage(browser);
+  await signIn(theirs, gone);
+  await theirs.goto("/manager?tab=settings");
+  sql(`update "user" set deactivated_at = now() where email = '${gone.email}';`);
+  const since = value("select updated_at from app_setting where name = 'manager_autopilot_global';");
+  await theirs.getByRole("button", { name: t.settings.team.stopAll }).click();
+  await expect(theirs).toHaveURL(/\/sign-in/);
+  expect(value("select updated_at from app_setting where name = 'manager_autopilot_global';")).toBe(since);
+  await theirs.context().close();
 });
 
 test("a test of two ads: started, compared live, and decided", async () => {

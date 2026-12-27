@@ -46,6 +46,9 @@ export function lifetimeBudgetEnding(remaining: number, lastThreeDaysSpend: numb
 export const DEFAULT_THRESHOLDS: Partial<Record<AlertKind, number>> = { frequency_above: 3, budget_ending: 90 };
 const MAX_THRESHOLD: Record<AlertKind, number> = { cpl_above: 1e12, spend_no_leads: 1e12, cost_per_qualified_above: 1e12, cost_per_meeting_above: 1e12, frequency_above: 100, budget_ending: 100 };
 
+/** A budget is judged as it stands: the window a rule of it has says nothing. */
+const BUDGET_WINDOW = 7;
+
 const ruleInput = z.object({
   kind: z.enum(ALERT_KINDS),
   scope: z.string().regex(/^(all|account:\d{1,32}|campaign:\d{1,32})$/),
@@ -61,7 +64,10 @@ export type ParsedRule = { kind: AlertKind; scope: { kind: "all" } | { kind: "ac
 export function parseRule(input: unknown): { ok: true; value: ParsedRule } | { ok: false; error: "invalid" | "alert_threshold_invalid" | "alert_channels_required" } {
   const parsed = ruleInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues.some((i) => i.path[0] === "threshold") ? "alert_threshold_invalid" : "invalid" };
-  const { kind, scope, threshold, windowDays, channels, active } = parsed.data;
+  const { kind, scope, channels, active } = parsed.data;
+  // As the database keeps it.
+  const threshold = Number(parsed.data.threshold.toFixed(4));
+  const windowDays = kind === "budget_ending" ? BUDGET_WINDOW : parsed.data.windowDays;
   if (threshold <= 0 || threshold > MAX_THRESHOLD[kind]) return { ok: false, error: "alert_threshold_invalid" };
   if (!channels.length) return { ok: false, error: "alert_channels_required" };
   const [scopeKind, id] = scope.split(":") as ["all" | "account" | "campaign", string | undefined];

@@ -16,7 +16,7 @@ import { runAutopilot } from "@/lib/manager/autopilot";
 import { suggestedBudget } from "@/lib/manager/builder";
 import { DEFAULT_MANAGER_RULES, explanationSchema, KIND_ORDER, type Proposed, type Snapshot } from "@/lib/manager/engine";
 import { explanationInput, dueAccounts, latestRuns, loadFacts, runPlan } from "@/lib/manager/plan";
-import { planDay, saveAutopilot, saveGoal, setAutopilotAllowed } from "@/lib/manager/settings";
+import { allowAutopilot, autopilotAllowed, planDay, saveAutopilot, saveGoal, stopAutopilot, teamAutopilot } from "@/lib/manager/settings";
 import { applyRecommendation, dismissRecommendation, managerAccounts, planRows, testLog } from "@/lib/manager/view";
 import { addDays } from "@/lib/report-period";
 import { encryptSecret } from "@/lib/secrets";
@@ -1063,7 +1063,7 @@ describe("autopilot", () => {
       onRequest = async (method, id) => {
         if (method === "TREE") trees++;
         // The first read after the ads were looked at the second time is the last one before the write.
-        else if (trees === 2 && id === CAMPAIGN && method === "GET") await setAutopilotAllowed(memberId, false);
+        else if (trees === 2 && id === CAMPAIGN && method === "GET") await stopAutopilot(memberId);
       };
       expect(await runAutopilot(ACCOUNT)).toMatchObject({ applied: 0, stopped: "autopilot_off" });
       expect(writes).toEqual([]);
@@ -1367,7 +1367,7 @@ describe("autopilot", () => {
     let reads = 0;
     onRequest = async (method, id) => {
       // The second read is the one right before the write (the first decided the value).
-      if (method === "GET" && id === CAMPAIGN && ++reads === 2) await setAutopilotAllowed(memberId, false);
+      if (method === "GET" && id === CAMPAIGN && ++reads === 2) await stopAutopilot(memberId);
     };
     expect((await runAutopilot(ACCOUNT)).stopped).toBe("autopilot_off");
     expect(writes).toEqual([]);
@@ -1599,12 +1599,146 @@ describe("autopilot", () => {
     });
   });
 
+  it("the team's stop can be said again; a permission counts only for what the member saw, and not without access", async () => {
+    await turnOn(["pause_ad"]);
+    const no = async () => false;
+    expect(await stopAutopilot(memberId)).toEqual({ ok: true });
+    expect(await stopAutopilot(memberId)).toEqual({ ok: true });
+    const shown = await teamAutopilot();
+    expect(shown).toMatchObject({ allowed: false, by: expect.any(String), at: expect.any(Date), on: [{ id: ACCOUNT, actions: ["pause_ad"], maxStepPct: 20, maxChangesPerDay: 5, waits: null }] });
+
+    // Somebody stops it again while the question is open, or turns on another account's: not what was confirmed.
+    await new Promise((later) => setTimeout(later, 5));
+    await stopAutopilot(memberId);
+    expect(await allowAutopilot(memberId, shown.seen)).toEqual({ ok: false, error: "autopilot_changed" });
+    const { seen } = await teamAutopilot();
+    await turnOn(["pause_ad", "cut_budget"]);
+    expect(await allowAutopilot(memberId, seen)).toEqual({ ok: false, error: "autopilot_changed" });
+    expect(await allowAutopilot(memberId, (await teamAutopilot()).seen, no)).toEqual({ ok: false, error: "unauthorized" });
+    expect(await autopilotAllowed()).toBe(false);
+
+    expect(await allowAutopilot(memberId, (await teamAutopilot()).seen)).toEqual({ ok: true });
+    expect(await stopAutopilot(memberId, no)).toEqual({ ok: false, error: "unauthorized" });
+    // Off for the account: nothing starts with a permission.
+    await saveAutopilot(memberId, ACCOUNT, { enabled: false, actions: ["pause_ad"], maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5 });
+    expect(await teamAutopilot()).toMatchObject({ allowed: true, on: [] });
+  });
+
+  it("a permission is refused after a change of anything the question showed", async () => {
+    await saveGoal(memberId, ACCOUNT, { targetCpl: 40, profit30d: null, closeRate: null, monthlyLeadGoal: null, dailySpendCap: 500, weeklySpendCap: 3000 });
+    await turnOn(["pause_ad"]);
+    await stopAutopilot(memberId);
+    const { seen, on } = await teamAutopilot();
+    expect(on).toEqual([{ id: ACCOUNT, name: expect.any(String), currency: "PLN", actions: ["pause_ad"], maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5, targetCpl: "40.00", dailySpendCap: "500.00", weeklySpendCap: "3000.00", waits: null }]);
+    const pilot = (change: Partial<typeof managerAutopilot.$inferInsert>) => () => db.update(managerAutopilot).set(change).where(eq(managerAutopilot.adAccountId, ACCOUNT));
+    const goal = (change: Partial<typeof adAccountGoal.$inferInsert>) => () => db.update(adAccountGoal).set(change).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    const account = (change: Partial<typeof adAccount.$inferInsert>) => () => db.update(adAccount).set(change).where(eq(adAccount.id, ACCOUNT));
+    const { name, currency, targetCpl, dailySpendCap, weeklySpendCap } = on[0];
+    // Each with the way back. A field added to the question needs its line here.
+    const changes: Record<Exclude<keyof (typeof on)[number], "id">, [() => Promise<unknown>, () => Promise<unknown>]> = {
+      name: [account({ name: "Inna nazwa" }), account({ name })],
+      currency: [account({ currency: "EUR" }), account({ currency })],
+      actions: [pilot({ actions: ["pause_ad", "scale_budget"] }), pilot({ actions: ["pause_ad"] })],
+      maxStepPct: [pilot({ maxStepPct: 30 }), pilot({ maxStepPct: 20 })],
+      cooldownDays: [pilot({ cooldownDays: 1 }), pilot({ cooldownDays: 3 })],
+      maxChangesPerDay: [pilot({ maxChangesPerDay: 20 }), pilot({ maxChangesPerDay: 5 })],
+      targetCpl: [goal({ targetCpl: "400" }), goal({ targetCpl })],
+      dailySpendCap: [goal({ dailySpendCap: "50000" }), goal({ dailySpendCap })],
+      weeklySpendCap: [goal({ weeklySpendCap: "900000" }), goal({ weeklySpendCap })],
+      waits: [pilot({ stoppedOn: planDay().date }), pilot({ stoppedOn: null })],
+    };
+    for (const [field, [change, back]] of Object.entries(changes)) {
+      await change();
+      expect(await allowAutopilot(memberId, seen), field).toEqual({ ok: false, error: "autopilot_changed" });
+      await back();
+    }
+    expect(await allowAutopilot(memberId, seen)).toEqual({ ok: true });
+  });
+
+  it("names what keeps an account from starting at once: no right to write, no cap, its own stop of today", async () => {
+    await turnOn(["pause_ad"]);
+    const waits = async () => (await teamAutopilot()).on.map((a) => a.waits);
+    expect(await waits()).toEqual([null]);
+    await db.update(managerAutopilot).set({ stoppedOn: planDay().date }).where(eq(managerAutopilot.adAccountId, ACCOUNT));
+    expect(await waits()).toEqual(["today"]);
+    await db.update(managerAutopilot).set({ stoppedOn: "2026-01-01" }).where(eq(managerAutopilot.adAccountId, ACCOUNT));
+    expect(await waits()).toEqual([null]);
+    const [before] = await db.select().from(adAccountGoal).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    await db.update(adAccountGoal).set({ dailySpendCap: null }).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    expect(await waits()).toEqual(["goals"]);
+    await db.update(adAccountGoal).set(before).where(eq(adAccountGoal.adAccountId, ACCOUNT));
+    await db.update(metaConnection).set({ canWrite: false }).where(eq(metaConnection.id, connectionId));
+    try {
+      expect(await waits()).toEqual(["access"]);
+    } finally {
+      await db.update(metaConnection).set({ canWrite: true }).where(eq(metaConnection.id, connectionId));
+    }
+  });
+
+  it("the team's switch, an account's autopilot and its goals change one after the other", async () => {
+    await turnOn(["pause_ad"]);
+    await stopAutopilot(memberId);
+    const { seen } = await teamAutopilot();
+    const moment = () => new Promise((later) => setTimeout(later, 200));
+    // Asked while the stop is not done yet: it waits for it, and then no longer holds.
+    let allowing: ReturnType<typeof allowAutopilot> | undefined;
+    await stopAutopilot(memberId, async () => {
+      allowing = allowAutopilot(memberId, seen);
+      await moment();
+      return true;
+    });
+    expect(await allowing).toEqual({ ok: false, error: "autopilot_changed" });
+
+    // While a permission is being given, nothing it was given for moves.
+    const goal = { targetCpl: 40, profit30d: null, closeRate: null, monthlyLeadGoal: null, dailySpendCap: 500, weeklySpendCap: 3000 };
+    for (const change of [
+      () => saveAutopilot(memberId, ACCOUNT, { enabled: true, actions: ["cut_budget"], maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5 }),
+      () => saveGoal(memberId, ACCOUNT, goal),
+      () => saveGoal(memberId, ACCOUNT, { targetCpl: 45 }),
+    ]) {
+      const done: string[] = [];
+      let changing: Promise<unknown> | undefined;
+      await allowAutopilot(memberId, "", async () => {
+        changing = change().then((result) => done.push(result.ok ? "changed" : result.error));
+        await moment();
+        done.push("permission");
+        return true;
+      });
+      await changing;
+      expect(done).toEqual(["permission", "changed"]);
+    }
+    await allowAutopilot(memberId, (await teamAutopilot()).seen);
+
+    // All at once: they take their locks in the same order, so none is ended by the database.
+    const crowd = await Promise.all(
+      Array.from({ length: 6 }, () => [
+        saveAutopilot(memberId, ACCOUNT, { enabled: true, actions: ["pause_ad"], maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5 }),
+        saveGoal(memberId, ACCOUNT, goal),
+        saveGoal(memberId, ACCOUNT, { targetCpl: 45 }),
+        stopAutopilot(memberId),
+      ]).flat(),
+    );
+    expect(crowd.every((result) => result.ok)).toBe(true);
+    await allowAutopilot(memberId, (await teamAutopilot()).seen);
+  });
+
+  it("new caps from a page that still shows autopilot on do not turn on one that was stopped meanwhile", async () => {
+    const policy = { enabled: true, actions: ["pause_ad"], maxStepPct: 10, cooldownDays: 3, maxChangesPerDay: 5 };
+    const pilot = async () => (await db.select({ enabled: managerAutopilot.enabled, step: managerAutopilot.maxStepPct }).from(managerAutopilot).where(eq(managerAutopilot.adAccountId, ACCOUNT)))[0];
+    await turnOn(["pause_ad"]);
+    expect(await saveAutopilot(memberId, ACCOUNT, { ...policy, onlyIfOn: true })).toEqual({ ok: true });
+    expect(await pilot()).toEqual({ enabled: true, step: 10 });
+    await saveAutopilot(memberId, ACCOUNT, { ...policy, enabled: false });
+    expect(await saveAutopilot(memberId, ACCOUNT, { ...policy, maxStepPct: 30, onlyIfOn: true })).toEqual({ ok: false, error: "autopilot_off" });
+    expect(await pilot()).toEqual({ enabled: false, step: 10 });
+  });
+
   it("does nothing with the team's switch off or the account's off, and only the actions it was given", async () => {
     await turnOn(["pause_ad"]);
     await runPlan(ACCOUNT, { ai: false, memberId: null });
-    await setAutopilotAllowed(memberId, false);
+    await stopAutopilot(memberId);
     expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 0, stopped: null });
-    await setAutopilotAllowed(memberId, true);
+    await allowAutopilot(memberId, (await teamAutopilot()).seen);
     await saveAutopilot(memberId, ACCOUNT, { enabled: false, actions: ["pause_ad"], maxStepPct: 20, cooldownDays: 3, maxChangesPerDay: 5 });
     expect(await runAutopilot(ACCOUNT)).toEqual({ applied: 0, refused: 0, stopped: null });
     await turnOn(["pause_ad"]);

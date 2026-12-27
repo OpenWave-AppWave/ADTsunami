@@ -827,6 +827,19 @@ describe("working a lead", () => {
     const [later] = await db.select().from(lead).where(eq(lead.id, row.id));
     expect(later).toMatchObject({ stage: "qualified", firstContactAt: after.firstContactAt });
   });
+
+  it("the same contact sent again, also at the same moment, is one; two with keys of their own are two", async () => {
+    const [row, elsewhere] = [await newLead(), await newLead()];
+    const contacts = async () => (await leadDetail(row.id))!.history.filter((e) => e.type === "contact").map((e) => e.body);
+    const key = randomUUID();
+    await Promise.all([logContact(row.id, memberId, "call", "No answer", db, key), logContact(row.id, memberId, "call", "No answer", db, key)]);
+    // The form is empty after the first answer.
+    expect(await logContact(row.id, memberId, "call", null, db, key)).toMatchObject({ ok: true, again: true });
+    expect(await contacts()).toEqual(["No answer"]);
+    expect(await logContact(row.id, memberId, "call", null, db, randomUUID())).not.toHaveProperty("again");
+    expect(await contacts()).toHaveLength(2);
+    expect(await logContact(elsewhere.id, memberId, "call", null, db, key)).toEqual({ ok: false, error: "invalid" });
+  });
 });
 
 describe("changes from outside", () => {

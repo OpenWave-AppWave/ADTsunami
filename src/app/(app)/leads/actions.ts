@@ -54,12 +54,12 @@ export async function setCountedAction(ids: string[], counted: boolean) {
   return result;
 }
 
-/** Logs a call, email, message or meeting with an optional note; a New lead moves to Contacted. */
-export async function logContactAction(id: string, kind: string, note: string) {
+/** Logs a call, email, message or meeting with an optional note; a New lead moves to Contacted. The same `key` again is the same contact. */
+export async function logContactAction(id: string, kind: string, note: string, key: string) {
   const { user } = await requireMember();
-  const parsed = z.object({ id: leadId, kind: z.enum(CONTACT_KINDS), note: z.string().max(5000) }).safeParse({ id, kind, note });
+  const parsed = z.object({ id: leadId, kind: z.enum(CONTACT_KINDS), note: z.string().max(5000), key: z.uuid() }).safeParse({ id, kind, note, key });
   if (!parsed.success) return invalid;
-  const result = await withoutQueryValues(logContact(parsed.data.id, user.id, parsed.data.kind, parsed.data.note || null));
+  const result = await withoutQueryValues(logContact(parsed.data.id, user.id, parsed.data.kind, parsed.data.note || null, undefined, parsed.data.key));
   if (result.ok) refresh();
   return result;
 }

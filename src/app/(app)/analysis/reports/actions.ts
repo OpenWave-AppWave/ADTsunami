@@ -50,10 +50,10 @@ export async function changeReportAction(id: string, version: number, input: Rep
   return asked.ok ? withoutQueryValues(changeReport(user.id, id, z.number().int().parse(version), asked.request, asked.deps)) : asked;
 }
 
-/** The AI's draft of the comment for the report as the member sees it, for their field; nothing is saved. */
-export async function draftCommentAction(id: string, version: number): ReturnType<typeof draftFor> {
+/** The AI's draft of the comment for the report as the member sees it, for their field; nothing is saved. Paid once per `key`. */
+export async function draftCommentAction(id: string, version: number, key: string): ReturnType<typeof draftFor> {
   const { user } = await requireMember();
-  return withoutQueryValues(draftFor(user.id, id, z.number().int().parse(version)));
+  return withoutQueryValues(draftFor(user.id, id, z.number().int().parse(version), z.uuid().parse(key)));
 }
 
 const written = z.object({ id: z.uuid(), version: z.number().int(), comment: z.string().max(MAX_COMMENT * 2) });

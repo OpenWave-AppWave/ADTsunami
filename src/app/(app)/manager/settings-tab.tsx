@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
 import { Panel } from "@/components/panel";
@@ -16,9 +16,10 @@ import type { AiProvider } from "@/db/schema";
 import { answered, readAgain } from "@/lib/answered";
 import { useErrorText } from "@/lib/error-text";
 import { hormozi, type ManagerRules } from "@/lib/manager/engine";
+import type { TeamAutopilot } from "@/lib/manager/settings";
 import type { ManagerAccount } from "@/lib/manager/view";
 import { useLongTask } from "@/lib/use-long-task";
-import { saveAiTextAction, saveAutopilotAction, saveGoalAction, saveRulesAction, setAutopilotAllowedAction } from "./actions";
+import { allowAutopilotAction, saveAiTextAction, saveAutopilotAction, saveGoalAction, saveRulesAction, stopAutopilotAction } from "./actions";
 import { amount, typedNumber } from "./typed";
 
 type Ai = { available: AiProvider[]; setting: { provider: AiProvider; model: string }; saved: boolean; defaults: Record<AiProvider, string>; suggestions: Record<AiProvider, string[]> };
@@ -47,14 +48,14 @@ function useSave(okText: string) {
   return { message, pending, save };
 }
 
-export function SettingsTab({ accounts, allowed, rules, ai }: { accounts: ManagerAccount[]; allowed: boolean; rules: ManagerRules; ai: Ai }) {
+export function SettingsTab({ accounts, team, rules, ai }: { accounts: ManagerAccount[]; team: TeamAutopilot; rules: ManagerRules; ai: Ai }) {
   return (
     <>
       <AiCard ai={ai} />
       {accounts.map((a) => (
-        <AccountCard key={a.id} account={a} />
+        <AccountCard key={a.id} account={a} held={!team.allowed} />
       ))}
-      <TeamSwitch allowed={allowed} />
+      <TeamSwitch team={team} />
       <RulesCard rules={rules} />
     </>
   );
@@ -148,7 +149,7 @@ function AiCard({ ai }: { ai: Ai }) {
   );
 }
 
-function AccountCard({ account: a }: { account: ManagerAccount }) {
+function AccountCard({ account: a, held }: { account: ManagerAccount; /** The team stopped every autopilot. */ held: boolean }) {
   const t = useTranslations("manager.settings");
   return (
     <Panel
@@ -162,7 +163,7 @@ function AccountCard({ account: a }: { account: ManagerAccount }) {
       bodyClassName="grid gap-10"
     >
       <GoalForm account={a} />
-      <AutopilotForm account={a} />
+      <AutopilotForm account={a} held={held} />
     </Panel>
   );
 }
@@ -255,7 +256,7 @@ function GoalForm({ account: a }: { account: ManagerAccount }) {
 
 const ACTIONS = ["pause_ad", "scale_budget", "cut_budget"] as const;
 
-function AutopilotForm({ account: a }: { account: ManagerAccount }) {
+function AutopilotForm({ account: a, held }: { account: ManagerAccount; held: boolean }) {
   const t = useTranslations("manager.settings.autopilot");
   const tk = useTranslations("manager.kinds");
   const common = useTranslations("common");
@@ -273,6 +274,7 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
     setSeen(enabled);
     setWant(null);
   }
+  const router = useRouter();
   const { message, pending, save } = useSave(t("saved"));
   const input = (on: boolean) => ({ enabled: on, actions, maxStepPct: Number(caps.maxStepPct), cooldownDays: Number(caps.cooldownDays), maxChangesPerDay: Number(caps.maxChangesPerDay) });
   const money = (v: string | null | undefined) => (v ? format.number(Number(v), { style: "currency", currency: a.currency }) : "—");
@@ -302,7 +304,7 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
       className="grid scroll-mt-20 gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (enabled) save(() => saveAutopilotAction(a.id, input(true)));
+        if (enabled) save(() => saveAutopilotAction(a.id, { ...input(true), onlyIfOn: true }), () => router.refresh());
         else if (ready && actions.length) turnOn();
       }}
     >
@@ -328,7 +330,7 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
               }}
             />
             <span id={`autopilot-${a.id}-state`} className={enabled ? "font-medium" : "text-text-secondary"}>
-              {enabled ? t("stateOn") : t("stateOff")}
+              {t(enabled ? (held ? "stateHeld" : "stateOn") : "stateOff")}
             </span>
           </label>
         </div>
@@ -407,18 +409,109 @@ function AutopilotForm({ account: a }: { account: ManagerAccount }) {
   );
 }
 
-function TeamSwitch({ allowed }: { allowed: boolean }) {
+/**
+ * Stopping is one press, without a question. Where its button was, it then says who stopped it: the button that allows
+ * it again is somewhere else and asks, so no press too many starts anything.
+ */
+function TeamSwitch({ team }: { team: TeamAutopilot }) {
   const t = useTranslations("manager.settings.team");
+  const tk = useTranslations("manager.kinds");
+  const common = useTranslations("common");
+  const format = useFormatter();
+  const router = useRouter();
   const { message, pending, save } = useSave(t("saved"));
+  // What the dialog shows is what is confirmed, also when the page learns something newer meanwhile.
+  const [asked, setAsked] = useState(team);
+  const [asking, setAsking] = useState(false);
+  const state = useRef<HTMLParagraphElement>(null);
+  const pressed = useRef(false);
+  // The pressed button went with the state it was for: the focus goes to the new one.
+  useEffect(() => {
+    if (pressed.current && document.activeElement === document.body) state.current?.focus();
+    pressed.current = false;
+  }, [team.allowed]);
+  const starting = asked.on.filter((a) => !a.waits);
+  const waiting = asked.on.filter((a) => a.waits);
+  const line = (a: TeamAutopilot["on"][number]) => {
+    const money = (v: string | null) => (v ? format.number(Number(v), { style: "currency", currency: a.currency }) : t("noLimit"));
+    return (
+      <li key={a.id}>
+        {t("allowAccount", { name: a.name, actions: a.actions.map((k) => tk(`${k}.title`)).join(", "), step: a.maxStepPct, count: a.maxChangesPerDay, days: a.cooldownDays })}{" "}
+        {t("allowCaps", { target: money(a.targetCpl), daily: money(a.dailySpendCap), weekly: money(a.weeklySpendCap) })}
+        {a.waits && ` ${t(`waits.${a.waits}`)}`}
+      </li>
+    );
+  };
+  const change = (run: () => Promise<{ ok: boolean; error?: string }>) => {
+    pressed.current = true;
+    save(run, () => router.refresh());
+  };
   return (
-    <Panel variant="plain" aria-labelledby="manager-team" title={<span id="manager-team">{t("title")}</span>} description={t("body")} bodyClassName="grid gap-3">
-      <p className={allowed ? "text-sm" : "text-sm font-medium text-warning"}>{allowed ? t("on") : t("off")}</p>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button type="button" variant={allowed ? "destructive" : "secondary"} pending={pending} onClick={() => save(() => setAutopilotAllowedAction(!allowed))}>
-          {allowed ? t("stopAll") : t("allow")}
+    <Panel variant="plain" aria-labelledby="manager-team" title={<span id="manager-team">{t("title")}</span>} description={t("body")} bodyClassName="grid justify-items-start gap-3">
+      <p ref={state} tabIndex={-1} className={team.allowed ? "text-sm" : "text-sm font-medium text-warning"}>
+        {team.allowed ? t("on") : t("off")}
+      </p>
+      {team.allowed ? (
+        <Button type="button" variant="destructive" pending={pending} onClick={() => change(stopAutopilotAction)}>
+          {t("stopAll")}
         </Button>
-        <FormMessage error={message.error} success={message.success} />
-      </div>
+      ) : (
+        <p className="flex min-h-8 items-center text-sm text-text-secondary">{t("stoppedBy", { name: team.by ?? "—", date: team.at ? format.dateTime(team.at, { dateStyle: "medium", timeStyle: "short" }) : "—" })}</p>
+      )}
+      <FormMessage error={message.error} success={message.success} />
+      {!team.allowed && (
+        <div className="mt-3 grid w-full justify-items-start gap-3 border-t border-border pt-4">
+          <p className="max-w-prose text-sm text-text-secondary">{t("allowHelp")}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            pending={pending}
+            onClick={() => {
+              setAsked(team);
+              setAsking(true);
+            }}
+          >
+            {t("allow")}
+          </Button>
+        </div>
+      )}
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent
+          onCloseAutoFocus={(e) => {
+            if (!team.allowed) return;
+            e.preventDefault();
+            state.current?.focus();
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("allowTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t(starting.length ? "allowBody" : waiting.length ? "allowNoneNow" : "allowNone")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {asked.on.length > 0 && (
+            <div className="grid max-h-[50dvh] gap-3 overflow-y-auto text-sm [overflow-wrap:anywhere]" tabIndex={0} role="region" aria-label={t("allowTitle")}>
+              {starting.length > 0 && <ul className="grid list-disc gap-1 pl-5">{starting.map(line)}</ul>}
+              {waiting.length > 0 && (
+                <div className="grid gap-1">
+                  <p className="font-medium">{t("allowLater")}</p>
+                  <ul className="grid list-disc gap-1 pl-5">{waiting.map(line)}</ul>
+                </div>
+              )}
+            </div>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button">{common("cancel")}</AlertDialogCancel>
+            <Button
+              type="button"
+              onClick={() => {
+                setAsking(false);
+                change(() => allowAutopilotAction(asked.seen));
+              }}
+            >
+              {t("allow")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Panel>
   );
 }

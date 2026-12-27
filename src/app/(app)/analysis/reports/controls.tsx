@@ -14,6 +14,7 @@ import { useErrorText } from "@/lib/error-text";
 import { MAX_COMMENT } from "@/lib/report/limits";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
+import { useSendingKey } from "@/lib/use-sending-key";
 import { approveReportAction, deleteReportAction, remakeReportAction, saveCommentAction } from "./actions";
 
 const Writing = createContext<{ writing: boolean; setWriting: (writing: boolean) => void }>({ writing: false, setWriting: () => {} });
@@ -105,6 +106,7 @@ export function CommentEditor({ id, account, version, saved, draft, client }: { 
   }, [version]);
   const [error, setError] = useState<string | null>(null);
   const [writing, startWriting] = useLongTask();
+  const sending = useSendingKey();
   const [saving, startSaving] = useLongTask();
   const [approving, startApproving] = useLongTask();
   const busy = writing || saving || approving || theirs !== null;
@@ -175,7 +177,9 @@ export function CommentEditor({ id, account, version, saved, draft, client }: { 
             startWriting(async () => {
               setError(null);
               setWriting(true);
-              const result = await runLong("draftComment", id, version).finally(() => setWriting(false));
+              const result = await runLong("draftComment", id, version, sending.take(`${version}`)).finally(() => setWriting(false));
+              if (result.ok) sending.done(`${version}`);
+              else if (result.error !== "report_draft_twice") sending.drop();
               if (!result.ok || result.version !== latest.current) {
                 setError(errorText(result.ok ? "report_draft_stale" : result.error));
                 if (result.ok || result.error === "report_draft_stale") router.refresh();

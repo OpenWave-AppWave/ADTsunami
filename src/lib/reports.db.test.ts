@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { accountEvent, ad, adAccount, adDay, adMedia, adset, campaign, lead, leadEvent, report, user } from "@/db/schema";
+import { accountEvent, ad, adAccount, adDay, adMedia, adset, campaign, generationCost, lead, leadEvent, report, user } from "@/db/schema";
 import { syncWindow } from "@/lib/ads-sync";
 import type { aiJson } from "@/lib/ai-text";
 import { db } from "@/lib/db";
@@ -103,6 +103,21 @@ it("freezes the figures, is approved, made and downloaded, and stays the same wh
   expect((await db.select({ type: accountEvent.type, detail: accountEvent.detail }).from(accountEvent).where(eq(accountEvent.actorId, member))).at(-1)).toMatchObject({ type: "report_approved", detail: expect.stringContaining("client") });
 }, 60_000);
 
+it("the AI is paid once for one asking, however often it arrives", async () => {
+  const id = await draft();
+  const key = crypto.randomUUID();
+  // Reserves as `aiJson` does.
+  const ask = vi.fn(async (input: { task?: string }) => {
+    await db.insert(generationCost).values({ kind: "report", taskUuid: input.task, cost: "0.01" });
+    return { ok: true, data: { paragraphs: ["Leadów jest więcej."] }, provider: "runware", model: "m", costUsd: 0 };
+  });
+  const deps = { ask: ask as unknown as typeof aiJson };
+  expect(await draftFor(member, id, 1, key, deps)).toMatchObject({ ok: true });
+  expect(await draftFor(member, id, 1, key, deps)).toEqual({ ok: false, error: "report_draft_twice" });
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(await draftFor(member, id, 1, crypto.randomUUID(), deps)).toMatchObject({ ok: true });
+});
+
 it("holds no person: not in the frozen row, the AI's input or the PDF, and erasing a lead changes nothing", async () => {
   const [one] = await db.select().from(lead).limit(1);
   await db.insert(leadEvent).values({ leadId: one.id, type: "note", body: "SEKRET-NOTATKA" });
@@ -116,7 +131,7 @@ it("holds no person: not in the frozen row, the AI's input or the PDF, and erasi
   for (const id of ids) {
     const before = await row(id);
     expect(JSON.stringify(before)).not.toMatch(secrets);
-    expect(await draftFor(member, id, 1, { ask })).toEqual({ ok: true, version: 1, comment: "Leadów jest więcej.\n\nWarto pilnować kosztu." });
+    expect(await draftFor(member, id, 1, crypto.randomUUID(), { ask })).toEqual({ ok: true, version: 1, comment: "Leadów jest więcej.\n\nWarto pilnować kosztu." });
     // The draft is only an answer.
     expect((await row(id)).comment).toBe("");
     await approveReport(member, id, 1, "", queue);
@@ -243,9 +258,9 @@ it("keeps a comment from readers it was not written for, and drops an AI draft o
     await change({ accountId: "2802", template: "client" });
     return { ok: true, data: { paragraphs: ["Maks. CPL to 45 zł."] }, provider: "runware", model: "m", costUsd: 0 };
   }) as unknown as typeof aiJson;
-  expect(await draftFor(member, id, version, { ask })).toEqual({ ok: false, error: "report_draft_stale" });
+  expect(await draftFor(member, id, version, crypto.randomUUID(), { ask })).toEqual({ ok: false, error: "report_draft_stale" });
   // Nor is it asked for a report the member does not see any more.
-  expect(await draftFor(member, id, version, { ask })).toEqual({ ok: false, error: "report_draft_stale" });
+  expect(await draftFor(member, id, version, crypto.randomUUID(), { ask })).toEqual({ ok: false, error: "report_draft_stale" });
   expect(asked).toBe(1);
 }, 60_000);
 

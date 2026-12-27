@@ -1,5 +1,8 @@
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { generationCost } from "@/db/schema";
 import { aiJson } from "@/lib/ai-text";
+import { db } from "@/lib/db";
 import { shownIn } from "@/lib/report/data";
 import { MAX_COMMENT } from "@/lib/report/limits";
 import { type Frozen, reportData, type ReportChoice } from "@/lib/report/figures";
@@ -36,9 +39,11 @@ export function commentRequest(frozen: Frozen, choice: Omit<ReportChoice, "comme
   return `TASK: report_comment\n${JSON.stringify({ language: report.locale, reader: report.template, currency: account.currency, period, previous, leadsMissing, untilNow, tooEarly, otherSpend, figures: headline, campaigns: campaigns.slice(0, CAMPAIGNS), otherCampaigns: Math.max(0, campaigns.length - CAMPAIGNS) })}`;
 }
 
-export async function draftComment(memberId: string, frozen: Frozen, choice: Omit<ReportChoice, "comment">, deps: { ask?: typeof aiJson } = {}): Promise<Result<{ comment: string }>> {
+export async function draftComment(memberId: string, frozen: Frozen, choice: Omit<ReportChoice, "comment">, key: string, deps: { ask?: typeof aiJson } = {}): Promise<Result<{ comment: string }>> {
+  // Two at the same moment: `task` is unique, and the second is not asked.
+  if (await db.$count(generationCost, eq(generationCost.taskUuid, key))) return { ok: false, error: "report_draft_twice" };
   if (!allow(`report-ai:${memberId}`, DRAFTS_PER_HOUR, 3_600_000)) return { ok: false, error: "rate_limited" };
-  const result = await (deps.ask ?? aiJson)({ purpose: "report", system: SYSTEM, user: commentRequest(frozen, choice), schema: answer, memberId, maxTokens: 1500 });
+  const result = await (deps.ask ?? aiJson)({ purpose: "report", system: SYSTEM, user: commentRequest(frozen, choice), schema: answer, memberId, maxTokens: 1500, task: key });
   if (!result.ok) return result;
   return { ok: true, comment: toStorable(result.data.paragraphs.map((p) => p.replace(/\s+/g, " ")).join("\n\n"), MAX_COMMENT) };
 }
