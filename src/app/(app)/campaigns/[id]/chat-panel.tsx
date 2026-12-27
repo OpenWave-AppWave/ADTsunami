@@ -87,18 +87,22 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
   };
   const focusField = () => hasMouse() && field.current?.focus();
 
-  /** `what`: what the press means. Pressed again it carries the same id, by which the server knows the question. */
-  const send = (asked: string, what = asked) => {
-    if (pending || busy || !chatId || !known?.ready) return;
+  /**
+   * Asks `asked`, or a failed question again, as it was asked. Pressed again, the same carries the same id, by which the
+   * server knows the question. Nothing goes before the conversation is read: its model would be the usual one.
+   */
+  const send = (asked: string, failed?: Turn) => {
+    if (pending || busy || !chatId || !turns || !known?.ready) return;
+    const what = `${chatId} ${failed ? `again ${failed.id}` : asked}`;
     start(async () => {
-      const id = sending.take(`${chatId} ${what}`);
+      const id = sending.take(what);
       setError(null);
-      const sent: ChatPeriod = chosen === PAGE && period ? period : { days: Number(chosen) as (typeof CHAT_DAYS)[number] };
-      const result = await askCampaignAction(campaignId, { id, chatId, question: asked, model, period: sent }).catch(unanswered);
+      const sent: ChatPeriod = failed ? failed.period : chosen === PAGE && period ? period : { days: Number(chosen) as (typeof CHAT_DAYS)[number] };
+      const result = await askCampaignAction(campaignId, { id, chatId, question: asked, model: failed?.model ?? model, period: sent }).catch(unanswered);
       const view = await load();
       // Without an answer it may have arrived all the same.
       if (!result.ok && !view?.turns.some((turn) => turn.id === id)) return setError(result.error);
-      sending.done(`${chatId} ${what}`);
+      sending.done(what);
       setAwaited(id);
       setDraft((now) => (now.trim() === asked ? "" : now));
       focusField();
@@ -241,7 +245,7 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
                         turn === last &&
                         turn.state === "failed" &&
                         known?.ready && (
-                          <Button type="button" variant="secondary" size="sm" className="justify-self-start" pending={pending} onClick={() => send(turn.question, `again ${turn.id}`)}>
+                          <Button type="button" variant="secondary" size="sm" className="justify-self-start" pending={pending} onClick={() => send(turn.question, turn)}>
                             {t("retry")}
                           </Button>
                         )
@@ -309,7 +313,7 @@ export function CampaignChat({ campaignId, name, period }: { campaignId: string;
                 {error && <FormMessage error={errorText(error)} />}
                 <div className="flex items-center justify-between gap-4">
                   <p className="text-xs text-muted-foreground tabular-nums">{Boolean(cost) && t("conversationCost", { cost: words.usd(cost as number) })}</p>
-                  <Button type="submit" pending={pending} disabled={!question || tooLong || busy || !known}>
+                  <Button type="submit" pending={pending} disabled={!question || tooLong || busy || !turns}>
                     {t("ask")}
                   </Button>
                 </div>

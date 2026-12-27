@@ -46,6 +46,10 @@ async function ask(question: string, on = page) {
   await field(on).press("Enter");
   await expect(turn(question, on)).toBeVisible();
 }
+async function pick(label: string, option: string | RegExp) {
+  await panel().getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option }).click();
+}
 const ready = (question: string, on = page) => expect(turn(question, on)).toContainText("Cost:", { timeout: 40_000 });
 
 test.beforeAll(async ({ browser }) => {
@@ -190,22 +194,27 @@ test("an answer that is stopped keeps what was written, and nothing takes the bu
   expect(there).toBeNull();
 });
 
-test("a failure is said in plain words, and tried again only on request", async () => {
+test("a failure is said in plain words, and tried again only on request, for the same period and model", async () => {
   await fake("/fake/ai", { fail: "refuse" });
   const question = "Why did it cost more?";
+  await pick(t.period, "Last 90 days");
+  await pick(t.model, /^Claude Sonnet 5\.5/);
   await ask(question);
   await expect(turn(question)).toContainText(en.errors.runware_balance, { timeout: 20_000 });
+  // After a reload the panel offers the usual period again; the question keeps its own.
+  await open();
+  await expect(panel().getByRole("combobox", { name: t.period })).toHaveText("Last 30 days");
   await field().fill("Typed meanwhile");
   await button(t.retry).dblclick();
   await expect.poll(() => states(question), { timeout: 20_000 }).toBe("failed,done");
   await expect(button(t.retry)).toHaveCount(0);
+  expect(value(`select string_agg(distinct model || ' ' || until - since, ',') from campaign_chat_turn where question = '${question}';`)).toBe("anthropic:claude@sonnet-5.5 89");
   await expect(field()).toHaveValue("Typed meanwhile");
 });
 
 test("an answer that broke off says so and suggests nothing; each answer keeps its own period", async () => {
   const question = "KROTKO please";
-  await panel().getByRole("combobox", { name: t.period }).click();
-  await page.getByRole("option", { name: "Last 7 days" }).click();
+  await pick(t.period, "Last 7 days");
   await ask(question);
   await expect(turn(question)).toContainText(t.errors.answer_cut, { timeout: 20_000 });
   await expect(turn(question).getByRole("button")).toHaveCount(0);
@@ -218,10 +227,60 @@ test("a client's data is taken out before it is stored, and the member is told",
   await button(t.new).click();
   await expect(panel().getByRole("combobox", { name: t.period })).toHaveText("Last 30 days");
   await field().fill("What about jan.kowalski@example.com?");
+  await expect(button(t.ask)).toBeEnabled();
   await field().press("Enter");
   await expect(panel().getByText(t.hidden)).toBeVisible();
   await expect(thread()).not.toContainText("jan.kowalski@example.com");
   expect(value("select count(*) from campaign_chat_turn where question like '%jan.kowalski%';")).toBe("0");
+});
+
+test("nothing is sent before the conversation is read, and then with its own model", async () => {
+  const question = "Sent too early?";
+  await pick(t.model, /^Claude Sonnet 5\.5/);
+  await ask("With the cheaper one");
+  await ready("With the cheaper one");
+  let read = () => {};
+  const held = new Promise<void>((resolve) => (read = resolve));
+  await page.route("**/api/campaigns/9001/chat*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await open();
+  await field().fill(question);
+  await field().press("Enter");
+  await expect(button(t.ask)).toBeDisabled();
+  read();
+  await expect(button(t.ask)).toBeEnabled();
+  await page.unroute("**/api/campaigns/9001/chat*");
+  expect(states(question)).toBe("");
+  await ask(question);
+  await ready(question);
+  expect(value(`select model from campaign_chat_turn where question = '${question}';`)).toBe("anthropic:claude@sonnet-5.5");
+});
+
+test("a late read of the conversation just left does not hold up the one that is opened", async () => {
+  await fake("/fake/ai", { pace: SLOW });
+  await ask("Stopped and left");
+  const first = value(`select chat_id from campaign_chat_turn where question = '${FIRST}';`);
+  const late = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  // The answer to "Stop", and so the read after it, comes while the other conversation is being read.
+  await page.route("**/campaigns/9001", async (route) => {
+    if (route.request().method() === "POST") await late(1_500);
+    await route.continue();
+  });
+  let reads = 0;
+  await page.route(`**/api/campaigns/9001/chat?chat=${first}`, async (route) => {
+    if (reads++ === 0) await late(3_500);
+    await route.continue();
+  });
+  await button(t.stop).click();
+  await button(/^Conversations/).click();
+  await panel().getByRole("button", { name: new RegExp(`^${FIRST.replace("?", "\\?")}`) }).click();
+  // Held up, it would come with the next read 10 seconds later.
+  await expect(turn(FIRST)).toBeVisible({ timeout: 7_000 });
+  await page.unroute("**/campaigns/9001");
+  await page.unroute(`**/api/campaigns/9001/chat?chat=${first}`);
+  await fake("/fake/ai", {});
 });
 
 test("the team sees the conversations, goes on with one and removes it after a question", async () => {

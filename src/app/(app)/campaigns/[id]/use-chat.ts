@@ -24,6 +24,10 @@ export function useChat(campaignId: string, chatId: string | null, open: boolean
   const [lost, setLost] = useState(false);
   const missed = useRef(0);
   const newest = useRef(0);
+  const shown = useRef(chatId);
+  useEffect(() => {
+    shown.current = chatId;
+  }, [chatId]);
   const turns = read && read.chatId === chatId ? read.view.turns : null;
   const last = turns?.at(-1);
   const busy = isActive(last);
@@ -32,7 +36,8 @@ export function useChat(campaignId: string, chatId: string | null, open: boolean
 
   const load = useCallback(async (): Promise<ChatView | null> => {
     if (!chatId) return null;
-    const asked = ++newest.current;
+    // A late read of a conversation that was left counts for nothing, and holds up none of the one shown now.
+    const asked = shown.current === chatId ? ++newest.current : 0;
     const response = await fetch(`/api/campaigns/${campaignId}/chat?chat=${chatId}`, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => null);
     const view = response?.ok ? ((await response.json().catch(() => null)) as ChatView | null) : null;
     // Something was asked for or changed since: this answer is from before it.
