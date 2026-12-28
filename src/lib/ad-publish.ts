@@ -314,15 +314,15 @@ export async function startPublish(memberId: string, input: PublishInput, option
 /**
  * Whether the publish `p` made the ad of a draft of one screen (feature 035), or is making it: only until the draft moves on
  * (`single.passed`), and not one that failed, broke off with its server or was deleted. Whatever its state, one somebody works
- * on now (its lease) counts, one whose ad Zernio still makes (`jobRunning`, until `followJobs` ends it), and for as long as it may be
- * continued one whose ad Zernio was asked for without an answer: the same key then brings that ad. Any try with the key counts:
+ * on now (its lease) counts, one whose ad Zernio still makes (`jobRunning`, until `followJobs` ends it), and for as long as Zernio
+ * keeps the key one whose ad Zernio was asked for without an answer: the same key then brings that ad. Any try with the key counts:
  * a later one refused for its rate says nothing about the first. The five steps have no such draft.
  */
 export const madeFrom = (brief: SQL) => sql`p.brief_id = ${brief}.id and not (${brief}.flow->'single'->'passed' ? p.id::text) and (
   p.state = 'created' or (p.state <> 'deleted' and p.progress->'ad'->>'id' is not null)
   or (p.state <> 'deleted' and coalesce(p.running_until > now(), false))
   or (p.state <> 'deleted' and p.progress->'ad'->>'job' is not null and exists (select 1 from ad_change c where c.id::text = p.progress->'ad'->>'change' and c.state = 'pending'))
-  or (p.source = 'zernio' and p.state <> 'deleted' and p.created_at > now() - ${CONTINUE_ONE_FOR}::interval and p.progress->'ad'->>'job' is null and exists (
+  or (p.source = 'zernio' and p.state <> 'deleted' and p.created_at > now() - ${CONTINUE_FOR}::interval and p.progress->'ad'->>'job' is null and exists (
     select 1 from ad_change c where c.object_id = p.id || ':ad' || coalesce(':' || ((p.progress->'ad'->>'emptied')::int + 1), '')
       and (c.state = 'pending' or c.error_code in ('change_unknown', 'interrupted')))))`;
 /** That publish of a draft; null when it may still make its ad. `other`: not this one. */
@@ -428,7 +428,7 @@ const release = (id: string, state: Row["state"], errorCode: string | null, prog
 
 // A summary is confirmed for a day at most: Zernio's keys "last 24 hours from their first use" (docs.zernio.com/guides/idempotency), so a step sent again later could make a second ad.
 const CONTINUE_FOR = "24 hours";
-// One of a draft of one screen (feature 035) ends a little before the key does: the checks before its ad take time as well.
+// One of a draft of one screen (feature 035) ends a little before the key does: the checks before its ad take time as well. Its draft is held for the whole day all the same (`madeFrom`).
 const CONTINUE_ONE_FOR = "23 hours 55 minutes";
 const tooOld = sql<boolean>`${adPublish.createdAt} < now() - case when exists (select 1 from ad_brief b where b.id = ${adPublish.briefId} and jsonb_typeof(b.flow->'single') = 'object') then ${CONTINUE_ONE_FOR}::interval else ${CONTINUE_FOR}::interval end`;
 /** Why a member may not finish a publish, or null: only the one who confirmed its summary may, and only for a day; anybody else confirms a summary of their own. */

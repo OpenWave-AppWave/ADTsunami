@@ -8,7 +8,7 @@ import type { CopyPackage } from "@/lib/ad-generator/schema";
 import { NO_FLOW } from "@/lib/ad-generator/steps";
 import { applyChange, previewChange } from "@/lib/ad-changes";
 import { continuePublish, deleteCreated, followJobs, previewPublish, publishForPage, publishTargets, startPublish } from "@/lib/ad-publish";
-import { type PublishInput, storySpec } from "@/lib/ad-publish-plan";
+import { publishActs, type PublishInput, storySpec } from "@/lib/ad-publish-plan";
 import { remember } from "@/lib/ad-copy";
 import { removeVideoFiles } from "@/lib/ad-videos";
 import { adsWrite, ForbiddenCall } from "@/lib/ads-http";
@@ -1794,10 +1794,19 @@ describe("each state of a publish", () => {
     const since = (minutes: number) => sql`now() - interval '23 hours' - ${`${minutes} minutes`}::interval`;
     for (const [minutes, single, ends] of [[53, true, false], [57, true, true], [57, false, false]] as const) {
       const id = await left(late, single, since(minutes));
-      expect(await publishForPage(id, memberId)).toMatchObject({ continueRefused: ends ? OLD : null, madeBy: single && !ends ? id : null });
+      expect(await publishForPage(id, memberId)).toMatchObject({ continueRefused: ends ? OLD : null, madeBy: single ? id : null });
       expect(said(await continuePublish(memberId, id))).toBe(ends ? OLD : "ok");
       expect(ads()).toHaveLength(ends ? 0 : 1);
     }
+    // Between the two limits: nothing is sent again, but the first ad may be there.
+    const id = await left(late, true, since(57));
+    const detail = await publishForPage(id, memberId);
+    expect(detail && publishActs(detail)).toMatchObject({ canContinue: false, fields: false, next: true, mayExist: true });
+    const next = input(ZERNIO);
+    expect(await published(next)).toEqual({ ok: false, error: "already_made", publish: id });
+    expect(ads()).toEqual([]);
+    expect((await nextOneAd(base.briefId ?? "", id, memberId)).ok).toBe(true);
+    expect(await published(next)).toEqual({ ok: true, id: next.key });
   });
 
   it("an ad whose request had no answer is brought by the same key, and holds its draft until then", async () => {
