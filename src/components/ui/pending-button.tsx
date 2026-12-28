@@ -12,7 +12,16 @@ const HOLD_FOR = 500
 /** Shows pending only after 300 ms and then holds it ≥ 500 ms, so fast work never flashes (shared with TideProgress). */
 export function useVisiblePending(pending: boolean) {
   const [shown, setShown] = React.useState(false)
+  // Whether it was on screen when the work ended. The timer can fire just before the end and its update land just after:
+  // `shown` alone would then lock a button that already looks free, and swallow the next click.
+  const [held, setHeld] = React.useState(false)
+  const [was, setWas] = React.useState(pending)
   const since = React.useRef(0)
+  if (was !== pending) {
+    setWas(pending)
+    if (pending) setShown(held)
+    else setHeld(shown)
+  }
   React.useEffect(() => {
     if (pending && !shown) {
       const t = setTimeout(() => {
@@ -21,13 +30,13 @@ export function useVisiblePending(pending: boolean) {
       }, SHOW_AFTER)
       return () => clearTimeout(t)
     }
-    if (!pending && shown) {
+    if (!pending && held) {
       const left = HOLD_FOR - (performance.now() - since.current)
-      const t = setTimeout(() => setShown(false), Math.max(0, left))
+      const t = setTimeout(() => setHeld(false), Math.max(0, left))
       return () => clearTimeout(t)
     }
-  }, [pending, shown])
-  return shown
+  }, [pending, shown, held])
+  return pending ? shown : held
 }
 
 /** The Button's pending form (see button.tsx): classes come from buttonVariants, computed by the caller. */
