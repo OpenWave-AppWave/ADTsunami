@@ -181,8 +181,8 @@ export const SETTING_NAMES = [
  * `zernio_webhook` (this deployment's webhook at Zernio: id, address, encrypted signing secret, workspace),
  * `leads_cursor_zernio` / `leads_cursor_native` (lead polling: last poll and newest lead time seen, per form for native),
  * `runware` (team API key, encrypted, with the monthly generation budget in USD), `lead_routing` (round-robin: on/off,
- * members in the rotation, next slot), `lead_alerts` (SLA minutes, contact details in alerts), `slack` (incoming webhook
- * URL, encrypted, last 4 characters, message language), `team_time_zone` (when digests go out, feature 010),
+ * members in the rotation, next slot), `lead_alerts` (contact details in alerts, minutes before a meeting), `slack`
+ * (incoming webhook URL, encrypted, last 4 characters, message language), `team_time_zone` (when digests go out, feature 010),
  * `slack_summary` (weekly summary to Slack on/off and the last week sent), `ad_scoring` (winner, loser and fatigue
  * rules, feature 012), `change_notifications` (email and Slack about changes to campaigns on/off, feature 014),
  * `publish_pages` (per Facebook Page: the privacy policy and website addresses last used to publish, feature 015),
