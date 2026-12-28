@@ -119,7 +119,7 @@ await boss.work("lead-questions", beating(async (signal) => {
   if (filled) console.log(`lead-questions: ${filled} leads got the whole questions`);
 }));
 await boss.send("lead-questions");
-// Every minute, on its own queue so a long sync never delays an email: follow-up reminders and SLA alerts that came
+// Every minute, on its own queue so a long sync never delays an email: follow-up and meeting reminders that came
 // due are queued, then the outbox is sent (email and Slack), then digests that came due (feature 010), then old rows dropped.
 await boss.createQueue("notifications", { expireInSeconds: 300 });
 await boss.schedule("notifications", "* * * * *", null, { tz: "UTC" });

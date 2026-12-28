@@ -47,7 +47,7 @@ export async function queueNotification(tx: Tx, kind: Kind, subjectId: string, d
 type Mail = Omit<SystemMessage, "to">;
 type Member = { id: string; email: string; locale: Locale; leadAlerts: LeadAlertPreference; alerts: boolean; libraryNews: boolean };
 type Row = { id: string; kind: Kind; channel: Channel; subject_id: string; detail: string | null; attempts: number; waited: boolean; waiting_for: string[] | null };
-type Team = { includeContact: boolean; slaMinutes: number };
+type Team = { includeContact: boolean };
 
 /** What one claimed row says: who gets it and its text per language; null when its subject is no longer in that state. */
 type Prepared = { to: Member[]; mail: (locale: Locale) => Mail; slack?: (locale: Locale) => string } | null;
@@ -95,7 +95,7 @@ async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null)
     .where(and(sql`${lead.id}::text = ${id}`, isNull(lead.erasedAt), isNull(lead.excludedAt), or(eq(lead.organic, true), sql`${lead.adAccountId} is not null`)));
   if (!row) return null;
   if (kind === "lead_follow_up" && (row.followUpAt?.toISOString() !== detail || CLOSED.has(row.stage))) return null;
-  if ((kind === "lead_new" || kind === "lead_sla") && (row.stage !== "new" || row.firstContactAt)) return null;
+  if (kind === "lead_new" && (row.stage !== "new" || row.firstContactAt)) return null;
   // A reminder says that a meeting is coming: after hours of trying it may have begun.
   if (kind === "lead_meeting" && (!row.meetingAt || row.meetingAt < new Date())) return null;
   if (kind === "lead_meeting" && (row.meetingAt?.toISOString() !== detail || row.stage !== "meeting_booked")) return null;
@@ -103,7 +103,7 @@ async function leadFacts(kind: LeadAlertKind, id: string, detail: string | null)
 }
 
 /**
- * Who gets a lead alert by email. New lead and SLA: members with `all`, plus the owner with `mine` — or every `mine`
+ * Who gets a lead alert by email. New lead: members with `all`, plus the owner with `mine` — or every `mine`
  * member when the lead has no active owner. Follow-up and meeting: the owner, or `all` and `mine` members when it has none.
  */
 function leadRecipients(kind: LeadAlertKind, ownerId: string | null, members: Member[]) {
@@ -239,6 +239,8 @@ async function prepare(row: Row, members: Member[], team: () => Promise<Team>): 
     };
   }
   const kind = row.kind;
+  // Queued before this alert was removed: nobody gets it.
+  if (kind === "lead_sla") return null;
   const facts = await leadFacts(kind, row.subject_id, row.detail);
   if (!facts) return null;
   const settings = await team();
@@ -345,7 +347,7 @@ async function sendSummary(kind: LeadAlertKind, channel: Channel, round: Round):
       row.to = stillFor(row, leadRecipients(kind, facts.ownerId, await round.members()));
       for (const m of row.to) forMember.set(m, (forMember.get(m) ?? 0) + 1);
     }
-    const base = { baseUrl: process.env.BETTER_AUTH_URL ?? "", slaMinutes: (await round.team()).slaMinutes };
+    const base = { baseUrl: process.env.BETTER_AUTH_URL ?? "" };
     const t = (locale: Locale) => createTranslator({ locale, messages: MESSAGES[locale], namespace: "notifications.lead" });
     if (channel === "email") delivery = await mailAll([...forMember.keys()], (m) => batchMail(kind, forMember.get(m) ?? 0, { ...base, t: t(m.locale) }), round.send, `${kind} summary`);
     else if (count) delivery = await slackAll(round, (locale) => batchSlack(kind, count, { ...base, t: t(locale) }), `${kind} summary`);

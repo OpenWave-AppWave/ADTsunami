@@ -27,10 +27,10 @@ export async function saveRoutingAction(enabled: boolean, memberIds: string[]) {
   return result;
 }
 
-/** Minutes to the first contact before the SLA alert, contact details in alerts, minutes before a meeting to remind. */
-export async function saveAlertSettingsAction(slaMinutes: number, includeContact: boolean, meetingReminderMinutes: number) {
+/** Contact details in alerts, minutes before a meeting to remind. */
+export async function saveAlertSettingsAction(includeContact: boolean, meetingReminderMinutes: number) {
   const { user } = await requireMember();
-  const result = await withoutQueryValues(saveAlertSettings(user.id, { slaMinutes, includeContact, meetingReminderMinutes }));
+  const result = await withoutQueryValues(saveAlertSettings(user.id, { includeContact, meetingReminderMinutes }));
   if (result.ok) refresh();
   return result;
 }

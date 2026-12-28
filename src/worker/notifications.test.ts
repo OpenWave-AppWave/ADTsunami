@@ -8,7 +8,7 @@ const step = vi.hoisted(() => (name: string, value: unknown) => async () => {
   if (failing.step === name) throw new Error(`anna@klient.example in ${name}`);
   return value;
 });
-vi.mock("@/lib/lead-alerts", () => ({ queueLeadReminders: step("reminders", { followUps: 0, sla: 0, meetings: 0 }) }));
+vi.mock("@/lib/lead-alerts", () => ({ queueLeadReminders: step("reminders", { followUps: 0, meetings: 0 }) }));
 vi.mock("@/lib/notifications", () => ({ sendPendingNotifications: step("sending", 0), pruneOld: step("clean-up", undefined) }));
 vi.mock("@/lib/digest", () => ({ sendDueDigests: step("digests", 0) }));
 
