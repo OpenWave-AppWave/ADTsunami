@@ -202,7 +202,7 @@ finish() {
   if ((code == 0)); then echo green >&8 || true; fi
   # Bash would name every job that is ended now.
   exec 8>&- 2>/dev/null
-  # Not with `wait`: Bash 5.2 sometimes waits for ever for a child that was killed while `wait -n` ran.
+  # Not with `wait`, which knows no limit.
   local until=$((SECONDS + CLEAN_LIMIT))
   while kill -0 "$CLEANER" 2>/dev/null && ((SECONDS < until)); do sleep 0.2; done
   # Written last, once nothing is left.
@@ -302,8 +302,14 @@ run install pnpm install --frozen-lockfile --prefer-offline
 
 red=()
 while ((${#name[@]} > 1)); do
+  # Not `wait -n`: Bash 5.2 sometimes loses a job that ends together with another, and then waits for the watch alone.
+  pid=
+  while [ -z "$pid" ]; do
+    for job in "${!name[@]}"; do if ! kill -0 "$job" 2>/dev/null; then pid=$job; break; fi; done
+    [ -n "$pid" ] || sleep 0.2
+  done
   code=0
-  wait -n -p pid "${!name[@]}" || code=$?
+  wait "$pid" || code=$?
   job=${name[$pid]} took=$((SECONDS - began[$pid]))
   unset "name[$pid]"
   if ((code)); then
