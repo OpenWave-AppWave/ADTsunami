@@ -314,8 +314,8 @@ export async function startPublish(memberId: string, input: PublishInput, option
 /**
  * Whether the publish `p` made the ad of a draft of one screen (feature 035), or is making it: only until the draft moves on
  * (`single.passed`), and not one that failed, broke off with its server or was deleted. Whatever its state, one somebody works
- * on now (its lease) counts, one whose ad Zernio still makes (`jobRunning`, until `followJobs` ends it), and for as long as it may be
- * continued one whose ad Zernio was asked for without an answer: the same key then brings that ad. Any try with the key counts:
+ * on now (its lease) counts, one whose ad Zernio still makes (`jobRunning`, until `followJobs` ends it), and for as long as Zernio
+ * keeps the key one whose ad Zernio was asked for without an answer: the same key then brings that ad. Any try with the key counts:
  * a later one refused for its rate says nothing about the first. The five steps have no such draft.
  */
 export const madeFrom = (brief: SQL) => sql`p.brief_id = ${brief}.id and not (${brief}.flow->'single'->'passed' ? p.id::text) and (
@@ -428,7 +428,9 @@ const release = (id: string, state: Row["state"], errorCode: string | null, prog
 
 // A summary is confirmed for a day at most: Zernio's keys "last 24 hours from their first use" (docs.zernio.com/guides/idempotency), so a step sent again later could make a second ad.
 const CONTINUE_FOR = "24 hours";
-const tooOld = sql<boolean>`${adPublish.createdAt} < now() - ${CONTINUE_FOR}::interval`;
+// One of a draft of one screen (feature 035) ends a little before the key does: the checks before its ad take time as well. Its draft is held for the whole day all the same (`madeFrom`).
+const CONTINUE_ONE_FOR = "23 hours 55 minutes";
+const tooOld = sql<boolean>`${adPublish.createdAt} < now() - case when exists (select 1 from ad_brief b where b.id = ${adPublish.briefId} and jsonb_typeof(b.flow->'single') = 'object') then ${CONTINUE_ONE_FOR}::interval else ${CONTINUE_FOR}::interval end`;
 /** Why a member may not finish a publish, or null: only the one who confirmed its summary may, and only for a day; anybody else confirms a summary of their own. */
 const continueProblem = (row: { createdById: string; old: boolean }, memberId: string) => (row.createdById !== memberId ? "publish_not_yours" : row.old ? "publish_too_old" : null);
 /** Zernio is still making the ad, as far as anybody read. Its job may be followed by any member at any time: that sends nothing. */
@@ -536,7 +538,7 @@ async function runSteps(memberId: string, row: Row, videoWaitMs: number, stands:
   for (const step of publishSteps(row.plan)) {
     if (progress[step]?.id) continue;
     const run = { row, step, progress, source: found.source, memberId, stands, follow };
-    const problem = step === "video" ? await sendVideo(run, videoWaitMs) : await runStep(run);
+    const problem = step === "video" && !follow ? await sendVideo(run, videoWaitMs) : await runStep(run);
     if (problem) {
       await release(id, "failed", problem, progress);
       if (row.briefId) await keepMade(row.briefId, { ...row, progress, created: false });
@@ -663,6 +665,8 @@ async function runStep({ row, step, progress, source, memberId, stands, follow }
     // The same key would only bring the same refusal back, and a new one could make a second ad.
     if (last?.errorCode === "publish_parts_left") return "publish_parts_left";
   }
+  // Whatever the steps say: who only follows a job writes nothing.
+  if (follow) return "publish_waiting";
   if (step === "ad" && plan.adset) {
     // The member confirmed the ad set as the summary showed it; since then a video or another try may have taken hours.
     const now = await liveJoin(source, { accountId: row.adAccountId, campaignId: campaignOf(plan, progress) ?? "", goal: plan.goal ?? "leads", pageId: plan.pageId, app: plan.chat?.app }, plan.adset.id);
