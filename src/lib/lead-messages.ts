@@ -3,7 +3,7 @@ import type pl from "../../messages/pl.json";
 import { slackEscape } from "@/lib/slack";
 import type { SystemMailContent } from "@/lib/system-mail-html";
 
-export const LEAD_ALERT_KINDS = ["lead_new", "lead_follow_up", "lead_sla", "lead_meeting"] as const;
+export const LEAD_ALERT_KINDS = ["lead_new", "lead_follow_up", "lead_meeting"] as const;
 export type LeadAlertKind = (typeof LEAD_ALERT_KINDS)[number];
 
 /** What an alert says about a lead; the contact fields are used only when the team turned them on. */
@@ -23,19 +23,19 @@ export type LeadFacts = {
 };
 
 type T = ReturnType<typeof createTranslator<typeof pl, "notifications.lead">>;
-export type Render = { t: T; when: (date: Date) => string; baseUrl: string; includeContact: boolean; slaMinutes: number };
+export type Render = { t: T; when: (date: Date) => string; baseUrl: string; includeContact: boolean };
 export type LeadMail = { subject: string; text: string; html: SystemMailContent };
 
 // Names come from Meta or Zernio: one short line each (subjects must never break).
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").slice(0, 120);
-const KEYS = { lead_new: "new", lead_follow_up: "followUp", lead_sla: "sla", lead_meeting: "meeting" } as const;
+const KEYS = { lead_new: "new", lead_follow_up: "followUp", lead_meeting: "meeting" } as const;
 
 function parts(kind: LeadAlertKind, f: LeadFacts, r: Render) {
   const { t } = r;
   const form = oneLine(f.formName ?? t("unknownForm"));
   const key = KEYS[kind];
   const at = kind === "lead_meeting" ? f.meetingAt : f.followUpAt;
-  const values = { form, date: at ? r.when(at) : "", minutes: r.slaMinutes };
+  const values = { form, date: at ? r.when(at) : "" };
   const lines = [
     t("form", { value: form }),
     ...(f.organic ? [t("organic")] : [t("campaign", { value: oneLine(f.campaignName ?? "—") }), t("ad", { value: oneLine(f.adName ?? "—") })]),
@@ -70,15 +70,14 @@ export function leadAlertSlack(kind: LeadAlertKind, f: LeadFacts, r: Render): st
   return [`*${slackEscape(p.heading)}*`, slackEscape(p.intro), ...p.lines.map(slackEscape), `<${p.url}|${slackEscape(r.t("button"))}>`].join("\n");
 }
 
-const BATCH_KEYS = { lead_new: "batch", lead_sla: "batchSla", lead_follow_up: "batchFollowUp", lead_meeting: "batchMeeting" } as const;
-const BATCH_URLS = { lead_new: "/leads?view=uncontacted", lead_sla: "/leads?view=uncontacted", lead_follow_up: "/leads?view=today", lead_meeting: "/leads?view=meetings&when=upcoming" } as const;
-type Batch = Pick<Render, "t" | "baseUrl" | "slaMinutes">;
+const BATCH_KEYS = { lead_new: "batch", lead_follow_up: "batchFollowUp", lead_meeting: "batchMeeting" } as const;
+const BATCH_URLS = { lead_new: "/leads?view=uncontacted", lead_follow_up: "/leads?view=today", lead_meeting: "/leads?view=meetings&when=upcoming" } as const;
+type Batch = Pick<Render, "t" | "baseUrl">;
 
 function batchParts(kind: LeadAlertKind, count: number, r: Batch) {
-  const values = { count, minutes: r.slaMinutes };
   return {
-    subject: r.t(`${BATCH_KEYS[kind]}.subject`, values),
-    intro: r.t(`${BATCH_KEYS[kind]}.intro`, values),
+    subject: r.t(`${BATCH_KEYS[kind]}.subject`, { count }),
+    intro: r.t(`${BATCH_KEYS[kind]}.intro`, { count }),
     url: new URL(BATCH_URLS[kind], r.baseUrl).toString(),
   };
 }

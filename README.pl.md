@@ -26,7 +26,7 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - Etapy: nowy, skontaktowany, spotkanie umówione, nie przyszedł, zakwalifikowany, wygrany, nieosiągalny,
   odrzucony, przegrany. Każdy lead ma właściciela, notatki, dziennik kontaktów, kolejny kontakt i znacznik „w CRM”.
   Leady eksportujesz do CSV.
-- Czas reakcji: czas do pierwszego kontaktu, cel ustawiany dla zespołu i przypomnienia e-mailem i na Slacku.
+- Czas reakcji: czas do pierwszego kontaktu oraz alerty o nowych leadach i zaplanowanych kontaktach e-mailem i na Slacku.
 - Umówione spotkania z przypomnieniem przed terminem i pytaniem „czy spotkanie się odbyło?” po nim.
 - Trolle i zgłoszenia testowe: „Nie licz do statystyk” na leadzie albo na kilku naraz na liście. Taki lead znika ze
   statystyk, ocen reklam, alertów i decyzji menedżera AI i o niczym nie przypomina. Zostaje na liście z oznaczeniem i
@@ -409,7 +409,6 @@ w drugiej wklejasz go razem z adresem pierwszej. Kod działa raz, tylko dla tego
 
 W **Obsługa leadów** ustawiasz:
 - kto dostaje nowe leady,
-- docelowy czas do pierwszego kontaktu,
 - przypomnienie przed spotkaniem,
 - Incoming Webhook Slacka dla kanału zespołu.
 

@@ -111,7 +111,7 @@
     "notifications": {
       "title": "Notifications",
       "leadAlerts": "Lead emails",
-      "leadAlertsHelp": "New leads, contact reminders and leads waiting too long.",
+      "leadAlertsHelp": "New leads, and contact and meeting reminders.",
       "options": {
         "mine": "My leads and leads without an owner",
         "all": "All leads",
@@ -2381,11 +2381,6 @@
         "heading": "Time to contact the lead",
         "intro": "The planned contact time has passed: {date}."
       },
-      "sla": {
-        "subject": "Lead waiting without contact: {form}",
-        "heading": "Lead waiting for first contact",
-        "intro": "Nobody has contacted this lead within {minutes} min."
-      },
       "meeting": {
         "subject": "Meeting {date}: {form}",
         "heading": "A meeting with a lead is coming up",
@@ -2395,10 +2390,6 @@
         "subject": "{count, plural, one {# new lead} other {# new leads}}",
         "intro": "{count, plural, one {# new lead has come in since the last message.} other {# new leads have come in since the last message, so here is one summary instead of separate messages.}}",
         "button": "Open leads"
-      },
-      "batchSla": {
-        "subject": "{count, plural, one {# lead is} other {# leads are}} waiting without contact",
-        "intro": "{count, plural, one {# lead has waited more than {minutes} min without a first contact.} other {# leads have waited more than {minutes} min without a first contact, so here is one summary instead of separate messages.}}"
       },
       "batchFollowUp": {
         "subject": "{count, plural, one {# lead is} other {# leads are}} due for a planned contact",
@@ -4288,7 +4279,7 @@
   },
   "leadSettings": {
     "title": "Lead handling",
-    "description": "Who gets new leads, how long the first contact may take and where alerts go.",
+    "description": "Who gets new leads and where alerts go.",
     "changes": {
       "title": "Changes to campaigns",
       "intro": "Who hears about paused and turned on campaigns, ad sets and ads and changed budgets.",
@@ -4307,9 +4298,7 @@
     },
     "alerts": {
       "title": "Alerts",
-      "intro": "Email and Slack about a new lead, contact and meeting reminders and leads waiting too long. Each member sets which emails they get on the Account page.",
-      "sla": "Time to first contact (min)",
-      "slaHelp": "When a lead waits longer without contact, its owner and people with “All leads” get an alert. From 1 to 1440 minutes.",
+      "intro": "Email and Slack about a new lead, and contact and meeting reminders. Each member sets which emails they get on the Account page.",
       "meetingReminder": "Reminder before a meeting (min)",
       "meetingReminderHelp": "This many minutes before a booked meeting the lead's owner gets an email and the Slack channel a message. From 5 to 1440 minutes.",
       "includeContact": "Include the lead's contact details",

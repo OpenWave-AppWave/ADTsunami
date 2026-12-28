@@ -24,7 +24,7 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - Leads from Meta lead forms arrive through Zernio within seconds, or through the native connection.
 - Stages: new, contacted, meeting booked, no-show, qualified, won, unreachable, disqualified, lost. Each lead has an
   owner, notes, a contact log, follow-ups and a CRM flag. Leads export to CSV.
-- Speed to lead: time to first contact, a target time per team, and reminders by email and Slack.
+- Speed to lead: time to first contact, and alerts about new leads and planned contacts by email and Slack.
 - Booked meetings with reminders before the meeting and a "did it take place?" prompt afterwards.
 - Trolls and tests: "Do not count in statistics" on a lead, or on several in the list. Such a lead leaves every figure, ad
   score, alert and AI manager decision and reminds nobody, stays on the list marked, and comes back with one click.
@@ -399,7 +399,6 @@ with the first app's address. The code works once, for that address only, within
 
 In **Lead handling** you set:
 - who gets new leads,
-- the target time to first contact,
 - the meeting reminder,
 - a Slack Incoming Webhook for the team channel.
 

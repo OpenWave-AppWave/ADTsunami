@@ -152,9 +152,9 @@ it("reminds nobody of a lead that does not count, also when the message was alre
   const rows = await db.insert(lead).values([paid(ago(2)), paid(ago(3), { stage: "contacted", firstContactAt: ago(2), followUpAt: ago(1) }), paid(ago(4), { stage: "meeting_booked", firstContactAt: ago(3), meetingAt: ago(-0.5) })]).returning({ id: lead.id });
   const ids = rows.map((r) => r.id);
   await setCounted(ids, false, memberId);
-  expect(await queueLeadReminders(NOW)).toEqual({ followUps: 0, sla: 0, meetings: 0 });
+  expect(await queueLeadReminders(NOW)).toEqual({ followUps: 0, meetings: 0 });
   await setCounted(ids, true, memberId);
-  expect(await queueLeadReminders(NOW)).toEqual({ followUps: 1, sla: 1, meetings: 1 });
+  expect(await queueLeadReminders(NOW)).toEqual({ followUps: 1, meetings: 1 });
   await setCounted(ids, false, memberId);
   const sent: unknown[] = [];
   await sendPendingNotifications((async (mails: unknown[]) => {
@@ -162,5 +162,5 @@ it("reminds nobody of a lead that does not count, also when the message was alre
     return mails.map(() => null);
   }) as never);
   expect(sent).toEqual([]);
-  expect(await db.$count(notification, inArray(notification.subjectId, ids))).toBe(3);
+  expect(await db.$count(notification, inArray(notification.subjectId, ids))).toBe(2);
 });

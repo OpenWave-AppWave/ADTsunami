@@ -93,7 +93,7 @@ test("the lead handling page sets the rotation and a Slack webhook that gets a t
   await expect(routing.getByRole("status")).toHaveText(s.routing.saved);
 
   const alerts = page.getByRole("region", { name: s.alerts.title });
-  await expect(alerts.getByLabel(s.alerts.sla)).toHaveValue("15");
+  await expect(alerts.getByLabel(s.alerts.meetingReminder)).toHaveValue("60");
   await expect(alerts.getByLabel(s.alerts.includeContact)).not.toBeChecked();
 
   const slack = page.getByRole("region", { name: s.slack.title });

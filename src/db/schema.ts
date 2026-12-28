@@ -404,6 +404,7 @@ export const zernioDelivery = pgTable(
   (table) => [index("zernio_delivery_received_idx").on(table.receivedAt)],
 );
 
+// `lead_sla` is not queued any more; rows of it stay for 30 days and the way back needs it.
 export const NOTIFICATION_KINDS = ["connection_broken", "ad_account_disabled", "lead_new", "lead_follow_up", "lead_sla", "lead_meeting", "alert_opened", "ad_change", "library_news"] as const;
 export const NOTIFICATION_CHANNELS = ["email", "slack"] as const;
 
@@ -556,6 +557,7 @@ export const lead = pgTable(
     intakeAt: timestamp("intake_at"),
     followUpAt: timestamp("follow_up_at"),
     followUpNotifiedAt: timestamp("follow_up_notified_at"),
+    // Not written any more: its alert was removed.
     slaAlertedAt: timestamp("sla_alerted_at"),
     // Feature 017: the meeting's time, the first time the lead reached Meeting booked and No-show (set once), and when
     // its reminder was queued (cleared when the time changes).

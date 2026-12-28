@@ -168,7 +168,7 @@ describe("new-lead alerts", () => {
   });
 
   it("include contact details only when the team turned them on", async () => {
-    await saveAlertSettings(ids.a, { slaMinutes: 15, includeContact: true });
+    await saveAlertSettings(ids.a, { includeContact: true });
     await importLead();
     const out = outbox();
     await sendPendingNotifications(out.send, out.post);
@@ -243,7 +243,7 @@ describe("new-lead alerts", () => {
 
   it("arrive after an outage of the mail server: what waited as one summary, each member's own and only what is still true", async () => {
     await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
-    await saveAlertSettings(ids.a, { slaMinutes: 15, includeContact: false });
+    await saveAlertSettings(ids.a, { includeContact: false });
     const out = outbox();
     let tries = 0;
     const down = async (messages: SystemMessage[]) => (tries++, messages.map(() => "connection_refused" as const));
@@ -451,7 +451,7 @@ describe("reminders", () => {
   });
 
   it("queue a meeting reminder once at the team's lead time, again after a new time, only in Meeting booked (feature 017)", async () => {
-    await saveAlertSettings(ids.a, { slaMinutes: 15, includeContact: false, meetingReminderMinutes: 30 });
+    await saveAlertSettings(ids.a, { includeContact: false, meetingReminderMinutes: 30 });
     await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
     const { row } = await importLead();
     // The new-lead alerts go first.
@@ -490,29 +490,18 @@ describe("reminders", () => {
     expect((await queueLeadReminders(new Date(moved.getTime() + 3_600_000 - 60_000))).meetings).toBe(0);
   });
 
-  it("queue one SLA alert per uncontacted lead past the team's limit", async () => {
-    await saveAlertSettings(ids.a, { slaMinutes: 30, includeContact: false });
-    const late = await importLead({ createdTime: new Date(Date.now() - 31 * 60_000).toISOString() });
-    const contacted = await importLead({ createdTime: new Date(Date.now() - 40 * 60_000).toISOString() });
-    await importLead({ createdTime: new Date(Date.now() - 5 * 60_000).toISOString() });
-    await logContact(contacted.row.id, ids.a, "call");
-    expect((await queueLeadReminders()).sla).toBe(1);
-    expect((await queueLeadReminders()).sla).toBe(0);
-    expect((await pending("lead_sla")).map((n) => n.subjectId)).toEqual([late.row.id]);
-  });
-
-  it("a burst of SLA alerts becomes one summary per channel", async () => {
-    await saveAlertSettings(ids.a, { slaMinutes: 30, includeContact: false });
+  it("say nothing of a lead that nobody contacted, also when that alert was queued before it was removed", async () => {
     await saveSlack(ids.a, "https://hooks.slack.com/services/T1/B2/abc123", "en");
-    for (let i = 0; i < 22; i++) await importLead({ createdTime: new Date(Date.now() - 31 * 60_000).toISOString() });
-    // The new-lead alerts of the burst go first (their own summary).
+    const { row } = await importLead({ createdTime: new Date(Date.now() - 31 * 60_000).toISOString() });
+    // The new-lead alert goes first.
     await sendPendingNotifications(outbox().send, outbox().post);
-    expect((await queueLeadReminders()).sla).toBe(22);
+    expect(await queueLeadReminders()).toEqual({ followUps: 0, meetings: 0 });
+    expect(await pending()).toHaveLength(0);
+    await db.insert(notification).values((["email", "slack"] as const).map((channel) => ({ kind: "lead_sla" as const, channel, subjectId: row.id })));
     const out = outbox();
     await sendPendingNotifications(out.send, out.post);
-    expect(out.slack).toEqual([expect.stringContaining("22 leads are waiting without contact")]);
-    expect(ours(out.mails).sort()).toEqual(Object.keys(ids).map((k) => emails(k as keyof typeof ids)).sort());
-    expect(out.mails.every((m) => !m.subject.includes("Zimowy"))).toBe(true);
+    expect(out.mails).toHaveLength(0);
+    expect(out.slack).toHaveLength(0);
     expect(await pending()).toHaveLength(0);
   });
 });

@@ -22,7 +22,6 @@ const render = (includeContact: boolean): Render => ({
   when: (d) => d.toISOString(),
   baseUrl: "https://app.test",
   includeContact,
-  slaMinutes: 15,
 });
 const PII = /Anna Secret|anna\.secret@example\.com|\+48600999111/;
 
@@ -48,7 +47,7 @@ describe("lead alerts", () => {
     expect(mail.text).toContain("anna.secret@example.com");
     expect(mail.text).toContain("+48600999111");
     expect(mail.subject).not.toMatch(PII);
-    expect(leadAlertSlack("lead_sla", facts, render(true))).toContain("Anna Secret");
+    expect(leadAlertSlack("lead_new", facts, render(true))).toContain("Anna Secret");
   });
 
   it("summarise a batch with a plural count", () => {
@@ -57,15 +56,11 @@ describe("lead alerts", () => {
     expect(mail.html.button?.url).toBe("https://app.test/leads?view=uncontacted");
   });
 
-  it("summarise a burst of SLA alerts and of follow-ups with their own text", () => {
-    const sla = batchMail("lead_sla", 25, render(false));
-    expect(sla.subject).toBe("25 leadów czeka bez kontaktu");
-    expect(sla.text).toContain("15 min");
-    expect(sla.html.button?.url).toBe("https://app.test/leads?view=uncontacted");
+  it("summarise a burst of follow-ups with their own text", () => {
     const followUp = batchMail("lead_follow_up", 22, render(false));
     expect(followUp.subject).toBe("22 leady czekają na zaplanowany kontakt");
     expect(followUp.html.button?.url).toBe("https://app.test/leads?view=today");
-    expect(batchSlack("lead_sla", 25, render(false))).toContain("*25 leadów czeka bez kontaktu*");
+    expect(batchSlack("lead_follow_up", 22, render(false))).toContain("*22 leady czekają na zaplanowany kontakt*");
   });
 
   it("remind of a meeting with its time, and summarise a burst into the upcoming meetings", () => {

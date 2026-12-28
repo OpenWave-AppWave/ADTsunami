@@ -111,7 +111,7 @@
     "notifications": {
       "title": "Powiadomienia",
       "leadAlerts": "E-maile o leadach",
-      "leadAlertsHelp": "Nowe leady, przypomnienia o kontakcie i leady czekające za długo.",
+      "leadAlertsHelp": "Nowe leady oraz przypomnienia o kontakcie i spotkaniach.",
       "options": {
         "mine": "Moje leady i leady bez opiekuna",
         "all": "Wszystkie leady",
@@ -2381,11 +2381,6 @@
         "heading": "Czas na kontakt z leadem",
         "intro": "Minął zaplanowany termin kontaktu: {date}."
       },
-      "sla": {
-        "subject": "Lead czeka bez kontaktu: {form}",
-        "heading": "Lead czeka na pierwszy kontakt",
-        "intro": "Nikt nie skontaktował się z tym leadem w ciągu {minutes} min."
-      },
       "meeting": {
         "subject": "Spotkanie {date}: {form}",
         "heading": "Zbliża się spotkanie z leadem",
@@ -2395,10 +2390,6 @@
         "subject": "{count, plural, one {# nowy lead} few {# nowe leady} many {# nowych leadów} other {# nowego leada}}",
         "intro": "{count, plural, one {Od ostatniej wiadomości przyszedł # nowy lead.} few {Od ostatniej wiadomości przyszły # nowe leady, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} many {Od ostatniej wiadomości przyszło # nowych leadów, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} other {Od ostatniej wiadomości przyszło # nowego leada, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.}}",
         "button": "Otwórz leady"
-      },
-      "batchSla": {
-        "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} bez kontaktu",
-        "intro": "{count, plural, one {# lead czeka dłużej niż {minutes} min bez pierwszego kontaktu.} few {# leady czekają dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} many {# leadów czeka dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.} other {# leada czeka dłużej niż {minutes} min bez pierwszego kontaktu, więc zamiast osobnych wiadomości wysyłamy jedno podsumowanie.}}"
       },
       "batchFollowUp": {
         "subject": "{count, plural, one {# lead czeka} few {# leady czekają} many {# leadów czeka} other {# leada czeka}} na zaplanowany kontakt",
@@ -4288,7 +4279,7 @@
   },
   "leadSettings": {
     "title": "Obsługa leadów",
-    "description": "Kto dostaje nowe leady, ile czasu jest na pierwszy kontakt i gdzie trafiają alerty.",
+    "description": "Kto dostaje nowe leady i gdzie trafiają alerty.",
     "changes": {
       "title": "Zmiany w kampaniach",
       "intro": "Kto dowiaduje się o wstrzymanych i włączonych kampaniach, zestawach reklam i reklamach oraz o zmienionych budżetach.",
@@ -4307,9 +4298,7 @@
     },
     "alerts": {
       "title": "Alerty",
-      "intro": "E-mail i Slack o nowym leadzie, przypomnienia o kontakcie i spotkaniach oraz leady czekające za długo. Kto dostaje e-maile, każdy ustawia na stronie Konto.",
-      "sla": "Czas na pierwszy kontakt (min)",
-      "slaHelp": "Gdy lead czeka dłużej bez kontaktu, opiekun i osoby z ustawieniem „Wszystkie leady” dostają alert. Od 1 do 1440 minut.",
+      "intro": "E-mail i Slack o nowym leadzie oraz przypomnienia o kontakcie i spotkaniach. Kto dostaje e-maile, każdy ustawia na stronie Konto.",
       "meetingReminder": "Przypomnienie przed spotkaniem (min)",
       "meetingReminderHelp": "Tyle minut przed umówionym spotkaniem opiekun leada dostaje e-mail, a kanał na Slacku wiadomość. Od 5 do 1440 minut.",
       "includeContact": "Dołączaj dane kontaktowe leada",

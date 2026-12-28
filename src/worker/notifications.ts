@@ -9,7 +9,7 @@ const STEPS: { name: string; run: () => Promise<unknown> }[] = [
     name: "reminders",
     run: async () => {
       const due = await queueLeadReminders();
-      if (due.followUps || due.sla) console.log(`notifications: ${due.followUps} follow-up reminders, ${due.sla} SLA alerts queued`);
+      if (due.followUps) console.log(`notifications: ${due.followUps} follow-up reminders queued`);
     },
   },
   {

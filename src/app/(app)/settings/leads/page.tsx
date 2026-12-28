@@ -32,7 +32,7 @@ export default async function LeadSettingsPage() {
       </Section>
       <Section id="alerts" title={t("alerts.title")} intro={t("alerts.intro")}>
         {mail === null && <MailOff />}
-        <AlertsForm slaMinutes={settings.alerts.slaMinutes} includeContact={settings.alerts.includeContact} meetingReminderMinutes={settings.alerts.meetingReminderMinutes} />
+        <AlertsForm includeContact={settings.alerts.includeContact} meetingReminderMinutes={settings.alerts.meetingReminderMinutes} />
       </Section>
       <Section id="slack" title={t("slack.title")} intro={t("slack.intro")}>
         <SlackSection saved={settings.slack} />

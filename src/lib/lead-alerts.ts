@@ -9,7 +9,7 @@ import { postSlack, type SlackError, slackWebhookUrl } from "@/lib/slack";
 import { actorIsActive, type Allowed, type Result, type Tx } from "@/lib/team";
 
 // Speed to lead (feature 009): team settings, the member's own alert preference, routing and alerts of new leads, and
-// the worker's follow-up and SLA reminders.
+// the worker's follow-up and meeting reminders.
 
 const DAY_MS = 86_400_000;
 const SLACK_AAD = "app_setting:slack:url";
@@ -19,10 +19,10 @@ const resolved = sql`(${lead.organic} or ${lead.adAccountId} is not null)`;
 
 const routingStored = z.object({ enabled: z.boolean(), memberIds: z.array(z.string()), next: z.number().int().min(0) });
 // Feature 017 added the meeting reminder: settings saved before it read with its default.
-const alertsStored = z.object({ slaMinutes: z.number().int().min(1).max(1440), includeContact: z.boolean(), meetingReminderMinutes: z.number().int().min(5).max(1440).default(60) });
+const alertsStored = z.object({ includeContact: z.boolean(), meetingReminderMinutes: z.number().int().min(5).max(1440).default(60) });
 // `refusedAt`: the last message Slack refused, until a later one goes out or a webhook is saved anew.
 const slackStored = z.object({ url: z.string(), last4: z.string(), locale: z.string(), refusedAt: z.iso.datetime().optional() });
-export const DEFAULT_ALERTS = { slaMinutes: 15, includeContact: false, meetingReminderMinutes: 60 };
+export const DEFAULT_ALERTS = { includeContact: false, meetingReminderMinutes: 60 };
 
 /** Team settings stored as JSON in `app_setting` (features 009, 010, 012, 014, 019 and 028). */
 type SettingName = "lead_routing" | "lead_alerts" | "slack" | "team_time_zone" | "slack_summary" | "ad_scoring" | "change_notifications" | "publish_pages" | "ai_text" | "manager_rules" | "manager_autopilot_global" | "report_brand" | "library_news";
@@ -36,7 +36,7 @@ export async function writeSetting(tx: Tx, name: SettingName, value: object, mem
   await tx.insert(appSetting).values({ name, ...row }).onConflictDoUpdate({ target: appSetting.name, set: row });
 }
 
-/** SLA minutes, whether alerts carry the lead's contact details and the meeting reminder's lead time (defaults: 15 min, off, 60 min). */
+/** Whether alerts carry the lead's contact details and the meeting reminder's lead time (defaults: off, 60 min). */
 export async function alertSettings() {
   return (await readSetting("lead_alerts", alertsStored)) ?? DEFAULT_ALERTS;
 }
@@ -79,13 +79,13 @@ export async function saveRouting(memberId: string, input: z.input<typeof routin
   });
 }
 
-/** SLA minutes (1–1440), whether alerts carry contact details and minutes before a meeting to remind (5–1440). */
+/** Whether alerts carry contact details and minutes before a meeting to remind (5–1440). */
 export async function saveAlertSettings(memberId: string, input: z.input<typeof alertsStored>): Promise<Result> {
   const parsed = alertsStored.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalid" };
   await db.transaction(async (tx) => {
     await writeSetting(tx, "lead_alerts", parsed.data, memberId);
-    await tx.insert(accountEvent).values({ type: "lead_alerts_saved", actorId: memberId, detail: `${parsed.data.slaMinutes} min · ${parsed.data.meetingReminderMinutes} min` });
+    await tx.insert(accountEvent).values({ type: "lead_alerts_saved", actorId: memberId, detail: `${parsed.data.meetingReminderMinutes} min` });
   });
   return { ok: true };
 }
@@ -230,12 +230,11 @@ export const meetingReminderWindow = (now: Date, minutes: number) => ({ after: n
 
 /**
  * One worker tick: queues a follow-up reminder for each lead whose next contact time has come (once per time set; not
- * for closed leads), one SLA alert per lead still uncontacted past the team's limit (leads younger than 24 h), and a
- * meeting reminder once per meeting time of a lead in Meeting booked, the team's lead time before it. None for a lead
- * taken out of the statistics.
+ * for closed leads), and a meeting reminder once per meeting time of a lead in Meeting booked, the team's lead time
+ * before it. None for a lead taken out of the statistics.
  */
 export async function queueLeadReminders(now = new Date()) {
-  const { slaMinutes, meetingReminderMinutes } = await alertSettings();
+  const { meetingReminderMinutes } = await alertSettings();
   const meetings = meetingReminderWindow(now, meetingReminderMinutes);
   return db.transaction(async (tx) => {
     const due = await tx
@@ -243,29 +242,13 @@ export async function queueLeadReminders(now = new Date()) {
       .set({ followUpNotifiedAt: now })
       .where(and(isNotNull(lead.followUpAt), lte(lead.followUpAt, now), isNull(lead.followUpNotifiedAt), notInArray(lead.stage, CLOSED), isNull(lead.erasedAt), isNull(lead.excludedAt), resolved))
       .returning({ id: lead.id, followUpAt: lead.followUpAt });
-    const late = await tx
-      .update(lead)
-      .set({ slaAlertedAt: now })
-      .where(
-        and(
-          eq(lead.stage, "new"),
-          isNull(lead.firstContactAt),
-          isNull(lead.slaAlertedAt),
-          isNotNull(lead.intakeAt),
-          isNull(lead.erasedAt), isNull(lead.excludedAt),
-          lte(lead.createdTime, new Date(now.getTime() - slaMinutes * 60_000)),
-          gt(lead.createdTime, new Date(now.getTime() - DAY_MS)),
-        ),
-      )
-      .returning({ id: lead.id });
     const soon = await tx
       .update(lead)
       .set({ meetingRemindedAt: now })
       .where(and(eq(lead.stage, "meeting_booked"), gt(lead.meetingAt, meetings.after), lte(lead.meetingAt, meetings.until), isNull(lead.meetingRemindedAt), isNull(lead.erasedAt), isNull(lead.excludedAt), resolved))
       .returning({ id: lead.id, meetingAt: lead.meetingAt });
     await queueLeadAlerts(tx, "lead_follow_up", due.map((l) => ({ id: l.id, detail: l.followUpAt?.toISOString() })));
-    await queueLeadAlerts(tx, "lead_sla", late);
     await queueLeadAlerts(tx, "lead_meeting", soon.map((l) => ({ id: l.id, detail: l.meetingAt?.toISOString() })));
-    return { followUps: due.length, sla: late.length, meetings: soon.length };
+    return { followUps: due.length, meetings: soon.length };
   });
 }
