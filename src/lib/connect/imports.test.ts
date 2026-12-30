@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 // Constitution IV: no way from the API, MCP or a connected app to ad account writes, goals, rules, autopilot, erasure,
 // settings, members or secrets. Everything these folders take from the app is listed here by name.
 const ALLOWED: Record<string, string[]> = {
-  "@/db/schema": ["accountEvent", "ad", "apiKey", "appConnection", "campaign", "connectionCode", "externalRef", "lead", "leadEvent", "leadRecording", "oceanInbox", "oceanOutbox", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PEER_APPS"],
+  "@/db/schema": ["accountEvent", "ad", "apiKey", "appConnection", "campaign", "connectionCode", "externalRef", "lead", "leadEvent", "leadRecording", "mcpRead", "oceanInbox", "oceanOutbox", "piiToken", "piiTokenRef", "session", "user", "AD_CHANGE_ACTORS", "AD_CHANGE_FIELDS", "AD_CHANGE_OBJECTS", "AD_CHANGE_STATES", "CONTACT_KINDS", "LEAD_EVENT_TYPES", "LEAD_STAGES", "ORIGIN_KINDS", "PEER_APPS"],
   "@/lib/db": ["db", "withoutQueryValues"],
   "@/lib/team": ["actorIsActive", "closeProposalsOf", "isUniqueViolation", "stillSignedIn"],
   // Keys for fingerprints; the rest is for tokens.ts alone (below).
@@ -15,13 +15,20 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/form-words": ["formWords"],
   // Pure: how long a question's key gets.
   "@/lib/lead-form": ["KEY_LENGTH"],
+  // Pure: how much of a form is looked for in texts.
+  "@/lib/subject-bound": ["boundedSubjects", "otherSubject", "subjectSize"],
   "@/lib/jobs": ["queueOceanEvents"],
   "@/lib/media-files": ["readRange"],
   "@/lib/recordings": ["FINAL_ERRORS", "recordingFile", "recordingHash"],
   "@/lib/rate-limit": ["allow", "clientIp", "secondsLeft"],
   // Checks the addresses of the other apps (peer.ts).
   "@/lib/net-guard": ["resolvePublicHost"],
-  "@/lib/report-period": ["localTime"],
+  "@/lib/report-period": ["DEFAULT_TEAM_TIME_ZONE", "localTime"],
+  // Finished questions and answers, without who asked; never the way to ask one.
+  "@/lib/campaign-chat/read": ["finishedQuestions"],
+  "@/lib/campaign-chat/view": ["ANSWER_CUT"],
+  // The plan as the Manager page shows it; never the way to apply or dismiss any of it.
+  "@/lib/manager/view": ["planRows"],
   "@/lib/ad-accounts": ["accountDetail", "listAccounts"],
   "@/lib/ad-analysis": ["adAnalysis", "ANALYSIS_LEVELS", "parseAnalysisFilters", "ROW_LIMIT"],
   "@/lib/ad-changes": ["changeHistory"],

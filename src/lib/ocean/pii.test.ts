@@ -175,6 +175,33 @@ describe("masking text", () => {
     expect(calls[0].map((v) => v.subject)).toEqual(people.slice(0, 30).map((p) => p.id));
   }, 30_000);
 
+  it.each([
+    ["DE89370400440532013000", "[IBAN]"],
+    ["GB82 WEST 1234 5698 7654 32 i dalej", "[IBAN] i dalej"],
+    ["no93-8601-1117-947", "[IBAN]"],
+    ["PL61109010140000071219812874rachunek", "[IBAN]rachunek"],
+    ["PL61109010140000071219812874 DE89370400440532013000", "[IBAN] [IBAN]"],
+    ["UM12 GB82WEST12345698765432", "UM12 [IBAN]"],
+    ["PL62109010140000071219812874", "PL62109010140000071219812874"],
+  ])("finds the whole account number and nothing behind it: %s", async (written, shown) => {
+    expect(kindsOnly(await mask(written, { store: memoryStore().store, hmacKey }))).toBe(shown);
+  });
+
+  it("reads a text full of beginnings of account numbers about as fast as words", async () => {
+    const time = async (part: string) => {
+      const input = text(part.repeat(8_000), null, 40_000);
+      let best = Infinity;
+      for (let i = 0; i < 3; i += 1) {
+        const from = performance.now();
+        await mask(input, { store: memoryStore().store, hmacKey });
+        best = Math.min(best, performance.now() - from);
+      }
+      return best;
+    };
+    // Some 2 times as long; counted anew for every length it was over 100 times.
+    expect((await time("PL61 ")) / (await time("abcd "))).toBeLessThan(20);
+  });
+
   it("stays fast on hostile text", async () => {
     const grows = async (hide: (share: number) => unknown) => growth((share) => mask(hide(share), { store: memoryStore().store, hmacKey }));
     const marks = (share: number) => "a" + "\u0301\u0316".repeat(100_000 * share);

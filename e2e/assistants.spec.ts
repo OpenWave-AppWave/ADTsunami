@@ -3,8 +3,11 @@ import { createHash } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { createMember, expect, newPassword, newUserPage, signIn, test } from "./fixtures";
+import en from "../messages/en.json" with { type: "json" };
+import { sql } from "./mail";
 import { ASSISTANT } from "./stack";
 
+const reads = en.assistantReads;
 const CODE = "https://claude.ai/oauth/claude-code-client-metadata";
 const BACK = `${ASSISTANT}/callback`;
 const verifier = "e2e".repeat(20);
@@ -47,7 +50,9 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   await expect(page.getByText("not used for 30 days")).toBeVisible();
   // It asked to write, and reading is all there is to allow.
   await expect(page.getByRole("checkbox")).toHaveCount(1);
-  await expect(page.getByLabel("Read results and leads")).toBeChecked();
+  await expect(page.getByLabel(reads.label)).toBeChecked();
+  // What it reads, what is hidden from it, and that this does not catch everything.
+  await expect(page.getByLabel(reads.label)).toHaveAccessibleDescription(`${reads.reads} ${reads.hides} ${reads.gaps}`);
   expect(await violations(page)).toEqual([]);
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -70,7 +75,22 @@ test("a member signs in from Claude Code, allows reading, and disconnects it", a
   const row = page.getByRole("list", { name: "Connected assistants" }).getByRole("listitem").filter({ hasText: member.name });
   await expect(row).toContainText("Claude Code");
   await expect(row).toContainText("last used");
-  await expect(row).toContainText("Read results and leads");
+  await expect(row).toContainText(reads.label);
+  // Allowed knowing what it reads: no word about an earlier, smaller scope, and nothing read yet.
+  const [allowed, lately] = [reads.widened.split("{date}")[0], reads.lately.split("{count")[0]];
+  await expect(row).not.toContainText(allowed);
+  await expect(row).not.toContainText(lately);
+  // The same one, had it been connected before the upgrade.
+  const grant = `(select g.id from oauth_grant g join "user" u on u.id = g.user_id where u.email = '${member.email}')`;
+  sql(`update oauth_grant set widened_at = '2026-12-30 12:00' where id in ${grant}; insert into mcp_read (day, principal_id, principal_name, tool, calls, items, last_at) select current_date, g.id, 'Claude Code', 'list_conversations', 1, 12, now() from oauth_grant g where g.id in ${grant};`);
+  await page.reload();
+  await expect(row).toContainText(reads.widened.replace("{date}", "Dec 30, 2026"));
+  await expect(row).toContainText(`${lately}12`);
+  expect((await new AxeBuilder({ page }).include("#api").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}`).toBeLessThanOrEqual(width);
+  }
   await row.getByRole("button", { name: /^Disconnect/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByText("Assistant disconnected.", { exact: true }).first()).toBeVisible();

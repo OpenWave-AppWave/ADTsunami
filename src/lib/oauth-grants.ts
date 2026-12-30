@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, arrayContains, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, oauthAccessToken, oauthClient, oauthClientAssertion, oauthConsent, oauthGrant, oauthRefreshToken, session, user } from "@/db/schema";
+import { conversationsRead, type Reader } from "@/lib/connect/reads";
 import { db } from "@/lib/db";
 import type { McpPrincipal } from "@/lib/ocean/mcp";
 import { actorIsActive, closeProposalsOf, type Tx } from "@/lib/team";
@@ -111,7 +112,7 @@ async function endGrants(tx: Tx, which: SQL | undefined, actorId: string | null)
 /** The assistants members signed in, newest first. */
 export async function listGrants() {
   const rows = await db
-    .select({ id: oauthGrant.id, clientId: oauthGrant.clientId, createdAt: oauthGrant.createdAt, lastUsedAt: oauthGrant.lastUsedAt, member: user.name })
+    .select({ id: oauthGrant.id, clientId: oauthGrant.clientId, createdAt: oauthGrant.createdAt, lastUsedAt: oauthGrant.lastUsedAt, widenedAt: oauthGrant.widenedAt, conversationsRead: conversationsRead(oauthGrant.id), member: user.name })
     .from(oauthGrant)
     .innerJoin(user, eq(user.id, oauthGrant.userId))
     .where(isNull(oauthGrant.revokedAt))
@@ -176,11 +177,11 @@ export async function cleanUpOauth(now = new Date()) {
 }
 
 /** The assistant a request's token stands for, if it works right now; null also for anything that is no such token. */
-export async function authenticateGrant(request: Request, now = new Date()): Promise<McpPrincipal | null> {
+export async function authenticateGrant(request: Request, now = new Date()): Promise<(McpPrincipal & Reader) | null> {
   const token = TOKEN.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!token) return null;
   const [row] = await db
-    .select({ id: oauthGrant.id, clientId: oauthGrant.clientId, granted: oauthGrant.scopes, scopes: oauthAccessToken.scopes, lastUsedAt: oauthGrant.lastUsedAt })
+    .select({ id: oauthGrant.id, memberId: oauthGrant.userId, clientId: oauthGrant.clientId, granted: oauthGrant.scopes, scopes: oauthAccessToken.scopes, lastUsedAt: oauthGrant.lastUsedAt })
     .from(oauthAccessToken)
     .innerJoin(oauthGrant, and(eq(oauthGrant.authorizationCodeId, oauthAccessToken.authorizationCodeId), eq(oauthGrant.userId, oauthAccessToken.userId), eq(oauthGrant.clientId, oauthAccessToken.clientId), isNull(oauthGrant.revokedAt)))
     .innerJoin(user, and(eq(user.id, oauthGrant.userId), isNull(user.deactivatedAt)))
@@ -190,5 +191,5 @@ export async function authenticateGrant(request: Request, now = new Date()): Pro
   if (!row || !name) return null;
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > USED_EVERY_MS) await db.update(oauthGrant).set({ lastUsedAt: now }).where(eq(oauthGrant.id, row.id));
   // Never more than the member allowed, whatever a later token says; and never `write`, which sign-ins before 034 may have.
-  return { id: row.id, name, scopes: row.scopes.filter((s) => s !== "write" && row.granted.includes(s)), signedIn: true };
+  return { id: row.id, name, memberId: row.memberId, scopes: row.scopes.filter((s) => s !== "write" && row.granted.includes(s)), signedIn: true };
 }

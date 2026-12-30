@@ -364,7 +364,7 @@
     },
     "api": {
       "title": "API and MCP",
-      "intro": "Lets your other tools and AI assistants read results and leads without anyone signing in. <link>API description (OpenAPI)</link>",
+      "intro": "Lets your other tools read results and leads without anyone signing in, and AI assistants also conversations. <link>API description (OpenAPI)</link>",
       "empty": "No API keys yet.",
       "list": "API keys",
       "expired": "Expired",
@@ -393,7 +393,7 @@
       },
       "kindHelp": {
         "api": "For Zapier, Make or a script. Do not give it to an AI assistant: with it, the assistant can see people's real data.",
-        "mcp": "For Claude and other assistants. Opens only their server, where tokens stand for personal data."
+        "mcp": "For Claude and other assistants. Opens only their server, where tokens stand for personal data; in conversations some may get through."
       },
       "access": "What the key may do",
       "expiry": "Valid for",
@@ -411,8 +411,6 @@
       "revoked": "Key revoked.",
       "mcp": {
         "title": "AI assistants (MCP)",
-        "body": "An assistant such as Claude can read results, ad verdicts, alerts and leads. Names, emails, phones, addresses, PESEL and account numbers reach it as tokens, for example [OSOBA_7F3K2Q].",
-        "warning": "Some data may get through: the name of someone else written into a note, or a nickname or web address that shows only a part of the lead's name. Tokens cover the lead's own data and anything that looks like an email, a phone, an address, a PESEL or an account number.",
         "address": "Server address",
         "command": "Command for Claude Code",
         "keyPlaceholder": "YOUR_KEY",
@@ -2648,7 +2646,7 @@
       "delete": {
         "button": "Erase personal data",
         "title": "Delete this lead's personal data?",
-        "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics. Connected Ocean apps that got this lead are told, and someone decides there.",
+        "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics. Connected Ocean apps that got this lead are told, and someone decides there. Mentions of this person in the notes and conversations of other leads stay, and connected AI assistants can read them too.",
         "confirm": "Erase personal data",
         "done": "The lead's personal data was deleted."
       },
@@ -5169,6 +5167,15 @@
     "error": "The recording could not be played. Reload the page or download the file.",
     "seekTo": "Play from {time}"
   },
+  "assistantReads": {
+    "label": "Read results, leads and conversations",
+    "reads": "The assistant reads results, alerts and leads, whole call transcripts and notes, the questions and answers of “Ask AI”, and the AI manager's plan.",
+    "hides": "Names, emails, phones, addresses, PESEL and account numbers reach it as tokens, for example [OSOBA_7F3K2Q].",
+    "gaps": "This does not catch everything. Another person's name, an address said without “ul.” (street), or a number dictated in pieces may get through.",
+    "widened": "Connected earlier, for less. Since {date} it also reads masked conversations and notes. If you do not want that, disconnect it.",
+    "widenedKey": "This key was created earlier, for less. Since {date} the assistant also reads masked conversations and notes with it. If you do not want that, revoke the key.",
+    "lately": "Conversations and notes read in the last 7 days: {count, number}"
+  },
   "oauth": {
     "pageTitle": "Connect an assistant",
     "title": "Connect {client} to ADTsunami?",
@@ -5178,8 +5185,6 @@
     "thisComputer": "A program on this computer",
     "localWarning": "Any program on this computer can call itself {client}.",
     "access": "What it may do",
-    "read": "Read results and leads",
-    "readHelp": "Names, emails, phones and account numbers reach it as tokens; some may get through inside notes.",
     "until": "It works until someone disconnects it in Integrations, your password is reset, or it is not used for 30 days. It never touches campaigns, budgets or settings.",
     "allow": "Connect",
     "deny": "Cancel",

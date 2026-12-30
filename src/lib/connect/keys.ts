@@ -2,8 +2,8 @@ import { and, count, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { accountEvent, apiKey, user } from "@/db/schema";
 import { db } from "@/lib/db";
+import { conversationsRead, type Reader } from "./reads";
 import { bearerKey, createApiKey, hashApiKey, isKeyFor, SCOPES } from "@/lib/ocean/api-key";
-import type { Principal } from "@/lib/ocean/rest";
 import { actorIsActive, type Allowed, closeProposalsOf, type Result, stillSignedIn, type Tx } from "@/lib/team";
 
 export const KEY_DAYS = [30, 90, 365] as const;
@@ -55,7 +55,7 @@ export async function revokeKey(memberId: string, id: string): Promise<Result> {
 /** Keys that were not revoked, newest first (expired ones too, so a stopped integration explains itself). */
 export async function listKeys(now = new Date()) {
   const rows = await db
-    .select({ id: apiKey.id, name: apiKey.name, scopes: apiKey.scopes, last4: apiKey.last4, createdAt: apiKey.createdAt, expiresAt: apiKey.expiresAt, lastUsedAt: apiKey.lastUsedAt, createdBy: user.name })
+    .select({ id: apiKey.id, name: apiKey.name, scopes: apiKey.scopes, last4: apiKey.last4, createdAt: apiKey.createdAt, expiresAt: apiKey.expiresAt, lastUsedAt: apiKey.lastUsedAt, widenedAt: apiKey.widenedAt, conversationsRead: conversationsRead(apiKey.id), createdBy: user.name })
     .from(apiKey)
     .leftJoin(user, eq(user.id, apiKey.createdById))
     .where(isNull(apiKey.revokedAt))
@@ -74,11 +74,11 @@ export async function workingKeys(memberId: string, now = new Date()): Promise<n
 }
 
 /** The key a request carries, if it works right now: not revoked, not expired, its creator still an active member. */
-export async function authenticateKey(request: Request, now = new Date()): Promise<Principal | null> {
+export async function authenticateKey(request: Request, now = new Date()): Promise<Reader | null> {
   const key = bearerKey(request.headers, "adtsunami");
   if (!key) return null;
   const [row] = await db
-    .select({ id: apiKey.id, name: apiKey.name, scopes: apiKey.scopes, lastUsedAt: apiKey.lastUsedAt })
+    .select({ id: apiKey.id, name: apiKey.name, scopes: apiKey.scopes, lastUsedAt: apiKey.lastUsedAt, memberId: user.id })
     .from(apiKey)
     .innerJoin(user, and(eq(user.id, apiKey.createdById), isNull(user.deactivatedAt)))
     .where(and(eq(apiKey.hash, hashApiKey(key)), isNull(apiKey.revokedAt), or(isNull(apiKey.expiresAt), gt(apiKey.expiresAt, now))));
@@ -86,7 +86,7 @@ export async function authenticateKey(request: Request, now = new Date()): Promi
   // Once a minute is enough to tell a used key from a forgotten one.
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > USED_EVERY_MS) await db.update(apiKey).set({ lastUsedAt: now }).where(eq(apiKey.id, row.id));
   // Keys for assistants made before 034 may have `write`: they go on reading, and nothing more.
-  return { id: row.id, name: row.name, scopes: row.scopes.includes("mcp") ? row.scopes.filter((s) => s !== "write") : row.scopes };
+  return { id: row.id, name: row.name, memberId: row.memberId, scopes: row.scopes.includes("mcp") ? row.scopes.filter((s) => s !== "write") : row.scopes };
 }
 
 /** Whether the key still works, held until the transaction that writes with it ends: a revoked key changes nothing more. */

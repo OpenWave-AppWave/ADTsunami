@@ -139,8 +139,9 @@ Należy do pakietu aplikacji Ocean i korzysta ze wspólnego systemu wyglądu Oce
 - REST API dla innych Twoich narzędzi: wyniki, analiza reklam, alerty, historia zmian i leady. Klucze mają zakresy i
   datę ważności; bez osobnej zgody klucz nie dostaje danych osobowych. Przez API można pracować na leadach, nigdy na
   kampaniach, budżetach ani ustawieniach.
-- Serwer MCP dla Claude i innych asystentów. Czytają wyniki i leady, ale nazwiska i dane kontaktowe dostają tylko jako
-  tokeny; Twój zespół odkodowuje je w panelu. Tylko czytają i niczego nie zmienią.
+- Serwer MCP dla Claude i innych asystentów. Czytają wyniki, leady, całe transkrypcje rozmów i notatki, więc możesz zapytać,
+  o co pytali klienci z danej kampanii. Nazwiska i dane kontaktowe zastępują tokeny, które Twój zespół odkodowuje w panelu;
+  w rozmowach część może się przedostać. Asystenci tylko czytają i niczego nie zmienią.
 
 ## Jak to działa
 
@@ -367,11 +368,17 @@ zwykłym `http` asystenci łączą się tylko kluczem.
   hasła albo dezaktywacja członka odłącza jego asystentów.
 - Inni asystenci używają klucza: utwórz klucz **Dla asystenta AI (MCP)** i wysyłaj go jako `Authorization: Bearer ocn_adtsunami_…`.
 
-- Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont zamieniają się w tokeny, np. `[OSOBA_7F3K2Q]`,
-  także w notatkach i odpowiedziach z formularzy. **Odkoduj tokeny** na tej samej stronie zamienia je z powrotem.
-- Część danych może się przedostać: nazwisko innej osoby wpisane w notatkę albo nick lub adres strony z kawałkiem
-  nazwiska leada. Tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, adres, PESEL albo
-  numer konta.
+- Asystent czyta wyniki, alerty i leady; transkrypcje i podsumowania nagranych rozmów, notatki i zapisane kontakty wszystkich
+  leadów; pytania i odpowiedzi z **Zapytaj AI**; oraz plan Menedżera AI. Samego nagrania ani nazwy jego pliku nie dostaje
+  nigdy.
+- Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont zamieniają się w tokeny, np. `[OSOBA_7F3K2Q]`, także
+  w transkrypcjach, notatkach i odpowiedziach z formularzy, a telefon, PESEL i e-mail również wtedy, gdy ktoś wypowie je
+  słowami. **Odkoduj tokeny** na tej samej stronie zamienia je z powrotem.
+- To nie wyłapuje wszystkiego, zwłaszcza w mowie. Może się przedostać imię lub nazwisko innej osoby, adres podany bez „ul.”,
+  numer dyktowany po kawałku ze słowami drugiej osoby pomiędzy, numer konta wypowiedziany słowami oraz nick lub adres strony
+  z kawałkiem nazwiska leada.
+- Asystenci i klucze sprzed tej wersji też czytają rozmowy i notatki. **Integracje** mówią o tym obok nich i pokazują, ile
+  rozmów każdy przeczytał w ostatnich 7 dniach.
 - Klucz dla asystenta otwiera tylko `/api/mcp`, a klucz API go nie otwiera. Nie dawaj asystentowi klucza API: z nim
   zobaczy prawdziwe dane osób.
 - Żeby znaleźć osobę, asystent musi podać całe imię i nazwisko, e-mail lub telefon albo token.

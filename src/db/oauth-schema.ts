@@ -206,6 +206,8 @@ export const oauthGrant = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
     lastUsedAt: timestamp("last_used_at"),
     revokedAt: timestamp("revoked_at"),
+    // As on `api_key`.
+    widenedAt: timestamp("widened_at"),
   },
   (table) => [index("oauth_grant_user_idx").on(table.userId)],
 );

@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { KEY_LENGTH } from "@/lib/lead-form";
 import { answerFacts, answerSubjects, idsIn, kindsOf } from "@/lib/ocean/answers";
 import { pii, piiHmac, type Subject, text } from "@/lib/ocean/pii";
+import { type Answered, boundedSubjects, otherSubject } from "@/lib/subject-bound";
+import { type Known, knownOf, written } from "./spoken";
 
 // Whose data may stand in a lead's texts.
 
@@ -32,12 +34,32 @@ function anything(id: string, answer: string): Subject[] {
 export const answerFor = (a: LeadAnswer, id: string, subjects: Subject[]) =>
   unsure(a) && !isPlain(a.answer) ? { question: text(a.question, subjects, 500), answer: pii("ID", a.answer, id) } : answerFacts(a, id, subjects);
 
+/** Answers with what was said aloud in them written down, so that a text finds them too. */
+export const writtenAnswers = (answers: LeadAnswer[], known?: Known) => answers.map((a) => ({ ...a, answer: written(a.answer, known) }));
+
 /**
- * Everyone and everything of a lead that its texts must hide: the contact fields and each personal answer. The reading
- * tools must use exactly this list (`text`).
+ * Everyone and everything of a lead: the contact fields and each personal answer. The reading tools look for `peopleOf`,
+ * which is this list with a bound.
  */
 export function leadSubjects(l: { id: string; name: string | null; email: string | null; phone: string | null; answers: LeadAnswer[] }): Subject[] {
-  return [{ id: l.id, name: l.name, email: l.email, phone: l.phone }, ...answerSubjects(l.id, l.answers, l.name !== null), ...l.answers.filter(unsure).flatMap((a) => anything(l.id, a.answer))];
+  return [contactOf(l), ...answeredBy(l).map(({ subject }) => subject)];
+}
+const contactOf = ({ id, name, email, phone }: Omit<Lead, "answers">): Subject => ({ id, name, email, phone });
+const answeredBy = ({ id, name, answers }: Lead): Answered[] => [
+  ...answerSubjects(id, answers, name !== null).map((subject) => ({ subject, guessed: false })),
+  ...answers.filter(unsure).flatMap((a) => anything(id, a.answer).map((subject) => ({ subject, guessed: true }))),
+];
+
+type Lead = Parameters<typeof leadSubjects>[0];
+
+/** Whose data a text may hold, and what of it to look for also when it was said aloud. */
+export type People = { subjects: Subject[]; known: Known };
+type Contact = Omit<Lead, "answers">;
+/** The people of one lead's texts: itself, other leads with its phone or email (by their contact fields alone), the team. */
+export function peopleOf(lead: Lead, others: Contact[], team: Subject[]): People {
+  const own = boundedSubjects(contactOf(lead), answeredBy({ ...lead, answers: writtenAnswers(lead.answers, knownOf([lead])) }));
+  const subjects = [...own, ...others.map(otherSubject)];
+  return { subjects: [...subjects, ...team], known: knownOf(subjects) };
 }
 
 // "How many work in your company?" is about a company too, but its answer is no name.
@@ -50,6 +72,6 @@ export const teamSubjects = async (): Promise<Subject[]> => (await db.select({ i
 
 /** The lookup keys of everything personal a lead gave, to delete its tokens also where they were made for another text. */
 export const hmacsOf = (l: Parameters<typeof leadSubjects>[0], key: Buffer): string[] =>
-  leadSubjects(l).flatMap(({ name, email, phone, address, company, ids }) =>
+  [...leadSubjects(l), ...leadSubjects({ ...l, answers: writtenAnswers(l.answers) })].flatMap(({ name, email, phone, address, company, ids }) =>
     ([["OSOBA", name], ["EMAIL", email], ["TELEFON", phone], ["ADRES", address], ["FIRMA", company], ...(ids ?? []).flatMap((id) => [["ID", id] as const, ["PESEL", id] as const])] as const).flatMap(([kind, value]) => (value ? [piiHmac(key, kind, value)] : [])),
   );

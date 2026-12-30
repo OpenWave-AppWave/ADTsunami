@@ -133,8 +133,9 @@ It is part of the Ocean suite of apps and uses the shared Ocean design system (S
 - A REST API for your other tools: results, ad analysis, alerts, change history and leads. Keys have scopes and an
   expiry date; without a separate permission a key gets no personal data. The API can work on leads, never on
   campaigns, budgets or settings.
-- An MCP server for Claude and other assistants. They read results and leads, but people's names and contact details
-  reach them only as tokens; your team turns the tokens back in the panel. They only read and cannot change anything.
+- An MCP server for Claude and other assistants. They read results, leads, whole call transcripts and notes, so you can ask
+  what the clients of a campaign wanted to know. Names and contact details are replaced with tokens, which your team turns
+  back in the panel; in conversations some may get through. They only read and cannot change anything.
 
 ## How it works
 
@@ -357,11 +358,17 @@ address assistants connect with a key only.
   member's password or deactivating them disconnects theirs.
 - Other assistants use a key: create one for **An AI assistant (MCP)** and send it as `Authorization: Bearer ocn_adtsunami_…`.
 
+- An assistant reads results, alerts and leads; the transcripts and summaries of recorded calls, notes and logged contacts of
+  all leads; the questions and answers of **Ask AI**; and the AI manager's plan. It never gets a recording itself or its
+  file name.
 - Names, emails, phones, addresses, PESEL and account numbers are replaced with tokens such as `[OSOBA_7F3K2Q]`, also
-  inside notes and form answers. **Decode tokens** on the same page turns them back.
-- Some data may get through: another person's name written into a note, or a nickname or web address with only a part of
-  the lead's name. Tokens cover the lead's own data and anything that looks like an email, a phone, an address, a PESEL
-  or an account number.
+  inside transcripts, notes and form answers, and also a phone, a PESEL or an email said aloud. **Decode tokens** on the same
+  page turns them back.
+- This does not catch everything, least of all in speech. What may get through: another person's name, an address said
+  without "ul.", a number dictated in pieces with somebody else's words between, an account number said in words, and a
+  nickname or web address with only a part of the lead's name.
+- Assistants and keys from before this version read conversations and notes too. **Integrations** says so beside them, and
+  shows how many conversations each read in the last 7 days.
 - A key for assistants opens only `/api/mcp`, and an API key does not open it. Do not give an API key to an assistant:
   with it, the assistant can see people's real data.
 - To find a person the assistant must give a whole name, email or phone, or a token.

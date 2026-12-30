@@ -364,7 +364,7 @@
     },
     "api": {
       "title": "API i MCP",
-      "intro": "Pozwala innym narzędziom i asystentom AI czytać wyniki i leady bez logowania. <link>Opis API (OpenAPI)</link>",
+      "intro": "Pozwala innym narzędziom czytać wyniki i leady bez logowania, a asystentom AI także rozmowy. <link>Opis API (OpenAPI)</link>",
       "empty": "Nie ma jeszcze kluczy API.",
       "list": "Klucze API",
       "expired": "Wygasł",
@@ -393,7 +393,7 @@
       },
       "kindHelp": {
         "api": "Dla Zapiera, Make albo skryptu. Nie dawaj go asystentowi AI: z tym kluczem asystent zobaczy prawdziwe dane osób.",
-        "mcp": "Dla Claude i innych asystentów. Otwiera tylko ich serwer, na którym dane osobowe zastępują tokeny."
+        "mcp": "Dla Claude i innych asystentów. Otwiera tylko ich serwer, na którym dane osobowe zastępują tokeny; w rozmowach część może się przedostać."
       },
       "access": "Co klucz może robić",
       "expiry": "Ważny przez",
@@ -411,8 +411,6 @@
       "revoked": "Klucz odwołany.",
       "mcp": {
         "title": "Asystenci AI (MCP)",
-        "body": "Asystent, na przykład Claude, może czytać wyniki, oceny reklam, alerty i leady. Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q].",
-        "warning": "Część danych może się przedostać: nazwisko innej osoby wpisane w notatkę albo nick lub adres strony z kawałkiem nazwiska leada. Tokeny obejmują dane samego leada oraz wszystko, co wygląda jak e-mail, telefon, adres, PESEL albo numer konta.",
         "address": "Adres serwera",
         "command": "Polecenie dla Claude Code",
         "keyPlaceholder": "TWOJ_KLUCZ",
@@ -2648,7 +2646,7 @@
       "delete": {
         "button": "Usuń dane osobowe",
         "title": "Usunąć dane osobowe tego leada?",
-        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk. Połączone aplikacje Ocean, które dostały tego leada, zostaną zawiadomione i ktoś zdecyduje tam o usunięciu.",
+        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk. Połączone aplikacje Ocean, które dostały tego leada, zostaną zawiadomione i ktoś zdecyduje tam o usunięciu. Wzmianki o tej osobie w notatkach i rozmowach innych leadów zostają i mogą je czytać także połączeni asystenci AI.",
         "confirm": "Usuń dane osobowe",
         "done": "Dane osobowe leada zostały usunięte."
       },
@@ -5169,6 +5167,15 @@
     "error": "Nie udało się odtworzyć nagrania. Odśwież stronę albo pobierz plik.",
     "seekTo": "Odtwórz od {time}"
   },
+  "assistantReads": {
+    "label": "Odczyt wyników, leadów i rozmów",
+    "reads": "Asystent czyta wyniki, alerty i leady, całe transkrypcje rozmów i notatki, pytania i odpowiedzi z „Zapytaj AI” oraz plan Menedżera AI.",
+    "hides": "Imiona i nazwiska, e-maile, telefony, adresy, PESEL i numery kont dostaje jako tokeny, na przykład [OSOBA_7F3K2Q].",
+    "gaps": "To nie wyłapuje wszystkiego. Może się przedostać imię lub nazwisko innej osoby, adres podany bez „ul.” albo numer dyktowany po kawałku.",
+    "widened": "Połączono wcześniej, dla mniejszego zakresu. Od {date} czyta też zamaskowane rozmowy i notatki. Jeśli tego nie chcesz, odłącz go.",
+    "widenedKey": "Klucz utworzono wcześniej, dla mniejszego zakresu. Od {date} asystent czyta z nim też zamaskowane rozmowy i notatki. Jeśli tego nie chcesz, odwołaj klucz.",
+    "lately": "Rozmowy i notatki przeczytane w ostatnich 7 dniach: {count, number}"
+  },
   "oauth": {
     "pageTitle": "Połącz asystenta",
     "title": "Połączyć {client} z ADTsunami?",
@@ -5178,8 +5185,6 @@
     "thisComputer": "Program na tym komputerze",
     "localWarning": "Każdy program na tym komputerze może podać się za {client}.",
     "access": "Co może robić",
-    "read": "Odczyt wyników i leadów",
-    "readHelp": "Imiona i nazwiska, e-maile, telefony i numery kont dostaje jako tokeny; część może się przedostać w notatkach.",
     "until": "Działa, dopóki ktoś go nie odłączy w Integracjach, Twoje hasło nie zostanie zresetowane albo nie minie 30 dni bez użycia. Nigdy nie rusza kampanii, budżetów ani ustawień.",
     "allow": "Połącz",
     "deny": "Anuluj",

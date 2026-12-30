@@ -428,6 +428,13 @@
       "when": 1798383511058,
       "tag": "0060_campaign_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798640252713,
+      "tag": "0061_mcp_conversations",
+      "breakpoints": true
     }
   ]
 }
