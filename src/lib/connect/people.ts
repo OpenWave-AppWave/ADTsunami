@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { KEY_LENGTH } from "@/lib/lead-form";
 import { answerFacts, answerSubjects, idsIn, kindsOf } from "@/lib/ocean/answers";
 import { pii, piiHmac, type Subject, text } from "@/lib/ocean/pii";
+import { written } from "./spoken";
 
 // Whose data may stand in a lead's texts.
 
@@ -32,6 +33,9 @@ function anything(id: string, answer: string): Subject[] {
 export const answerFor = (a: LeadAnswer, id: string, subjects: Subject[]) =>
   unsure(a) && !isPlain(a.answer) ? { question: text(a.question, subjects, 500), answer: pii("ID", a.answer, id) } : answerFacts(a, id, subjects);
 
+/** Answers with what was said aloud in them written down, so that a text finds them too. */
+export const writtenAnswers = (answers: LeadAnswer[]) => answers.map((a) => ({ ...a, answer: written(a.answer) }));
+
 /**
  * Everyone and everything of a lead that its texts must hide: the contact fields and each personal answer. The reading
  * tools must use exactly this list (`text`).
@@ -50,6 +54,6 @@ export const teamSubjects = async (): Promise<Subject[]> => (await db.select({ i
 
 /** The lookup keys of everything personal a lead gave, to delete its tokens also where they were made for another text. */
 export const hmacsOf = (l: Parameters<typeof leadSubjects>[0], key: Buffer): string[] =>
-  leadSubjects(l).flatMap(({ name, email, phone, address, company, ids }) =>
+  [...leadSubjects(l), ...leadSubjects({ ...l, answers: writtenAnswers(l.answers) })].flatMap(({ name, email, phone, address, company, ids }) =>
     ([["OSOBA", name], ["EMAIL", email], ["TELEFON", phone], ["ADRES", address], ["FIRMA", company], ...(ids ?? []).flatMap((id) => [["ID", id] as const, ["PESEL", id] as const])] as const).flatMap(([kind, value]) => (value ? [piiHmac(key, kind, value)] : [])),
   );

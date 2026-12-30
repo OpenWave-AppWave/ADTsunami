@@ -71,7 +71,7 @@ const rpc = async (t: Tokens, method: string, params: object = {}) => {
   return { status: response.status, json: JSON.parse(/^data: (.*)$/m.exec(raw)?.[1] ?? raw) };
 };
 const tools = async (t: Tokens) => (await rpc(t, "tools/list")).json.result.tools.map((x: { name: string }) => x.name) as string[];
-const READS = ["list_ad_accounts", "get_stats", "get_trend", "get_breakdown", "get_ad_analysis", "list_alerts", "list_changes", "list_winners", "find_leads", "get_lead"];
+const READS = ["list_ad_accounts", "get_stats", "get_trend", "get_breakdown", "get_ad_analysis", "list_alerts", "list_changes", "list_winners", "find_leads", "get_lead", "list_conversations", "get_transcript", "list_campaign_questions", "get_manager_plan"];
 /** As an assistant left one before 034. */
 const proposal = (sourceId: string, subjectId: string) => ({ source: "mcp" as const, sourceId, sourceName: "Claude", kind: "note" as const, subjectType: "lead" as const, subjectId, subjectVersion: 1, params: { text: "Oddzwonić" }, expiresAt: new Date(Date.now() + 86_400_000) });
 const windowOver = (t: Tokens) => db.update(oauthRefreshToken).set({ rotationReplayExpiresAt: new Date(Date.now() - 1000), rotatedAt: new Date(Date.now() - 90_000) }).where(eq(oauthRefreshToken.token, sha(t.refresh_token)));

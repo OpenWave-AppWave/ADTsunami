@@ -64,3 +64,20 @@ it("0057 reads on in parts the accounts whose days already ran out of time", asy
     await migration.end();
   }
 }, 60_000);
+
+it("0061 marks the keys and sign-ins of assistants that still work, and no others", async () => {
+  const migration = await connect(name);
+  try {
+    for (const file of files.filter((f) => f >= "0058" && f < "0061")) for (const statement of statements(file)) await migration.query(statement);
+    await migration.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ('m', 'Ala', 'ala@example.com', true, now(), now())`);
+    await migration.query(`insert into api_key (name, scopes, hash, last4, expires_at, revoked_at) values
+      ('assistant', '{mcp}', '1', '1111', now() + interval '1 day', null), ('older assistant', '{mcp,write}', '2', '2222', null, null), ('api', '{read,pii:read}', '3', '3333', null, null),
+      ('expired', '{mcp}', '4', '4444', now() - interval '1 day', null), ('revoked', '{mcp}', '5', '5555', null, now())`);
+    await migration.query("insert into oauth_grant (authorization_code_id, user_id, client_id, scopes, revoked_at) values ('living', 'm', 'c', '{mcp}', null), ('ended', 'm', 'c', '{mcp}', now())");
+    for (const statement of statements(files.find((f) => f.startsWith("0061")) as string)) await migration.query(statement);
+    expect((await migration.query("select name from api_key where widened_at between now() - interval '1 minute' and now() order by name")).rows.map((r) => r.name)).toEqual(["assistant", "older assistant"]);
+    expect((await migration.query("select authorization_code_id id from oauth_grant where widened_at is not null")).rows.map((r) => r.id)).toEqual(["living"]);
+  } finally {
+    await migration.end();
+  }
+}, 60_000);

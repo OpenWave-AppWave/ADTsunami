@@ -93,7 +93,7 @@ function refused(error: string): Failure {
 }
 
 /** The asked period, the last 30 days by default (`today`: where the scope is), or null when it is not one (statistics cover up to 366 days). */
-function periodOf(q: { since?: string; until?: string }, today: string) {
+export function periodOf(q: { since?: string; until?: string }, today: string) {
   if (!q.since && !q.until) return presetPeriod("30d", today);
   if (!q.since || !q.until || q.since < "2000-01-01" || q.since > q.until || daysBetween(q.since, q.until) >= 366) return null;
   return { since: q.since, until: q.until };

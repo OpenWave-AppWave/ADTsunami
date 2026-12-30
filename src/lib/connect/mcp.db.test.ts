@@ -90,7 +90,7 @@ const SECRETS = ["Łucja", "Lucja", "lucja", "Wrońsk", "wronsk", "600 100 200",
 describe("tools", () => {
   it("offers only reads, each with a schema a client can fill in", async () => {
     const { result } = await rpc("tools/list", {});
-    expect(result.tools.map((t: { name: string }) => t.name).sort()).toEqual(["find_leads", "get_ad_analysis", "get_breakdown", "get_lead", "get_stats", "get_trend", "list_ad_accounts", "list_alerts", "list_changes", "list_winners"]);
+    expect(result.tools.map((t: { name: string }) => t.name).sort()).toEqual(["find_leads", "get_ad_analysis", "get_breakdown", "get_lead", "get_manager_plan", "get_stats", "get_transcript", "get_trend", "list_ad_accounts", "list_alerts", "list_campaign_questions", "list_changes", "list_conversations", "list_winners"]);
     for (const tool of result.tools) {
       expect(tool.annotations.readOnlyHint).toBe(true);
       expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });

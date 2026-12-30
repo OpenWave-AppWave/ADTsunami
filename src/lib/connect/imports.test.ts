@@ -21,7 +21,12 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/rate-limit": ["allow", "clientIp", "secondsLeft"],
   // Checks the addresses of the other apps (peer.ts).
   "@/lib/net-guard": ["resolvePublicHost"],
-  "@/lib/report-period": ["localTime"],
+  "@/lib/report-period": ["DEFAULT_TEAM_TIME_ZONE", "localTime"],
+  // Finished questions and answers, without who asked; never the way to ask one.
+  "@/lib/campaign-chat/read": ["finishedQuestions"],
+  "@/lib/campaign-chat/view": ["ANSWER_CUT"],
+  // The plan as the Manager page shows it; never the way to apply or dismiss any of it.
+  "@/lib/manager/view": ["planRows"],
   "@/lib/ad-accounts": ["accountDetail", "listAccounts"],
   "@/lib/ad-analysis": ["adAnalysis", "ANALYSIS_LEVELS", "parseAnalysisFilters", "ROW_LIMIT"],
   "@/lib/ad-changes": ["changeHistory"],
