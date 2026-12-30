@@ -207,6 +207,8 @@ function recordingFacts(r: { durationMs: number | null; summary: SummaryOf }, { 
 const PAGE_CHARS = 100_000;
 /** Nor may it look for more characters of names, addresses and so on: 25 ordinary leads have fewer, 25 stuffed forms ten times more. */
 const PAGE_SOUGHT = 12_000;
+/** Nor read more of notes and form answers: 25 ordinary leads have half of it. */
+const PAGE_READ = 250_000;
 const NOTE_CHARS = 2_000;
 const PART_CHARS = 20_000;
 const ANSWER_CHARS = 10_000;
@@ -349,9 +351,13 @@ const tools: Tool[] = [
       const [{ rows, leads }, team] = await Promise.all([conversationList({ ...period, ...filters }, position, limit + 1), teamSubjects()]);
       const peopleIn = new Map<string, People>();
       let sought = 0;
+      let read = 0;
       let fits = 0;
-      for (const { lead_id: id } of rows.slice(0, limit)) {
+      for (const { lead_id: id, body, summary } of rows.slice(0, limit)) {
         const { lead, others } = leads.get(id) as Contacts;
+        // Read for spoken numbers also where nothing of it is looked for: an answer to a harmless question.
+        read += JSON.stringify([body, summary]).length + (peopleIn.has(id) ? 0 : lead.answers.reduce((sum, a) => sum + a.answer.length, 0));
+        if (fits && read > PAGE_READ) break;
         const people = peopleIn.get(id) ?? peopleOf(lead, others, team);
         if (!peopleIn.has(id)) sought += people.subjects.reduce((sum, s) => sum + subjectSize(s), 0);
         if (fits && sought > PAGE_SOUGHT) break;
@@ -394,8 +400,8 @@ const tools: Tool[] = [
       if (before && before !== version) return { ok: false, code: "transcript_changed" };
       const parts = partsOf(turns, PART_CHARS);
       if (part > parts.length) return { ok: false, code: "no_such_part" };
-      // One conversation, however many parts are read.
-      return { ok: true, items: part === 1 ? 1 : 0, value: { id: found.id, leadId: found.leadId, at: found.createdAt.toISOString(), durationSeconds: seconds(found.durationMs), part, parts: parts.length, version, turns: parts[part - 1] } };
+      // One conversation, however many parts are read; `version` says that it goes on.
+      return { ok: true, items: part === 1 || !before ? 1 : 0, value: { id: found.id, leadId: found.leadId, at: found.createdAt.toISOString(), durationSeconds: seconds(found.durationMs), part, parts: parts.length, version, turns: parts[part - 1] } };
     },
   }),
   counted({

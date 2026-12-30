@@ -68,7 +68,12 @@ const FILLER = /^(?:y+|e{2,}|h?m{2,}|mhm|uh|um|er|erm)$/;
 const LINK = /^(?:i|a|oraz|potem|dalej|no|and|then|next)$/;
 /** A number beside one of these is an amount, a size or a date. */
 const COUNTED =
-  /^(?:tys|tysi(?:ac|ace|ecy)\p{L}*|mln|milion\p{L}*|miliard\p{L}*|zl|zlot\p{L}*|pln|eur|euro|usd|dolar\p{L}*|funt\p{L}*|grosz\p{L}*|procent\p{L}*|metr\p{L}*|m2|km|kg|sztuk\p{L}*|szt|osob\p{L}*|os|klient\p{L}*|lead\p{L}*|dni|lat|godzin\p{L}*|minut\p{L}*|thousands?|millions?|billions?|dollars?|pounds?|euros|percent|met(?:er|re)s?|units?|people|persons?|clients?|customers?|days?|years?|hours?|minutes?|stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|wrzesnia|pazdziernika|listopada|grudnia|january|february|april|june|july|august|september|october|november|december)$/u;
+  /^(?:tys|tysi(?:ac|ace|ecy)\p{L}*|mln|milion\p{L}*|miliard\p{L}*|zl|zlot\p{L}*|pln|eur|euro|usd|dolar\p{L}*|funt\p{L}*|grosz\p{L}*|procent\p{L}*|metr\p{L}*|m2|km|kg|sztuk\p{L}*|szt|osob\p{L}*|os|klient\p{L}*|lead\p{L}*|dni|lat|godzin\p{L}*|minut\p{L}*|thousands?|millions?|billions?|dollars?|pounds?|euros|percent|met(?:er|re)s?|units?|feet|foot|square|may|people|persons?|clients?|customers?|days?|years?|hours?|minutes?|stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|wrzesnia|pazdziernika|listopada|grudnia|january|february|april|june|july|august|september|october|november|december)$/u;
+/** What makes thousands and millions of the number before it, and goes on in the one behind. */
+const LARGE = /^(?:tys|tysi(?:ac|ace|ecy)\p{L}*|mln|milion\p{L}*|miliard\p{L}*|thousands?|millions?|billions?)$/u;
+/** A row of digits after one of these is a phone, or the PESEL it says. */
+const NAMED = /^(?:pesel|tel|telefon\p{L}{0,3}|numer\p{L}{0,3}|nr|komork\p{L}{1,3}|kom|zadzwon|zadzwonic|dzwon|dzwonic|phone|number|call|mobile|cell)$/u;
+const TO_NAME = /^(?:to|jest|pod|na|do|mnie|tel|is|me|at|on|us)$/;
 /** A list of numbers after one of these is one of amounts. */
 const PRICED = /^(?:cen\p{L}{0,3}|budzet\p{L}*|koszt\p{L}*|stawk\p{L}*|kwot\p{L}*|wydatk\p{L}*|rozmiar\p{L}*|prices?|budgets?|costs?|spend|sizes?|cpl|cpc|cpm)$/u;
 
@@ -133,49 +138,97 @@ const isPesel = (d: string) =>
 const spaced = (digits: string) => digits.replace(/(\d{3})(?=\d)/g, "$1 ");
 const MOBILE = /^(?:45|50|51|53|57|60|66|69|7[2389]|88)/;
 
-/** A phone or a PESEL as people write it; null for anything else. `whole`: no other number stands beside it. */
-function asWritten(parts: Part[], apart: boolean, whole: boolean): string | null {
-  const groups = groupsOf(parts, apart);
-  const digits = groups.map((g) => g.digits).join("");
-  if (isPesel(digits)) return digits;
-  const phone = digits.length === 9 ? digits : /^(?:00)?48(\d{9})$/.exec(digits)?.[1];
-  // A year, or thousands: no phone is read out in fours.
-  if (!phone || groups.some((g) => ![1, 2, 3, 6, 9, 11].includes(g.digits.length))) return null;
+const formatted = (digits: string, phone: string) => `${digits.length === 9 ? "" : "+48 "}${spaced(phone)}`;
+const phoneIn = (digits: string) => (digits.length === 9 ? digits : /^(?:00)?48(\d{9})$/.exec(digits)?.[1]);
+
+/** "500, 600, 700" and "9 000, 12 000": round amounts that only rise, or only fall. */
+function isPriceList(groups: Group[], parts: Part[]): boolean {
   const chunks: string[] = [];
   for (const g of groups) if (!chunks.length || isStop(parts[g.from].after)) chunks.push(g.digits);
     else chunks[chunks.length - 1] += g.digits;
-  if (chunks.length > 1) {
-    // "500, 600, 700" and "9 000, 12 000" are amounts: round ones that only rise, or only fall.
-    if (chunks.every((c) => c.length > 1 && c.endsWith("0")) && [1, -1].some((way) => chunks.every((c, i) => i === 0 || (Number(c) - Number(chunks[i - 1])) * way > 0))) return null;
-    // Digits with commas can be a list of results as well.
-    if (!parts.some((p) => p.said) && !MOBILE.test(phone) && !(whole && (chunks.every((c) => c.length === 3) || chunks.every((c) => c.length === 1)))) return null;
-  }
-  return `${digits.length === 9 ? "" : "+48 "}${spaced(phone)}`;
+  const round = (c: string) => (c.length === 2 || c.length === 3 ? c.endsWith("0") : c.endsWith("000"));
+  return chunks.length > 1 && chunks.every(round) && [1, -1].some((way) => chunks.every((c, i) => i === 0 || (Number(c) - Number(chunks[i - 1])) * way > 0));
 }
-const read = (parts: Part[], whole: boolean) => asWritten(parts, true, whole) ?? asWritten(parts, false, whole);
+
+/** A phone or a PESEL as people write it, when some of it was said in words; null for anything else. */
+function asWritten(parts: Part[], apart: boolean, named: boolean): string | null {
+  const groups = groupsOf(parts, apart);
+  const digits = groups.map((g) => g.digits).join("");
+  if (isPesel(digits)) return digits;
+  const phone = phoneIn(digits);
+  // A year, or thousands: no phone is read out in fours.
+  if (!phone || groups.some((g) => ![1, 2, 3, 6, 9, 11].includes(g.digits.length))) return null;
+  return !named && isPriceList(groups, parts) ? null : formatted(digits, phone);
+}
+
+/** How a phone is written in pieces. Any other row of digits is more likely a list of results. */
+const SHAPE = /^(?:333|2322|3222|1{9})$/;
+/**
+ * The same of a whole row of digits alone. In speech a comma is only a pause; in a written text it makes a list, unless the
+ * row is `named` a phone.
+ */
+function asDigits(parts: Part[], named: boolean, speech: boolean): string | null {
+  const groups = groupsOf(parts, true);
+  const digits = groups.map((g) => g.digits).join("");
+  const listed = !speech && parts.slice(1).some((p) => /[^\s\u2010-\u2015-]/.test(p.after));
+  // One list of eleven digits in a hundred has a right check digit.
+  if (isPesel(digits)) return named || !listed ? digits : null;
+  const phone = phoneIn(digits);
+  if (!phone) return null;
+  let before = digits.length - 9;
+  const shape = groups.flatMap((g) => {
+    const own = g.digits.length - before;
+    before = Math.max(0, -own);
+    return own > 0 ? [own] : [];
+  });
+  if (named ? !SHAPE.test(shape.join("")) && !MOBILE.test(phone) : !SHAPE.test(shape.join("")) || listed || isPriceList(groups, parts)) return null;
+  return formatted(digits, phone);
+}
 
 type Found = { from: number; to: number; written: string };
-/** The parts of a run that are a phone or a PESEL: the whole of it, or what stands between two of its stops ("…, dwa razy"). */
-function numbersIn(run: Part[]): Found[] {
-  // No number we look for has more than 13 digits, so a longer run need not be read as one.
-  const whole = run.length <= 13 && read(run, true);
+/** A row may go on in the next text only when at least two pieces of it stand in the first: "trzysta" and "pięćset" are two offers. */
+function goesOn(run: Part[], from: number, to: number, named: boolean): boolean {
+  let next = from + 1;
+  while (next <= to && !run[next].after.includes("\ue000")) next += 1;
+  return next > to || named || groupsOf(run.slice(from, next), true).length > 1;
+}
+// No number we look for has more than 13 digits, so a longer row need not be read as one.
+const MOST = 13;
+
+/** The parts of a run that are a phone or a PESEL. `named`: a word for a phone stands before it. */
+function numbersIn(run: Part[], named: boolean, speech: boolean): Found[] {
+  if (!run.some((p) => p.said)) {
+    const row = (from: number, to: number): Found[] => {
+      const written = to - from < MOST && goesOn(run, from, to, named && from === 0) && asDigits(run.slice(from, to + 1), named && from === 0, speech);
+      return written ? [{ from, to, written }] : [];
+    };
+    const whole = row(0, run.length - 1);
+    if (whole.length) return whole;
+    // Named, it may have other numbers behind it.
+    if (named) for (let to = 0; to < Math.min(run.length, MOST); to += 1) {
+      const first = row(0, to);
+      if (first.length) return first;
+    }
+    const texts = run.flatMap((p, i) => (i === 0 || p.after.includes("\ue000") ? [i] : []));
+    return texts.length > 1 ? texts.flatMap((from, i) => row(from, (texts[i + 1] ?? run.length) - 1)) : [];
+  }
+  const read = (from: number, to: number) => {
+    const known = named && from === 0;
+    const some = run.slice(from, to + 1);
+    // Digits alone are no piece of a longer row.
+    if (!some.some((p) => p.said) || !goesOn(run, from, to, known)) return null;
+    return asWritten(some, true, known) ?? asWritten(some, false, known);
+  };
+  const whole = run.length <= MOST && read(0, run.length - 1);
   if (whole) return [{ from: 0, to: run.length - 1, written: whole }];
+  // What stands between two of its stops ("…, dwa razy").
   const starts = run.flatMap((part, i) => (i === 0 || isStop(part.after) ? [i] : []));
   const found: Found[] = [];
   for (let i = 0; i < starts.length; i += 1) {
-    let digits = "";
-    let said = false;
-    for (let j = i + 1; j <= Math.min(starts.length, i + 13); j += 1) {
+    for (let j = i + 1; j <= Math.min(starts.length, i + MOST); j += 1) {
       const to = (starts[j] ?? run.length) - 1;
-      if (to - starts[i] >= 13) break;
-      for (let k = starts[j - 1]; k <= to; k += 1) {
-        digits += run[k].digits ?? "";
-        said ||= run[k].said;
-      }
-      // Most rows of digits end here, before they are read one by one: inside a longer row only these are taken.
-      if (!said && digits.length > 13) break;
-      if (!said && !(digits.length >= 9 && MOBILE.test(digits.slice(-9))) && !isPesel(digits)) continue;
-      const written = read(run.slice(starts[i], to + 1), false);
+      if (to - starts[i] >= MOST) break;
+      const written = read(starts[i], to);
       if (!written) continue;
       found.push({ from: starts[i], to, written });
       i = j - 1;
@@ -206,7 +259,7 @@ function knownIn(run: Part[], phones: string[]): Found[] {
 /** Digits of an hour, a date, an amount: "10.30", "1,50", "2026-12-30". A longer row with one sign between is a number read out. */
 function figuresIn(source: string): Set<number> {
   const starts = new Set<number>();
-  for (const m of source.matchAll(/\d+(?:[.,:/]\d+)+|(?<!\d-)(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4})(?!-?\d)/g)) {
+  for (const m of source.matchAll(/(?<!\d)\d+(?:[.,:/]\d+)+|(?<!\d|\d-)(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4})(?!-?\d)/g)) {
     const signs = new Set(m[0].match(/[.,:/]/g));
     const pieces = m[0].split(/[.,:/]/).length;
     if (signs.size === 1 && ((signs.has(",") && pieces >= 3) || (signs.has(".") && pieces >= 4))) continue;
@@ -255,7 +308,7 @@ function runsOf(source: string, words: Word[], figures: Set<number>, links: bool
 
 const edited = (run: Part[], found: Found[]): Edit[] => found.map(({ from, to, written }) => ({ start: run[from].word.start, end: run[to].word.end, written }));
 
-function numbers(source: string, known: Known): string {
+function numbers(source: string, known: Known, speech: boolean): string {
   let text = source;
   if (known.phones.length) {
     const words = wordsOf(text);
@@ -263,20 +316,27 @@ function numbers(source: string, known: Known): string {
   }
   const words = wordsOf(text);
   const edits = runsOf(text, words, figuresIn(text), false).flatMap(({ first, last, run }) => {
-    const found = numbersIn(run);
+    const gap = (i: number) => text.slice(words[i]?.end ?? 0, words[i + 1]?.start);
+    // "tel. 601", "mój numer to 601", "call me at 601".
+    let name = first - 1;
+    while (name > first - 3 && name > 0 && TO_NAME.test(words[name].key) && /^[\s:]{1,3}$/.test(gap(name))) name -= 1;
+    const named = name >= 0 && NAMED.test(words[name].key) && /^[\s:.,-]{1,4}$/.test(gap(name));
+    const found = numbersIn(run, named, speech);
     if (!found.length) return [];
-    const before = words[first - 1];
-    const next = words[last + 1];
-    const lead = before ? text.slice(before.end, words[first].start) : "";
-    const tail = text.slice(words[last].end, next?.start);
-    const counted = { before: before && /^[ \u00a0]$/.test(lead) && COUNTED.test(before.key), after: (next && /^[ \u00a0]$/.test(tail) && COUNTED.test(next.key)) || /^\s?[%€$£]/.test(tail) };
-    const priced = before && /^\s?:?\s$/.test(lead) && PRICED.test(before.key);
+    const [before, after] = [words[first - 1], words[last + 1]];
+    const large = Boolean(before && /^[ \u00a0]$/.test(gap(first - 1)) && LARGE.test(before.key));
+    const priced = Boolean(before && /^\s?:?\s$/.test(gap(first - 1)) && PRICED.test(before.key));
+    const unit = after && /^[ \u00a0]$/.test(gap(last)) ? after.key : "";
+    const counted = COUNTED.test(unit) || /^\s?[%€$£]/.test(gap(last));
     return edited(
       run,
       found.filter(({ from, to }) => {
-        if ((counted.before && from === 0) || (counted.after && to === run.length - 1)) return false;
-        // Of a list of amounts no part is a phone; one without a stop inside still is.
-        return !(counted.after || priced) || !run.slice(from + 1, to + 1).some((p) => isStop(p.after));
+        if (named && from === 0) return true;
+        if (large && from === 0) return false;
+        const some = run.slice(from, to + 1);
+        // Of a list of amounts no part is a phone. One without a stop inside still is, whatever its last number counts.
+        if ((counted || priced) && some.slice(1).some((p) => isStop(p.after))) return false;
+        return !(counted && to === run.length - 1) || !(LARGE.test(unit) || groupsOf(some, true).every((g) => g.digits.endsWith("0")));
       }),
     );
   });
@@ -394,8 +454,11 @@ function emails(source: string, known: Known): string {
   return applied(source, edits);
 }
 
-/** Texts that follow each other, with what was said aloud written down; a number begun in one of them ends in it. */
-export const writtenAll = (texts: readonly string[], known = NOBODY): string[] =>
-  texts.length ? streets(numbers(emails(texts.map((text) => text.replace(HIDDEN, "").replace(LOOSE_JOINERS, "")).join(BORDER), known), known), known).split(BORDER) : [];
+const all = (texts: readonly string[], known: Known, speech: boolean): string[] =>
+  texts.length ? streets(numbers(emails(texts.map((text) => text.replace(HIDDEN, "").replace(LOOSE_JOINERS, "")).join(BORDER), known), known, speech), known).split(BORDER) : [];
 
-export const written = (text: string, known = NOBODY): string => writtenAll([text], known)[0];
+/** What was said in a call, text after text, with numbers and emails written down; a number begun in one of them ends in it. */
+export const writtenAll = (texts: readonly string[], known = NOBODY): string[] => all(texts, known, true);
+
+/** The same of a text somebody typed: there a row of digits with commas is a list of figures. */
+export const written = (text: string, known = NOBODY): string => all([text], known, false)[0];

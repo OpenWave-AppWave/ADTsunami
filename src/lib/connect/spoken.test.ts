@@ -5,11 +5,12 @@ import { knownOf, written, writtenAll } from "./spoken";
 const hmacKey = Buffer.from("a".repeat(32));
 /** Tokens by value, so that two ways to say one number can be compared. */
 const store = { issue: async (values: PiiValue[]) => new Map(values.map((v) => [v.hmac, `[${v.kind}_${v.hmac.slice(0, 6).toUpperCase()}]`])), reveal: async () => new Map(), linked: async () => new Set<string>() };
-const masked = async (value: string) => (await mask({ t: text(written(value), [], Infinity) }, { store, hmacKey })) as { t: string };
+const spoken = (value: string) => writtenAll([value])[0];
+const masked = async (value: string, read = spoken) => (await mask({ t: text(read(value), [], Infinity) }, { store, hmacKey })) as { t: string };
 const KIND = /\[([A-Z]+)_\w{6}\]/g;
 
 // Hiding and leaving pull in opposite ways: every change of a pattern goes through both halves of this table.
-describe("a stranger's number", () => {
+describe("a stranger's number in a call", () => {
   it.each([
     ["mój numer to 601, 602, 603", "mój numer to [TELEFON]"],
     ["6 0 1 6 0 2 6 0 3", "[TELEFON]"],
@@ -19,10 +20,16 @@ describe("a stranger's number", () => {
     ["601,602,603", "[TELEFON]"],
     ["sześćset, sto, dwieście", "[TELEFON]"],
     ["601 - 602 - 603", "[TELEFON]"],
-    ["60 16 02 60 3", "[TELEFON]"],
-    ["60, 16, 02, 60, 3", "[TELEFON]"],
+    ["60, 160, 26, 03", "[TELEFON]"],
+    ["601, 60, 26, 03", "[TELEFON]"],
+    ["48, 601, 602, 603", "[TELEFON]"],
+    ["mój numer 60, 16, 02, 60, 3", "mój numer [TELEFON]"],
+    ["tel. 601, 602, 603, 500 zł", "tel. [TELEFON], 500 zł"],
+    ["512 340, 780", "[TELEFON]"],
+    ["pięćset dwanaście trzysta czterdzieści, siedemset osiemdziesiąt", "[TELEFON]"],
+    ["za dwa dni sześćset jeden sześćset dwa sześćset trzy", "za dwa dni [TELEFON]"],
+    ["sześćset jeden sześćset dwa sześćset trzy dni robocze", "[TELEFON] dni robocze"],
     ["601 602, 603", "[TELEFON]"],
-    ["601, 602, 603, 2 razy dzwonić", "[TELEFON], 2 razy dzwonić"],
     ["601 602 603, 500 zł", "[TELEFON], 500 zł"],
     ["o 17:30, 601, 602, 603", "o 17:30, [TELEFON]"],
     ["my number is 601, 602, 603", "my number is [TELEFON]"],
@@ -53,6 +60,22 @@ describe("a stranger's number", () => {
     ["PESEL czterdzieści cztery, zero pięć, czternaście, zero trzynaście, pięćdziesiąt dziewięć", "PESEL [PESEL]"],
   ])("%s", async (said, shown) => {
     expect((await masked(said)).t.replace(KIND, "[$1]")).toBe(shown);
+  });
+
+  it.each([
+    ["tel. 601, 602, 603", "tel. [TELEFON]"],
+    ["Mój numer to: 601, 602, 603", "Mój numer to: [TELEFON]"],
+    ["nr tel: 22, 123, 45, 67", "nr tel: [TELEFON]"],
+    ["komórka 601,602,603, po 17", "komórka [TELEFON], po 17"],
+    ["Zadzwoń pod 6, 0, 1, 6, 0, 2, 6, 0, 3", "Zadzwoń pod [TELEFON]"],
+    ["call me at 601, 602, 603", "call me at [TELEFON]"],
+    ["PESEL: 44, 05, 14, 01, 359", "PESEL: [PESEL]"],
+    ["6 0 1 6 0 2 6 0 3", "[TELEFON]"],
+    ["601 - 602 - 603", "[TELEFON]"],
+    ["PESEL 4405 1401 359", "PESEL [PESEL]"],
+    ["sześćset dwa, sto dwadzieścia trzy, czterysta pięćdziesiąt sześć", "[TELEFON]"],
+  ])("is hidden in a written text too: %s", async (typed, shown) => {
+    expect((await masked(typed, written)).t.replace(KIND, "[$1]")).toBe(shown);
   });
 
   it("gets the token of the written one", async () => {
@@ -113,8 +136,35 @@ describe("a stranger's number", () => {
     "Meet me at the office. Dot was there, at noon.",
     "kropka nad i, a małpa w zoo",
     "",
-  ])("stays: %s", (said) => {
-    expect(written(said)).toBe(said);
+    "Leady z ostatnich 7 dni: 5, 3, 12, 8, 10, 7, 4.",
+    "Leads by day: 3, 5, 3, 8, 12, 4, 7, 6, 9, 11, 8, 5",
+    "CPL dzień po dniu: 45, 52, 48, 61, 9",
+    "Metraże: 45, 60, 72, 88, 5",
+    "Wizyty o 5-7, 8-12, 14-16",
+    "Free slots: 5, 7, 12, 14, 19, 8 May",
+    "60, 16, 02, 60, 3",
+    "601, 602, 603, 604",
+    "one hundred twenty, one hundred ten, one hundred forty square feet",
+    "twelve, fifteen, nine, twenty, eighteen feet",
+  ])("stays, said or typed: %s", (said) => {
+    expect([written(said), spoken(said)]).toEqual([said, said]);
+  });
+
+  it.each(["Kliknięcia: 531, 480, 612", "Zamówienie 501, 502, 503 gotowe", "Faktury 601, 602, 603", "Clicks: 531, 480, 612", "Oceny: 5, 3, 4, 5, 2, 5, 4, 4, 5"])("stays where it was typed: %s", (typed) => {
+    expect(written(typed)).toBe(typed);
+  });
+
+  it("no list of results by day is taken for a phone in a written text", async () => {
+    // The same lists at every run.
+    let seed = 36;
+    const random = (from: number, to: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return from + (Math.floor(seed / 65_536) % (to - from + 1));
+    };
+    for (const [length, from, to] of [[7, 1, 20], [14, 1, 20], [30, 1, 20], [7, 300, 900]]) {
+      const lists = Array.from({ length: 1_000 }, () => Array.from({ length }, () => random(from, to)).join(", "));
+      expect(lists.filter((list) => written(`Leady: ${list}.`) !== `Leady: ${list}.`)).toEqual([]);
+    }
   });
 });
 
@@ -166,14 +216,18 @@ it("a number begun in one text ends in it, and nobody's words are taken for a pa
   expect(writtenAll(["sześćset dwa sto", "", "dwadzieścia trzy czterysta pięćdziesiąt sześć"])).toEqual(["602 123 456", "", ""]);
   const apart = ["mój numer to 601 602", "tak, słucham", "603"];
   expect(writtenAll(apart)).toEqual(apart);
+  const offers = ["Dam trzysta", "pięćset", "czterysta i umowa"];
+  expect(writtenAll(offers)).toEqual(offers);
+  expect(writtenAll(["5", "601, 602, 603"])).toEqual(["5", "601 602 603"]);
+  expect(writtenAll(["sześćset", "sto", "dwieście"], knownOf([{ phone: "600 100 200" }]))).toEqual(["600 100 200", "", ""]);
   expect(writtenAll(["a\ue000b", "c"])).toEqual(["ab", "c"]);
   expect(writtenAll([])).toEqual([]);
 });
 
 it("takes a long hostile text in its stride", () => {
-  for (const piece of ["dwa, ", "a kropka ", "małpa ", "sto kropka ", "dwa małpa wp kropka pl ", "12 ", "double ", "one hundred ", "sto dwadzieścia trzy yyy, ", "1,", "1.1.", "6 i ", "600 100 ", "lipowa numer ", "j ", "jan "]) {
+  for (const piece of ["dwa, ", "a kropka ", "małpa ", "sto kropka ", "dwa małpa wp kropka pl ", "12 ", "double ", "one hundred ", "sto dwadzieścia trzy yyy, ", "1,", "1.1.", "6 i ", "600 100 ", "lipowa numer ", "j ", "jan ", "1", "sto, "]) {
     const start = performance.now();
-    written(piece.repeat(30_000), knownOf([{ phone: "600 100 200", address: "Lipowa 7" }]));
+    writtenAll([piece.repeat(150_000 / piece.length)], knownOf([{ phone: "600 100 200", address: "Lipowa 7" }]));
     expect([piece, performance.now() - start < 2_000]).toEqual([piece, true]);
   }
-});
+}, 20_000);
