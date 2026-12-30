@@ -93,6 +93,27 @@ function iban(value: string) {
   return rest === 1;
 }
 
+/** How much of a match of `IBAN` is the longest valid number, 0 for none: read once, a text full of beginnings is a stranger's. */
+function ibanIn(match: string) {
+  const valueAt = (i: number) => {
+    const code = match.charCodeAt(i);
+    return code <= 57 ? code - 48 : (code | 32) - 87;
+  };
+  // The first four characters count last, as six digits.
+  const start = valueAt(0) * 10_000 + valueAt(1) * 100 + valueAt(2) * 10 + valueAt(3);
+  let rest = 0;
+  let length = 4;
+  let found = 0;
+  for (let i = 4; i < match.length; i += 1) {
+    if (match[i] === " " || match[i] === "-") continue;
+    const value = valueAt(i);
+    rest = (rest * (value > 9 ? 100 : 10) + value) % 97;
+    length += 1;
+    if (length >= 15 && (rest * 1_000_000 + start) % 97 === 1) found = i + 1;
+  }
+  return found;
+}
+
 /** `of`: the subject it was recognised by; undefined for a pattern, which may be anyone's. */
 type Hit = { start: number; end: number; kind: Kind; value: string; of?: string; /** Several people it may mean. */ any?: string[] };
 
@@ -137,13 +158,8 @@ function patterns(source: string): Hit[] {
     // "UM12 GB82 …": what looks like a start may be another word, with the number behind it.
     ibans.lastIndex = m.index + 4;
     // The match may run into the next word: the longest valid beginning is the number.
-    for (let end = m[0].length; end >= 15; end -= 1) {
-      const value = m[0].slice(0, end);
-      if (/[A-Z0-9]$/i.test(value) && iban(value.replace(/[ -]/g, "").toUpperCase())) {
-        add("IBAN", m.index, value);
-        break;
-      }
-    }
+    const end = ibanIn(m[0]);
+    if (end) add("IBAN", m.index, m[0].slice(0, end));
   }
   for (const m of source.matchAll(NRB)) if (iban(`PL${digitsOf(m[0])}`)) add("IBAN", m.index, m[0]);
   for (const m of source.matchAll(PESEL)) if (pesel(digitsOf(m[0]))) add("PESEL", m.index, m[0]);
