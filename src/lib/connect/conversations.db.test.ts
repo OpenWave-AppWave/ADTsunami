@@ -1,19 +1,22 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ad, adAccount, campaign, campaignChatTurn, lead, leadEvent, leadRecording, managerRecommendation, managerRun, mcpRead, oauthGrant, type RecordingSegment, session } from "@/db/schema";
 import { createKey, listKeys } from "@/lib/connect/keys";
 import { mcp } from "@/lib/connect/mcp";
+import { leadSubjects, peopleOf } from "@/lib/connect/people";
 import { cleanUpReads, countRead } from "@/lib/connect/reads";
 import { db } from "@/lib/db";
 import { eraseLead } from "@/lib/leads";
 import { planDay } from "@/lib/manager/settings";
 import { listGrants } from "@/lib/oauth-grants";
+import { decodeCursor, encodeCursor } from "@/lib/ocean/rest";
 import { createMember } from "@/lib/team";
 
 // Feature 036: what assistants read of conversations, "Ask AI" and the plan.
 
-type Value = Record<string, unknown> & { items: Record<string, unknown>[]; nextCursor: string | null; error?: { code: string; fields?: string[] } };
+type Value = Record<string, unknown> & { turns: { speaker: number | null; text: string }[]; items: Record<string, unknown>[]; nextCursor: string | null; error?: { code: string; fields?: string[] } };
 const call = async (key: string, name: string, args: object = {}) => {
   const response = await mcp.handle(
     new Request("http://localhost/api/mcp", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }),
@@ -72,9 +75,13 @@ const addRecording = async (leadId: string, transcript: string | null, at = days
 const addQuestion = (question: string, answer: string, extra: Partial<typeof campaignChatTurn.$inferInsert> = {}) =>
   db.insert(campaignChatTurn).values({ id: randomUUID(), chatId: randomUUID(), campaignId: CAMPAIGN, since: "2026-12-01", until: "2026-12-30", question, hidden: false, locale: "pl", model: "anthropic:claude@opus-5.6", state: "done", answer, createdById: bogna.id, accessEnds: 0, finishedAt: new Date(), ...extra });
 const recommendation = (extra: Partial<typeof managerRecommendation.$inferInsert> = {}) =>
-  db.insert(managerRecommendation).values({ adAccountId: ACCOUNT, planDate: planDay().date, kind: "cut_budget", level: "campaign", objectId: CAMPAIGN, objectName: "Spring", snapshot: { currency: "PLN", target: 50, basis: "target", spend: 412.5, leads: 3, cpl: 137.5, window: 14, reasons: ["cpl_high"], writable: true }, proposed: { type: "budget", objectType: "campaign", before: 100, after: 80 }, priority: 1, ...extra });
+  db.insert(managerRecommendation).values({ adAccountId: ACCOUNT, planDate: planDay().date, kind: "cut_budget", level: "campaign", objectId: CAMPAIGN, objectName: "Spring", snapshot: { currency: "PLN", target: 50, basis: "target", spend: 412.5, leads: 0, cpl: null, frequency: null, window: 14, reasons: ["cpl_high"], writable: true }, proposed: { type: "budget", objectType: "campaign", before: 100, after: 80 }, priority: 1, ...extra });
 
+/** What a part of a transcript says, without who said it. */
+const saidIn = (value: Value) => value.turns.map((turn) => turn.text).join("|");
 const SECRETS = ["Łucja", "Lucja", "lucja", "Wrońsk", "wronsk", "600 100 200", "600100200", "sześćset", "dwieście", "małpa", "klient.example", "Lipow", "Damian", "Lisow", "damian", "44051401359", "601 602 603", "Bogna", "Opiekun", ".mp3"];
+
+const shownTurns = async (id: string) => (await call(ours, "get_transcript", { id })).value.turns.map((turn) => [turn.speaker, turn.text.replace(/_\w{6}\]/g, "]")]);
 
 describe("people's data", () => {
   it("stands in no answer of any tool, also said in words (SC-002)", async () => {
@@ -96,18 +103,18 @@ describe("people's data", () => {
     // One value, one token, however it was written and in every tool.
     const { value: whole } = await call(ours, "get_lead", { id: row.id });
     const { value: transcript } = await call(ours, "get_transcript", { id: recording.id });
-    expect(transcript.text).toContain(`mój numer to ${whole.phone}, a mail ${whole.email}`);
+    expect(saidIn(transcript)).toContain(`mój numer to ${whole.phone}, a mail ${whole.email}`);
     expect((whole.answers as { answer: string }[])[1].answer).toBe(`dzwonić: ${whole.phone}`);
     const { items } = (await call(ours, "list_conversations")).value;
     expect(items.map((i) => i.kind).sort()).toEqual(["contact", "note", "recording"]);
-    for (const text of [items.find((i) => i.kind === "recording")?.summary, items.find((i) => i.kind === "note")?.text]) expect(text).toBe(transcript.text);
+    for (const text of [items.find((i) => i.kind === "recording")?.summary, items.find((i) => i.kind === "note")?.text]) expect(text).toBe(saidIn(transcript));
   });
 
   it("cannot be confirmed by guessing: no field of a new tool takes a word, a token or a name", async () => {
     const row = await addLead();
     await addNote(row.id, "Łucja Wrońska, 600 100 200, lucja@klient.example");
     const token = (await call(ours, "find_leads")).value.items[0].name as string;
-    const fields = { list_conversations: ["since", "until", "adAccountId", "campaignId", "stage", "kinds", "cursor", "limit"], get_transcript: ["id", "part"], list_campaign_questions: ["campaignId", "cursor", "limit"], get_manager_plan: ["adAccountId"] };
+    const fields = { list_conversations: ["since", "until", "adAccountId", "campaignId", "stage", "kinds", "cursor", "limit"], get_lead: ["id"], get_transcript: ["id", "part", "version"], list_campaign_questions: ["campaignId", "cursor", "limit"], get_manager_plan: ["adAccountId"] };
     const shape = (raw: string) => raw.replace(/"fields\\":\[[^\]]*\]/, "");
     for (const [name, known] of Object.entries(fields)) {
       for (const field of [...known, "q", "query", "text", "name", "email", "phone"]) {
@@ -134,9 +141,10 @@ describe("people's data", () => {
       const first = (await call(ours, "get_transcript", { id: recording.id })).value;
       const second = (await call(ours, "get_transcript", { id: recording.id, part: 2 })).value;
       expect(first.parts).toBe(2);
-      const all = `${first.text}${second.text}`;
+      const all = `${saidIn(first)}${saidIn(second)}`;
+      expect(second.version).toBe(first.version);
       expect(all).toMatch(/ \[TELEFON_\w{6}\] i dalej \[EMAIL_\w{6}\] potem /);
-      for (const part of [first, second]) expect(String(part.text)).not.toMatch(/600|100|200|\[[A-Z]+_?\w*$|^\w*\]/);
+      for (const part of [first, second]) expect(saidIn(part)).not.toMatch(/600|100|200|\[[A-Z]+_?\w*$|^\w*\]/);
       expect((await call(ours, "get_transcript", { id: recording.id, part: 3 })).value).toEqual({ error: { code: "no_such_part" } });
     }
     for (const before of [1_985, 1_992, 1_999]) await addNote(row.id, `${"x".repeat(before)} 600 100 200 koniec`);
@@ -151,8 +159,59 @@ describe("people's data", () => {
     const segment = (speaker: number | null, text: string): RecordingSegment => ({ speaker, start: 0, end: 1, text });
     const row = await addLead({ phone: null });
     const recording = await addRecording(row.id, "x", undefined, { segments: [segment(1, "Proszę o numer"), segment(2, "sześćset dwa, sto dwadzieścia trzy,"), segment(2, "czterysta pięćdziesiąt sześć")] });
-    expect(String((await call(ours, "get_transcript", { id: recording.id })).value.text).replace(/_\w{6}\]/, "]")).toBe("Speaker 1: Proszę o numer\nSpeaker 2: [TELEFON]");
+    expect(await shownTurns(recording.id)).toEqual([[1, "Proszę o numer"], [2, "[TELEFON]"]]);
   });
+
+  it("is hidden where a number goes on in the next turn or the next line of a list, and the turns stay who said them", async () => {
+    const row = await addLead();
+    const turns = (list: [number | null, string][]) => ({ segments: list.map(([speaker, text]): RecordingSegment => ({ speaker, start: 0, end: 1, text })) });
+    const first = await addRecording(row.id, "x", undefined, turns([[1, "mój numer to 601 602"], [2, "603 dziękuję"], [null, "sześćset sto"], [1, "dwieście"], [2, "Speaker 1: 600\n\nSpeaker 2: Zgadzam się"], [null, "Speaker 2: tak"]]));
+    expect(await shownTurns(first.id)).toEqual([[1, "mój numer to [TELEFON]"], [2, "dziękuję"], [null, "[TELEFON]"], [2, "Speaker 1: 600 Speaker 2: Zgadzam się"], [null, "Speaker 2: tak"]]);
+    await addRecording(row.id, "x", undefined, { summary: { summary: "Rozmowa", agreements: ["numer 601", "602 603", "faktura"], nextSteps: ["dzwonić 600 100", "200"] } });
+    const shown = (await call(ours, "get_lead", { id: row.id })).raw;
+    for (const piece of ["602 603", "600 100"]) expect([piece, shown.includes(piece)]).toEqual([piece, false]);
+    expect((await call(ours, "list_conversations", { kinds: ["recording"] })).value.items.find((i) => (i.agreements as string[]).length)).toMatchObject({ agreements: [expect.stringMatching(/^numer \[TELEFON_\w{6}\]$/), "faktura"], nextSteps: [expect.stringMatching(/^dzwonić \[TELEFON_/)] });
+  });
+
+  it("is hidden however the lead's own phone and street are said", async () => {
+    const row = await addLead();
+    const { value } = await call(ours, "get_lead", { id: row.id });
+    const [phone, street] = [value.phone as string, (value.answers as { answer: string }[])[0].answer];
+    const said = { "jeden sześćset sto dwieście": `jeden ${phone}`, "sześćset, potem sto dwieście złotych": `${phone} złotych`, "600 i 100 i 200": phone, "na Lipowej siedem": `na ${street}`, "Lipowa numer 7": street };
+    for (const [text, shown] of Object.entries(said)) {
+      const recording = await addRecording(row.id, text);
+      expect([text, saidIn((await call(ours, "get_transcript", { id: recording.id })).value)]).toEqual([text, shown]);
+    }
+  });
+
+  // A known gap: contract K25 leaves what was typed about others in their records.
+  it("of an erased lead: phone and email stay hidden in the texts of another, the name does not", async () => {
+    const row = await addLead();
+    const other = await addLead({ fullName: "Damian Lisowski", email: "damian@klient.example", phone: "600 100 200" });
+    const recording = await addRecording(row.id, "Mąż Damian Lisowski, 600 100 200, damian@klient.example");
+    const shown = async () => saidIn((await call(ours, "get_transcript", { id: recording.id })).value).replace(/_\w{6}\]/g, "]");
+    expect(await shown()).toBe("Mąż [OSOBA], [TELEFON], [EMAIL]");
+    expect(await eraseLead(other.id, bogna.id)).toEqual({ ok: true });
+    expect(await shown()).toBe("Mąż Damian Lisowski, [TELEFON], [EMAIL]");
+  });
+
+  it("is looked for within a bound that forms cannot raise: the longest answers go first, never the lead's contact", () => {
+    const answer = (question: string, value: string) => ({ key: question, question, answer: value });
+    const long = (word: string, i: number) => `${word} ${"słowo ".repeat(200)}${i}`;
+    const names = Array.from({ length: 45 }, (_, i) => answer("Imię i nazwisko", `${"Zofia Anna Maria ".repeat(15)}${i}`));
+    const person = { id: randomUUID(), name: "Łucja Wrońska", email: "lucja@klient.example", phone: "600 100 200" };
+    const others = Array.from({ length: 20 }, (_, i) => ({ ...person, id: randomUUID(), name: "Damian ".repeat(70), phone: `600 100 2${10 + i}` }));
+    const { subjects } = peopleOf({ ...person, answers: [answer("street address", long("ul.", 1)), answer("street address", long("al.", 2)), ...names, answer("street address", "ul. Krótka 1"), answer("Telefon", "601 602 603")] }, others, [{ id: "member:1", name: "Bogna" }]);
+    expect(subjects[0]).toMatchObject({ name: person.name, email: person.email, phone: person.phone });
+    expect(subjects.filter((s) => s.phone)).toHaveLength(22);
+    expect(subjects.map((s) => s.address).filter(Boolean)).toEqual([]);
+    expect(subjects.at(-1)?.name).toBe("Bogna");
+    expect(JSON.stringify(subjects.map(({ name, address }) => [name, address])).length).toBeLessThan(6_000);
+    // An ordinary form is looked for whole.
+    const usual = [answer("street address", "ul. Lipowa 7"), answer("nazwa firmy", "Usługi Wrońska"), answer("Imię", "Łucja"), answer("q1", "Damian Lisowski")];
+    expect(peopleOf({ ...person, answers: usual }, [], []).subjects).toEqual(leadSubjects({ ...person, answers: usual }));
+  });
+
 });
 
 describe("list_conversations", () => {
@@ -179,6 +238,12 @@ describe("list_conversations", () => {
     const day = contact.createdAt.toLocaleDateString("sv", { timeZone: "Europe/Warsaw" });
     expect(await ids({ since: day, until: day })).toEqual([contact.id]);
     expect((await call(ours, "list_conversations", { since: day })).value).toEqual({ error: { code: "invalid_query" } });
+    for (const at of ["2026-99-99 10:00:00", "2026-02-31 10:00:00", "0000-01-01 10:00:00"]) expect([at, (await call(ours, "list_conversations", { cursor: encodeCursor({ at, id: note.id, since: day, until: day }) })).value.error?.code]).toEqual([at, "invalid_cursor"]);
+    // A next page stays in the period of the first, whatever day it is by then.
+    const before = encodeCursor({ at: "2099-01-01 10:00:00", id: note.id, since: day, until: day });
+    expect(await ids({ cursor: before })).toEqual([contact.id]);
+    const first = (await call(ours, "list_conversations", { limit: 1 })).value;
+    expect(decodeCursor(first.nextCursor as string, z.object({ since: z.string(), until: z.string() }))).toEqual({ since: first.since, until: first.until });
   });
 
   it("pages without gaps or repeats, also through one same time and past what was erased meanwhile", async () => {
@@ -220,6 +285,21 @@ describe("list_conversations", () => {
     expect([first.items.length + second.items.length, second.nextCursor]).toEqual([12, null]);
   });
 
+  it("ends a page early also when the forms of its leads would hold everybody up", async () => {
+    const answers = Array.from({ length: 50 }, (_, i) => ({ key: `q${i}`, question: "street address", answer: `Długa ${i + 1}, ${"Miasto ".repeat(12)}` }));
+    for (let i = 0; i < 10; i += 1) await addNote((await addLead({ answers, email: null, phone: null })).id, `Notatka ${i}`, daysAgo(1 + i / 10));
+    const seen: unknown[] = [];
+    let cursor: string | null = null;
+    do {
+      const { value }: { value: Value } = await call(ours, "list_conversations", cursor ? { cursor } : {});
+      expect(value.items.length).toBeGreaterThan(0);
+      expect(value.items.length).toBeLessThan(6);
+      seen.push(...value.items.map((i) => i.text));
+      cursor = value.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(Array.from({ length: 10 }, (_, i) => `Notatka ${i}`));
+  });
+
   it("gives nothing of erased leads, leads not known to be ours and recordings without a finished transcript", async () => {
     const row = await addLead();
     const stranger = await addLead({ adAccountId: null });
@@ -232,7 +312,7 @@ describe("list_conversations", () => {
     expect(((await call(ours, "get_lead", { id: row.id })).value.recordings as { id: string }[]).map((r) => r.id)).toEqual([mine.id]);
     const missing = { error: { code: "not_found" } };
     for (const id of [hidden.id, waiting.id, half.id, randomUUID()]) expect((await call(ours, "get_transcript", { id })).value).toEqual(missing);
-    expect((await call(ours, "get_transcript", { id: mine.id })).value.text).toBe("Dzień dobry");
+    expect((await call(ours, "get_transcript", { id: mine.id })).value.turns).toEqual([{ speaker: null, text: "Dzień dobry" }]);
     // Marked as erased with everything still there: the state of the lead decides.
     await db.update(lead).set({ erasedAt: new Date() }).where(eq(lead.id, row.id));
     expect((await call(ours, "get_transcript", { id: mine.id })).value).toEqual(missing);
@@ -255,6 +335,25 @@ it("get_lead keeps the newest whole and says how many older entries it left out"
   expect(value.olderLeftOut).toBeGreaterThan(0);
   expect(history.at(-1)?.text).toBe(`119 ${long}`);
   expect(history[0].text.split(" ")[0]).toBe(String(value.olderLeftOut));
+});
+
+it("get_lead answers also when the form is full of signs that take twice their room", async () => {
+  const row = await addLead({ answers: Array.from({ length: 50 }, (_, i) => ({ key: `q${i}`, question: `Uwagi do ogrodu ${i}`, answer: '"'.repeat(2_000) })) });
+  await addNote(row.id, "Notatka");
+  const { value } = await call(ours, "get_lead", { id: row.id });
+  expect(value.error).toBeUndefined();
+  expect((value.answers as { answer: string; cut?: boolean }[]).map((a) => [a.answer.length > 400, a.cut])).toEqual(Array(50).fill([true, true]));
+  expect([(value.history as unknown[]).length, value.olderLeftOut]).toEqual([1, 0]);
+});
+
+it("get_transcript says when its parts were cut anew, for the names to hide are others", async () => {
+  const row = await addLead();
+  const recording = await addRecording(row.id, "Kowalska chce ogród. ".repeat(1_500));
+  const { version } = (await call(ours, "get_transcript", { id: recording.id })).value;
+  expect((await call(ours, "get_transcript", { id: recording.id, part: 2, version })).value).toMatchObject({ part: 2, version });
+  await db.update(lead).set({ fullName: "Ola Kowalska" }).where(eq(lead.id, row.id));
+  expect((await call(ours, "get_transcript", { id: recording.id, part: 2, version })).value).toEqual({ error: { code: "transcript_changed" } });
+  expect((await call(ours, "get_transcript", { id: recording.id, part: 2 })).value.version).not.toBe(version);
 });
 
 describe("Ask AI and the plan", () => {
@@ -280,7 +379,7 @@ describe("Ask AI and the plan", () => {
     const { raw, value } = await call(ours, "get_manager_plan");
     for (const never of [open.id, "/leads", "href", "writable", "Nieśledzone"]) expect([never, raw.includes(never)]).toEqual([never, false]);
     expect(value.plans).toEqual([{ adAccountId: ACCOUNT, name: "Garden", currency: "PLN", planDate: planDay().date, focus: "Taniej niż wczoraj" }]);
-    expect(value.items.find((i) => i.state === "open")).toEqual({ adAccountId: ACCOUNT, planDate: planDay().date, kind: "cut_budget", state: "open", object: { id: CAMPAIGN, type: "campaign", name: "Spring" }, currency: "PLN", replaces: null, action: { type: "change_daily_budget", beforeMinor: 10_000, afterMinor: 8_000 }, figures: { targetMinor: 5_000, spendMinor: 41_250, cplMinor: 13_750, basis: "target", leads: 3, reasons: ["cpl_high"], windowDays: 14 }, explanation: "Drogo", decidedAt: null, decidedBy: null, dismissReason: null });
+    expect(value.items.find((i) => i.state === "open")).toEqual({ adAccountId: ACCOUNT, planDate: planDay().date, kind: "cut_budget", state: "open", object: { id: CAMPAIGN, type: "campaign", name: "Spring" }, currency: "PLN", replaces: null, action: { type: "change_daily_budget", beforeMinor: 10_000, afterMinor: 8_000 }, figures: { targetMinor: 5_000, spendMinor: 41_250, cplMinor: null, basis: "target", leads: 0, frequency: null, reasons: ["cpl_high"], windowDays: 14 }, explanation: "Drogo", decidedAt: null, decidedBy: null, dismissReason: null });
     expect(value.items.find((i) => i.state === "dismissed")).toMatchObject({ action: { type: "advice" }, dismissReason: "Nie teraz", decidedBy: expect.stringMatching(/^\[OSOBA_/) });
     expect((await call(ours, "get_manager_plan", { adAccountId: UNTRACKED })).value).toEqual({ error: { code: "not_found" } });
   });
@@ -291,8 +390,12 @@ describe("limits and the count", () => {
     const [ala, ola] = [await member("Ala Pierwsza"), await member("Ola Druga")];
     const keys = [await ala.key("Claude"), await ala.key("ChatGPT")];
     const id = randomUUID();
-    for (const [tool, args, limit] of [["get_transcript", { id }, 60], ["list_conversations", {}, 120]] as const) {
-      for (let i = 0; i < limit; i += 1) expect((await call(keys[i % 2], tool, args)).value.error?.code).not.toBe("too_many_requests");
+    for (const [tool, args, limit] of [["get_transcript", { id }, 60], ["list_conversations", {}, 120], ["get_lead", { id }, 300]] as const) {
+      for (let i = 0; i < limit; i += 1) {
+        // A key has a limit of a minute of its own.
+        if (i && i % 200 === 0) keys.splice(0, 2, await ala.key("Claude"), await ala.key("ChatGPT"));
+        expect((await call(keys[i % 2], tool, args)).value.error?.code).not.toBe("too_many_requests");
+      }
       for (const key of keys) expect((await call(key, tool, args)).value).toEqual({ error: { code: "too_many_requests" } });
       expect((await call(await ola.key("Claude"), tool, args)).value.error?.code).not.toBe("too_many_requests");
       // Its other tools go on, with keys that are not at their own limit of a minute.
@@ -308,13 +411,15 @@ describe("limits and the count", () => {
     await call(ours, "get_transcript", { id: recording.id });
     await call(ours, "get_transcript", { id: recording.id, part: 2 });
     await call(ours, "get_transcript", { id: randomUUID() });
+    await db.insert(leadEvent).values({ leadId: row.id, type: "stage", fromValue: "new", toValue: "contacted" });
+    await call(ours, "get_lead", { id: row.id });
     await call(ours, "list_campaign_questions");
     await call(ours, "get_manager_plan");
     const rows = await db.select().from(mcpRead).orderBy(mcpRead.tool);
-    expect(rows.map((r) => [r.tool, r.calls, r.items])).toEqual([["get_manager_plan", 1, 0], ["get_transcript", 2, 1], ["list_campaign_questions", 1, 0], ["list_conversations", 3, 6]]);
-    expect(rows[0]).toEqual({ day: new Date().toISOString().slice(0, 10), principalId: expect.any(String), principalName: "Test", memberId: bogna.id, tool: "get_manager_plan", calls: 1, items: 0, lastAt: expect.any(Date) });
+    expect(rows.map((r) => [r.tool, r.calls, r.items])).toEqual([["get_lead", 1, 2], ["get_manager_plan", 1, 0], ["get_transcript", 2, 1], ["list_campaign_questions", 1, 0], ["list_conversations", 3, 6]]);
+    expect(rows[1]).toEqual({ day: new Date().toISOString().slice(0, 10), principalId: expect.any(String), principalName: "Test", memberId: bogna.id, tool: "get_manager_plan", calls: 1, items: 0, lastAt: expect.any(Date) });
     const [mine] = await listKeys();
-    expect(mine).toMatchObject({ id: rows[0].principalId, conversationsRead: 7, widenedAt: null });
+    expect(mine).toMatchObject({ id: rows[0].principalId, conversationsRead: 9, widenedAt: null });
   });
 
   it("shows the last 7 days beside a key and a sign-in, and forgets after 180", async () => {

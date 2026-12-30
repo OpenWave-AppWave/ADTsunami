@@ -21,7 +21,7 @@ export async function countRead({ id, name, memberId }: Reader, tool: string, it
 
 /** How many conversations a key or a sign-in read over the last 7 days, today included. */
 export const conversationsRead = (principalId: SQL | { getSQL(): SQL }) =>
-  sql`(select coalesce(sum(r.items), 0) from mcp_read r where r.principal_id = ${principalId} and r.tool in ('list_conversations', 'get_transcript') and r.day > (now() at time zone 'UTC')::date - ${SHOWN_DAYS}::int)`.mapWith(Number);
+  sql`(select coalesce(sum(r.items), 0) from mcp_read r where r.principal_id = ${principalId} and r.tool in ('list_conversations', 'get_transcript', 'get_lead') and r.day > (now() at time zone 'UTC')::date - ${SHOWN_DAYS}::int)`.mapWith(Number);
 
 /** Daily, in the worker. */
 export const cleanUpReads = (now = new Date()) => db.delete(mcpRead).where(lt(mcpRead.day, new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10)));

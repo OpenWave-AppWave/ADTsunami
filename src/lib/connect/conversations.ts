@@ -2,10 +2,8 @@ import { and, desc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { ad, campaign, type CONTACT_KINDS, lead, type LEAD_STAGES, type LeadAnswer, leadRecording } from "@/db/schema";
 import { db } from "@/lib/db";
 import { resolved } from "@/lib/leads";
-import type { Subject } from "@/lib/ocean/pii";
 import { DEFAULT_TEAM_TIME_ZONE } from "@/lib/report-period";
 import type { Tx } from "@/lib/team";
-import { leadSubjects, writtenAnswers } from "./people";
 
 // Feature 036: conversations for the team's assistants: recordings, notes and logged contacts. Texts leave this file as they
 // are in the database: `mcp.ts` masks them. The file name of a recording and its sound never do (SR-005).
@@ -51,7 +49,7 @@ type Row = {
 };
 
 /**
- * One page, newest first, with the subjects of each lead on it. A day is one of the team's time zone.
+ * One page, newest first, with the people of each lead on it. A day is one of the team's time zone.
  * shortcut: `lead_event` has no index by time alone, so the period's rows are found by a scan; add one at about 1M rows.
  */
 export function conversationList(f: ConversationFilters, after: Position | null, limit: number) {
@@ -76,7 +74,7 @@ export function conversationList(f: ConversationFilters, after: Position | null,
         ${lead.id} as lead_id, ${lead.stage} as stage, ${lead.adAccountId} as ad_account_id, ${lead.campaignId} as campaign_id, coalesce(${campaign.name}, ${ad.campaignName}) as campaign_name, ${lead.adId} as ad_id, ${ad.name} as ad_name
       from (${sql.join(sources, sql` union all `)}) c join ${lead} on ${lead.id} = c.lead_id left join ${ad} on ${ad.id} = ${lead.adId} left join ${campaign} on ${campaign.id} = ${lead.campaignId}
       where ${where} order by c.created_at desc, c.id desc limit ${limit}`);
-    return { rows, subjects: await subjectsOf(tx, [...new Set(rows.map((r) => r.lead_id))]) };
+    return { rows, leads: await contactsOf(tx, [...new Set(rows.map((r) => r.lead_id))]) };
   });
 }
 
@@ -89,23 +87,23 @@ export function transcriptOf(id: string) {
       .innerJoin(lead, eq(lead.id, leadRecording.leadId))
       .where(and(eq(leadRecording.id, id), readable, finished));
     if (!row) return null;
-    return { ...row, turns: turnsOf(row.transcript ?? "", row.segments), subjects: (await subjectsOf(tx, [row.leadId])).get(row.leadId) ?? [] };
+    return { ...row, turns: turnsOf(row.transcript ?? "", row.segments), ...((await contactsOf(tx, [row.leadId])).get(row.leadId) as Contacts) };
   });
 }
 
-/** What each speaker said without a break: a number read out in two breaths must be one text. */
+/** On one line each, so that nothing said looks like the next turn. What a speaker said without a break stands together: a number read out in two breaths must be one text. */
 export function turnsOf(transcript: string, segments: { speaker: number | null; text: string }[] | null): { speaker: number | null; text: string }[] {
-  if (!segments?.some((s) => s.speaker !== null)) return [{ speaker: null, text: transcript }];
+  if (!segments?.some((s) => s.speaker !== null)) return [{ speaker: null, text: transcript.replace(/\s+/g, " ").trim() }];
   const turns: { speaker: number | null; texts: string[] }[] = [];
   for (const { speaker, text } of segments) {
     const last = turns.at(-1);
     if (last?.speaker === speaker) last.texts.push(text);
     else turns.push({ speaker, texts: [text] });
   }
-  return turns.map(({ speaker, texts }) => ({ speaker, text: texts.join(" ") }));
+  return turns.map(({ speaker, texts }) => ({ speaker, text: texts.join(" ").replace(/\s+/g, " ").trim() }));
 }
 
-/** The finished recordings of a lead, newest first, and whose data its texts may hold. */
+/** The finished recordings of a lead, newest first, and the other leads its texts may be about. */
 export function recordingsOf(leadId: string) {
   return reading(async (tx) => ({
     recordings: await tx
@@ -114,11 +112,13 @@ export function recordingsOf(leadId: string) {
       .innerJoin(lead, eq(lead.id, leadRecording.leadId))
       .where(and(eq(leadRecording.leadId, leadId), readable, finished))
       .orderBy(desc(leadRecording.createdAt), desc(leadRecording.id)),
-    subjects: (await subjectsOf(tx, [leadId])).get(leadId) ?? [],
+    others: (await contactsOf(tx, [leadId])).get(leadId)?.others ?? [],
   }));
 }
 
-type Person = { id: string; name: string | null; email: string | null; phone: string | null; answers: LeadAnswer[] };
+type Contact = { id: string; name: string | null; email: string | null; phone: string | null };
+/** A lead, and up to 20 others with its phone or email. Never their answers: anybody can send a form with somebody's phone. */
+export type Contacts = { lead: Contact & { answers: LeadAnswer[] }; others: Contact[] };
 const OTHERS = 20;
 const phoneKey = (phone: string | null) => {
   const digits = phone?.replace(/\D/g, "") ?? "";
@@ -126,27 +126,25 @@ const phoneKey = (phone: string | null) => {
 };
 const emailKey = (email: string | null) => email?.trim().toLowerCase() || null;
 
-/** The people each lead's texts may be about: itself, and up to 20 other leads with its phone or email. */
-async function subjectsOf(tx: Tx, leadIds: string[]): Promise<Map<string, Subject[]>> {
+async function contactsOf(tx: Tx, leadIds: string[]): Promise<Map<string, Contacts>> {
   if (!leadIds.length) return new Map();
-  const columns = sql`l.id, l.full_name as name, l.email, l.phone, l.answers`;
-  const own = (await tx.execute<Person>(sql`select ${columns} from lead l where l.id in (${sql.join(leadIds.map((id) => sql`${id}::uuid`), sql`, `)})`)).rows;
+  const columns = sql`l.id, l.full_name as name, l.email, l.phone`;
+  const own = (await tx.execute<Contacts["lead"]>(sql`select ${columns}, l.answers from lead l where l.id in (${sql.join(leadIds.map((id) => sql`${id}::uuid`), sql`, `)})`)).rows;
   const some = (values: (string | null)[]) => sql`array[${sql.join([...new Set(values.filter((v) => v !== null))].map((v) => sql`${v}`), sql`, `)}]::text[]`;
   // One scan for the whole page; the newest of each phone and email, however many share one.
   const same = (
-    await tx.execute<Person>(sql`
-      select id, name, email, phone, answers from (
+    await tx.execute<Contact>(sql`
+      select id, name, email, phone from (
         select ${columns}, l.created_time, row_number() over (partition by k.phone order by l.created_time desc) as by_phone, row_number() over (partition by k.email order by l.created_time desc) as by_email
         from lead l cross join lateral (select right(regexp_replace(l.phone, '[^0-9]', '', 'g'), 9) as phone, lower(btrim(l.email)) as email) k
         where l.erased_at is null and (k.phone = any(${some(own.map((p) => phoneKey(p.phone)))}) or k.email = any(${some(own.map((p) => emailKey(p.email)))}))
       ) m where by_phone <= ${OTHERS + 1} or by_email <= ${OTHERS + 1} order by created_time desc`)
   ).rows;
-  const subjects = (p: Person) => leadSubjects({ ...p, answers: writtenAnswers(p.answers) });
   return new Map(
     own.map((p) => {
       const [phone, email] = [phoneKey(p.phone), emailKey(p.email)];
       const others = same.filter((o) => o.id !== p.id && ((phone && phoneKey(o.phone) === phone) || (email && emailKey(o.email) === email))).slice(0, OTHERS);
-      return [p.id, [p, ...others].flatMap(subjects)];
+      return [p.id, { lead: p, others }];
     }),
   );
 }

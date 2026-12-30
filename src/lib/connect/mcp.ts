@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { LEAD_STAGES, type LeadAnswer } from "@/db/schema";
 import { listAccounts } from "@/lib/ad-accounts";
@@ -12,12 +13,13 @@ import { decodeCursor, encodeCursor, type Principal } from "@/lib/ocean/rest";
 import { authenticateGrant, oauthPossible, origin } from "@/lib/oauth-grants";
 import { allow, secondsLeft } from "@/lib/rate-limit";
 import { DEFAULT_TEAM_TIME_ZONE, localTime } from "@/lib/report-period";
+import { subjectSize } from "@/lib/subject-bound";
 import { leadList, leadQuery, periodOf, routes, toMinorUnits } from "./api";
-import { CONVERSATION_KINDS, conversationList, reading, recordingsOf, transcriptOf } from "./conversations";
+import { CONVERSATION_KINDS, type Contacts, conversationList, reading, recordingsOf, transcriptOf } from "./conversations";
 import { authenticateKey } from "./keys";
-import { answerFor, leadSubjects, teamSubjects, writtenAnswers } from "./people";
+import { answerFor, type People, peopleOf, teamSubjects, writtenAnswers } from "./people";
 import { countRead, type Reader } from "./reads";
-import { written } from "./spoken";
+import { written, writtenAll } from "./spoken";
 import { tokens } from "./tokens";
 
 // `/api/mcp`: the API's reads as tools for AI clients. Each takes its data from the API route of the same thing, through
@@ -57,7 +59,9 @@ function leadFacts<T extends LeadValue>({ name, email, phone, crmRef, owner, ...
 // ---- Long texts (feature 036)
 
 /** A text of a person or of the AI, whole: what was said aloud is written down first, and it is cut only after it was masked (SR-004). */
-const whole = (value: string | null, subjects: Subject[]) => text(written(value), subjects, Infinity);
+const whole = (value: string | null, { subjects, known }: People) => (value === null ? null : text(written(value, known), subjects, Infinity));
+/** Texts about nobody we know but the team: the plan, and what was asked about campaigns. */
+const ofTeam = (subjects: Subject[]): People => ({ subjects, known: { phones: [], emails: [], streets: [] } });
 /** Everything in it masked now, so that it can be cut and measured; `sealed` passes it on. */
 const masked = async <T>(value: unknown) => (await mask(value, tokens)) as T;
 /** What `masked` made: it holds no value any more, and its tokens must stay as they are. */
@@ -67,10 +71,11 @@ function sealed(value: unknown): unknown {
   return value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sealed(item)])) : value;
 }
 
-/** Where to cut a masked text: at the last `at` of its second half, else at a space, and never inside a token. */
-function cutAt(value: string, max: number, at = " "): number {
+/** Where to cut a masked text: at the last space of its second half, and never inside a token. */
+function cutAt(value: string, max: number): number {
   if (value.length <= max) return value.length;
-  const near = [at, " "].map((sign) => value.lastIndexOf(sign, max - 1) + 1).find((place) => place > max / 2) ?? max;
+  const space = value.lastIndexOf(" ", max - 1) + 1;
+  const near = space > max / 2 ? space : max;
   const open = value.lastIndexOf("[", near - 1);
   const [inside] = open < 0 ? [] : (value.slice(open, open + 40).match(token()) ?? []);
   if (inside && value.startsWith(inside, open) && open + inside.length > near) return open;
@@ -78,22 +83,47 @@ function cutAt(value: string, max: number, at = " "): number {
   return /[\ud800-\udbff]/.test(value[near - 1]) ? near - 1 : near;
 }
 const shortened = (value: string, max: number) => ({ text: value.slice(0, cutAt(value, max)), cut: value.length > max });
-/** A masked text in pieces that make the whole of it together. */
-export function partsOf(value: string, max: number): string[] {
-  const parts: string[] = [];
-  let rest = value;
-  while (rest.length > max) {
-    const end = cutAt(rest, max, "\n");
-    parts.push(rest.slice(0, end));
-    rest = rest.slice(end);
+type Turn = { speaker: number | null; text: string };
+// What a turn takes beside its words.
+const TURN_CHARS = 30;
+/** Masked turns in parts of about `max` characters; a turn that goes on in the next part stands in both, with its speaker. */
+export function partsOf(turns: Turn[], max: number): Turn[][] {
+  const parts: Turn[][] = [[]];
+  let room = max;
+  const next = () => {
+    parts.push([]);
+    room = max;
+  };
+  for (const { speaker, text: said } of turns) {
+    let rest = said;
+    while (rest.length + TURN_CHARS > room) {
+      // A short beginning is not worth a cut.
+      if (room < max / 4) next();
+      else {
+        const end = cutAt(rest, room - TURN_CHARS);
+        if (end === rest.length) break;
+        parts[parts.length - 1].push({ speaker, text: rest.slice(0, end) });
+        rest = rest.slice(end);
+        next();
+      }
+    }
+    parts[parts.length - 1].push({ speaker, text: rest });
+    room -= rest.length + TURN_CHARS;
   }
-  return [...parts, rest];
+  return parts;
 }
 /** How many of the first items fit into so many characters of an answer. */
 function fitting(items: unknown[], max: number): number {
   let size = 0;
   const over = items.findIndex((item) => (size += JSON.stringify(item).length + 1) > max);
   return over < 0 ? items.length : over;
+}
+
+/** Form answers that would fill the whole answer, cut as far as needed. */
+function answersWithin<T extends { answer: string | null }>(answers: T[], max: number): (T & { cut?: true })[] {
+  let some: (T & { cut?: true })[] = answers;
+  for (let most = 1_000; most > 50 && JSON.stringify(some).length > max; most /= 2) some = answers.map((a) => (a.answer && a.answer.length > most ? { ...a, answer: shortened(a.answer, most).text, cut: true } : a));
+  return some;
 }
 
 // ---- Tools
@@ -137,8 +167,11 @@ const HOUR = 3_600_000;
 /** Of one member over all their keys and sign-ins (SR-010). */
 const mayRead = (tool: string, { memberId }: Reader, perHour: number, perDay: number) => allow(`mcp-${tool}-hour:${memberId}`, perHour, HOUR) && allow(`mcp-${tool}-day:${memberId}`, perDay, 24 * HOUR);
 
-/** A tool of feature 036: its limit first, and every answer counted (SR-011). `items`: how many it gave. */
-const counted = <I>(tool: { name: string; title: string; description: string; input: z.ZodObject & z.ZodType<I>; limits?: [perHour: number, perDay: number]; run: (input: I) => Promise<{ ok: true; items: number; value: unknown } | { ok: false; code: string }> }): Tool =>
+/**
+ * A tool of feature 036: its limit first, and every answer counted (SR-011). `items`: how many it gave. An answer that could
+ * not be counted is not given: a reading nobody can see afterwards would be worse than one that must be asked for again.
+ */
+const counted = <I>(tool: { name: string; title: string; description: string; input: z.ZodObject & z.ZodType<I>; limits?: [perHour: number, perDay: number]; run: (input: I, principal: Principal) => Promise<{ ok: true; items: number; value: unknown } | { ok: false; code: string }> }): Tool =>
   defineTool({
     name: tool.name,
     title: tool.title,
@@ -148,7 +181,7 @@ const counted = <I>(tool: { name: string; title: string; description: string; in
     run: async ({ principal, input }) => {
       const reader = principal as Reader;
       if (tool.limits && !mayRead(tool.name, reader, ...tool.limits)) return { ok: false, code: "too_many_requests" };
-      const result = await tool.run(input);
+      const result = await tool.run(input, principal);
       if (!result.ok) return result;
       await countRead(reader, tool.name, result.items);
       return { ok: true, value: sealed(result.value) };
@@ -156,34 +189,36 @@ const counted = <I>(tool: { name: string; title: string; description: string; in
   });
 
 /** The place of a row in a list by time, exactly as Postgres keeps it: many can have one time. */
-const positionSchema = z.object({ at: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/), id: z.uuid() });
+const positionSchema = z.object({ at: z.string().max(26).refine((at) => at >= "2000" && z.iso.datetime({ local: true }).safeParse(at.replace(" ", "T")).success), id: z.uuid() });
 const pageInput = { cursor: z.string().max(500).optional() };
 const INVALID_CURSOR = { ok: false, code: "invalid_cursor" } as const;
 const seconds = (ms: number | null) => (ms === null ? null : Math.round(ms / 1000));
 
 type SummaryOf = { summary: string; agreements: string[]; nextSteps: string[] } | null;
 /** A finished recording as every tool shows it, never with its file name: it is often somebody's name. */
-const recordingFacts = (r: { durationMs: number | null; summary: SummaryOf }, subjects: Subject[]) => ({
-  durationSeconds: seconds(r.durationMs),
-  hasTranscript: true,
-  summary: r.summary && whole(r.summary.summary, subjects),
-  agreements: (r.summary?.agreements ?? []).map((line) => whole(line, subjects)),
-  nextSteps: (r.summary?.nextSteps ?? []).map((line) => whole(line, subjects)),
-});
+function recordingFacts(r: { durationMs: number | null; summary: SummaryOf }, { subjects, known }: People) {
+  const agreed = r.summary?.agreements.length ?? 0;
+  // Together: a number may begin in one line and end in the next.
+  const [summary, ...lines] = r.summary ? writtenAll([r.summary.summary, ...r.summary.agreements, ...r.summary.nextSteps], known).map((line) => text(line, subjects, Infinity)) : [null];
+  return { durationSeconds: seconds(r.durationMs), hasTranscript: true, summary, agreements: lines.slice(0, agreed).filter(Boolean), nextSteps: lines.slice(agreed).filter(Boolean) };
+}
 
 /** An answer of a list ends before this many characters, and the next page goes on; the library refuses above 200,000. */
 const PAGE_CHARS = 100_000;
+/** Nor may it look for more characters of names, addresses and so on: 25 ordinary leads have fewer, 25 stuffed forms ten times more. */
+const PAGE_SOUGHT = 12_000;
 const NOTE_CHARS = 2_000;
 const PART_CHARS = 20_000;
 const ANSWER_CHARS = 10_000;
-/** The history of a lead: what is masked at all, and what the whole answer may take. */
-const HISTORY_READ = 400_000;
+/** The history of a lead: what is masked at all, what its form answers and what the whole answer may take. */
+const HISTORY_READ = 200_000;
+const ANSWERS_CHARS = 100_000;
 const LEAD_CHARS = 180_000;
 
 const MONEY_FACTS = ["target", "average", "maxCpl", "spend", "cpl", "stake", "budgetBefore", "budgetAfter", "budgetsTotal", "dailyCap", "weekSpend", "weeklyCap"] as const;
 const PLAIN_FACTS = ["basis", "leads", "ads", "activeAds", "deliveryDays", "frequency", "ctr7", "ctr30", "stepPct", "daysNearBudget", "medianContactMinutes", "uncontacted", "variable", "reasons"] as const;
 /** What the plan recommends and why, field by field: no address, no id of the recommendation, nothing it could be applied with. */
-function planFacts(r: PlanRow, team: Subject[]) {
+function planFacts(r: PlanRow, team: People) {
   const { snapshot: s, proposed: p } = r;
   const money = (value: number) => toMinorUnits(value, s.currency);
   const step = (action: PlanRow["proposed"]) => (action.type === "budget" ? { type: "change_daily_budget", beforeMinor: money(action.before), afterMinor: money(action.after) } : { type: action.type === "pause" ? "pause" : action.type === "resume" ? "switch_on" : "advice" });
@@ -191,8 +226,8 @@ function planFacts(r: PlanRow, team: Subject[]) {
     ...(facts({ adAccountId: r.adAccountId, planDate: r.planDate, kind: r.kind, state: r.status, object: { id: r.objectId, type: r.level, name: r.objectName }, currency: s.currency, replaces: s.tired ? { id: s.tired.id, name: s.tired.name } : null }) as object),
     action: step(p),
     figures: {
-      ...Object.fromEntries(MONEY_FACTS.flatMap((key) => (typeof s[key] === "number" ? [[`${key}Minor`, money(s[key])]] : []))),
-      ...Object.fromEntries(PLAIN_FACTS.flatMap((key) => (s[key] === undefined || s[key] === null ? [] : [[key, s[key]]]))),
+      ...Object.fromEntries(MONEY_FACTS.flatMap((key) => (s[key] === undefined ? [] : [[`${key}Minor`, s[key] === null ? null : money(s[key])]]))),
+      ...Object.fromEntries(PLAIN_FACTS.flatMap((key) => (s[key] === undefined ? [] : [[key, s[key]]]))),
       ...(s.window === undefined ? {} : { windowDays: s.window }),
     },
     explanation: whole(r.explanation, team),
@@ -255,62 +290,77 @@ const tools: Tool[] = [
       return result.ok ? { ok: true, value: { items: result.value.items.map(leadFacts), nextCursor: result.value.nextCursor && safe(result.value.nextCursor) } } : { ok: false, code: result.code };
     },
   }),
-  defineTool({
+  counted({
     name: "get_lead",
     title: "One lead",
-    description: `A lead (id) with its form answers, its history (stages, notes, contacts; oldest first) and its recordings with their summaries (newest first; read one with get_transcript). olderLeftOut: how many of the oldest entries of both did not fit, 0 when everything is here. ${WORDS} ${MONEY}`,
-    kind: "read",
+    description: `A lead (id) with its form answers, its history (stages, notes, contacts; oldest first) and its recordings with their summaries (newest first; at is when it was added to ADTsunami, which can be days after the call; read one with get_transcript). cut true: an answer is longer than shown here. olderLeftOut: how many of the oldest entries of history and recordings did not fit, 0 when everything is here. ${MONEY}`,
     input: z.object({ id: z.uuid() }),
-    run: async ({ principal, input }) => {
-      const result = await read(principal, "/leads/{id}", { id: input.id }, {});
+    limits: [300, 1500],
+    run: async ({ id }, principal) => {
+      const result = await read(principal, "/leads/{id}", { id }, {});
       if (!result.ok) return result;
       const { answers: given, history, ...lead } = result.value as LeadValue & {
         answers: LeadAnswer[];
         history: { at: string; text: string | null; author: { id: string | null; memberName: string | null } | null }[];
       };
-      const [{ recordings, subjects: people }, team] = await Promise.all([recordingsOf(lead.id), teamSubjects()]);
-      const answers = writtenAnswers(given);
-      // First as it was read above: the lead could have been changed or erased since.
-      const subjects = [...leadSubjects({ ...lead, answers }), ...people, ...team];
+      const [{ recordings, others }, team] = await Promise.all([recordingsOf(lead.id), teamSubjects()]);
+      const people = peopleOf({ ...lead, answers: given }, others, team);
       // Newest first, both together: what does not fit is the oldest.
       const entries = [...history.map((event) => ({ at: event.at, event })), ...recordings.map((recording) => ({ at: recording.createdAt.toISOString(), recording }))].reverse().sort((a, b) => b.at.localeCompare(a.at));
       const some = entries.slice(0, fitting(entries, HISTORY_READ));
-      const shown = await masked<{ lead: object; entries: ({ event: object } | { recording: object })[] }>({
-        lead: { ...leadFacts(lead), answers: answers.map((a) => answerFor(a, lead.id, subjects)) },
+      const shown = await masked<{ lead: object; answers: { question: string | null; answer: string | null }[]; entries: ({ event: { text: string | null } } | { recording: object })[] }>({
+        lead: leadFacts(lead),
+        answers: writtenAnswers(given, people.known).map((a) => answerFor(a, lead.id, people.subjects)),
         entries: some.map((entry) => {
-          if ("recording" in entry) return { recording: { id: safe(entry.recording.id), at: safe(entry.at), ...recordingFacts(entry.recording, subjects) } };
+          if ("recording" in entry) return { recording: { id: safe(entry.recording.id), at: safe(entry.at), ...recordingFacts(entry.recording, people) } };
           const { text: note, author, ...event } = entry.event;
           const { memberName, ...by } = author ?? { memberName: null, id: null };
-          return { event: { ...(facts(event) as object), author: author && { ...(facts(by) as object), memberName: member(memberName, by.id) }, text: whole(note, subjects) } };
+          return { event: { ...(facts(event) as object), author: author && { ...(facts(by) as object), memberName: member(memberName, by.id) }, text: whole(note, people) } };
         }),
       });
-      const fit = shown.entries.slice(0, fitting(shown.entries, LEAD_CHARS - JSON.stringify(shown.lead).length));
+      const answers = answersWithin(shown.answers, ANSWERS_CHARS);
+      const fit = shown.entries.slice(0, fitting(shown.entries, LEAD_CHARS - JSON.stringify([shown.lead, answers]).length));
       return {
         ok: true,
-        value: sealed({
+        // Conversations, as in list_conversations: not a change of the stage.
+        items: fit.filter((entry) => !("event" in entry) || entry.event.text).length,
+        value: {
           ...shown.lead,
+          answers,
           history: fit.flatMap((entry) => ("event" in entry ? [entry.event] : [])).reverse(),
           recordings: fit.flatMap((entry) => ("recording" in entry ? [entry.recording] : [])),
           olderLeftOut: entries.length - fit.length,
-        }),
+        },
       };
     },
   }),
   counted({
     name: "list_conversations",
     title: "Conversations with leads",
-    description: `Recorded calls with their summaries, notes and logged contacts of all leads, newest first, each with its lead. A recording's transcript is read with get_transcript (its id). Filter by ad account, campaign, stage of the lead now, or kinds; there is no search by words, so to find what people asked about, read the pages. cut true: the text of a note or contact goes on in get_lead. A page may hold fewer items than limit: continue with cursor = nextCursor until it is null. Period: since and until (YYYY-MM-DD, both or neither, last 30 days by default), by the day the conversation was saved.`,
+    description: `Recorded calls (the ones already written down) with their summaries, notes and logged contacts of all leads, newest first, each with its lead. A contact logged without a note is not listed, so do not count contacts here. A recording's transcript is read with get_transcript (its id). Filter by ad account, campaign, stage of the lead now, or kinds; there is no search by words, so to find what people asked about, read the pages. cut true: the text of a note or contact goes on in get_lead. A page may hold fewer items than limit: continue with cursor = nextCursor until it is null. Period: since and until (YYYY-MM-DD, both or neither, last 30 days by default), by at. at is when a note or contact was written, and when a recording was added to ADTsunami, which can be days after the call.`,
     input: z.object({ since: z.iso.date().optional(), until: z.iso.date().optional(), adAccountId: leadQuery.shape.adAccountId, campaignId: leadQuery.shape.campaignId, stage: z.enum(LEAD_STAGES).optional(), kinds: z.array(z.enum(CONVERSATION_KINDS)).min(1).max(3).optional(), ...pageInput, limit: z.number().int().min(1).max(25).default(25) }),
     limits: [120, 600],
     run: async ({ since, until, cursor, limit, ...filters }) => {
-      const period = periodOf({ since, until }, localTime(new Date(), DEFAULT_TEAM_TIME_ZONE).date);
-      if (!period) return { ok: false, code: "invalid_query" };
-      const position = cursor ? decodeCursor(cursor, positionSchema) : null;
+      const position = cursor ? decodeCursor(cursor, positionSchema.extend({ since: z.iso.date(), until: z.iso.date() })) : null;
       if (cursor && !position) return INVALID_CURSOR;
-      const [{ rows, subjects }, team] = await Promise.all([conversationList({ ...period, ...filters }, position, limit + 1), teamSubjects()]);
+      // The first page's period goes on: the last 30 days would be others after midnight.
+      const period = periodOf(since || until || !position ? { since, until } : position, localTime(new Date(), DEFAULT_TEAM_TIME_ZONE).date);
+      if (!period) return { ok: false, code: "invalid_query" };
+      const [{ rows, leads }, team] = await Promise.all([conversationList({ ...period, ...filters }, position, limit + 1), teamSubjects()]);
+      const peopleIn = new Map<string, People>();
+      let sought = 0;
+      let fits = 0;
+      for (const { lead_id: id } of rows.slice(0, limit)) {
+        const { lead, others } = leads.get(id) as Contacts;
+        const people = peopleIn.get(id) ?? peopleOf(lead, others, team);
+        if (!peopleIn.has(id)) sought += people.subjects.reduce((sum, s) => sum + subjectSize(s), 0);
+        if (fits && sought > PAGE_SOUGHT) break;
+        peopleIn.set(id, people);
+        fits += 1;
+      }
       const items = await masked<{ kind: string; text?: string }[]>(
-        rows.slice(0, limit).map((r) => {
-          const people = [...(subjects.get(r.lead_id) ?? []), ...team];
+        rows.slice(0, fits).map((r) => {
+          const people = peopleIn.get(r.lead_id) as People;
           return {
             ...(facts({ id: r.id, kind: r.kind, at: new Date(`${r.at.replace(" ", "T")}Z`).toISOString(), lead: { id: r.lead_id, stage: r.stage }, adAccountId: r.ad_account_id, campaign: r.campaign_id && { id: r.campaign_id, name: r.campaign_name }, ad: r.ad_id && { id: r.ad_id, name: r.ad_name } }) as object),
             ...(r.kind === "recording" ? recordingFacts({ durationMs: r.duration_ms, summary: r.summary }, people) : { contactKind: r.contact_kind, text: whole(r.body, people) }),
@@ -320,23 +370,32 @@ const tools: Tool[] = [
       const cut = items.map((item) => (item.text === undefined ? item : { ...item, ...shortened(item.text, NOTE_CHARS) }));
       const shown = cut.slice(0, Math.max(1, fitting(cut, PAGE_CHARS)));
       const last = rows[shown.length - 1];
-      return { ok: true, items: shown.length, value: { ...period, items: shown, nextCursor: last && rows.length > shown.length ? encodeCursor({ at: last.at, id: last.id }) : null } };
+      return { ok: true, items: shown.length, value: { ...period, items: shown, nextCursor: last && rows.length > shown.length ? encodeCursor({ at: last.at, id: last.id, ...period }) : null } };
     },
   }),
   counted({
     name: "get_transcript",
     title: "Transcript of a recorded call",
-    description: "What was said in one recording (id, from list_conversations or get_lead), written down by a machine, with speakers numbered where they are known. Long ones come in parts: part 1 first, and parts says how many there are.",
-    input: z.object({ id: z.uuid(), part: z.number().int().min(1).max(1000).default(1) }),
+    description: "What was said in one recording (id, from list_conversations or get_lead), written down by a machine, as turns; speaker is a number, or null where it is not known. Long ones come in parts: part 1 first, and parts says how many there are; ask for the next ones with version as part 1 gave it. transcript_changed: the names to hide are others now and the parts were cut anew, so begin again with part 1.",
+    input: z.object({ id: z.uuid(), part: z.number().int().min(1).max(1000).default(1), version: z.string().regex(/^[0-9a-f]{12}$/).optional() }),
     limits: [60, 300],
-    run: async ({ id, part }) => {
+    run: async ({ id, part, version: before }) => {
       const [found, team] = await Promise.all([transcriptOf(id), teamSubjects()]);
       if (!found) return { ok: false, code: "not_found" };
-      const texts = await masked<(string | null)[]>(found.turns.map((turn) => whole(turn.text, [...found.subjects, ...team])));
-      const parts = partsOf(texts.map((said, i) => (found.turns[i].speaker === null ? (said ?? "") : `Speaker ${found.turns[i].speaker}: ${said ?? ""}`)).join("\n"), PART_CHARS);
+      const { subjects, known } = peopleOf(found.lead, found.others, team);
+      const said = writtenAll(found.turns.map((turn) => turn.text), known);
+      // Searched as one text: every person for each of a thousand turns would hold everybody up. No value reaches over the
+      // sign between two turns, and nobody can know it. Letters no name has, for it must not look like a value itself.
+      const sign = `\n\n<${Array.from(randomBytes(24), (byte) => "qxzvwjkh"[byte & 7]).join("")}>\n\n`;
+      const hidden = ((await masked<string | null>(text(said.join(sign), subjects, Infinity))) ?? "").split(sign);
+      if (hidden.length !== found.turns.length) throw new Error("the turns were lost");
+      const turns = found.turns.map(({ speaker }, i) => ({ speaker, text: hidden[i].trim() })).filter((turn) => turn.text);
+      const version = createHash("sha256").update(JSON.stringify(turns)).digest("hex").slice(0, 12);
+      if (before && before !== version) return { ok: false, code: "transcript_changed" };
+      const parts = partsOf(turns, PART_CHARS);
       if (part > parts.length) return { ok: false, code: "no_such_part" };
       // One conversation, however many parts are read.
-      return { ok: true, items: part === 1 ? 1 : 0, value: { id: found.id, leadId: found.leadId, at: found.createdAt.toISOString(), durationSeconds: seconds(found.durationMs), part, parts: parts.length, text: parts[part - 1] } };
+      return { ok: true, items: part === 1 ? 1 : 0, value: { id: found.id, leadId: found.leadId, at: found.createdAt.toISOString(), durationSeconds: seconds(found.durationMs), part, parts: parts.length, version, turns: parts[part - 1] } };
     },
   }),
   counted({
@@ -348,7 +407,7 @@ const tools: Tool[] = [
       const position = cursor ? decodeCursor(cursor, positionSchema) : null;
       if (cursor && !position) return INVALID_CURSOR;
       const [rows, team] = await Promise.all([reading((tx) => finishedQuestions(tx, campaignId, position, limit + 1)), teamSubjects()]);
-      const items = await masked<{ answer: string | null }[]>(rows.slice(0, limit).map((r) => ({ ...(facts({ campaign: r.campaign, askedAt: r.askedAt.toISOString(), since: r.since, until: r.until }) as object), question: whole(r.question, team), answer: whole(r.answer, team), unfinished: r.error === ANSWER_CUT })));
+      const items = await masked<{ answer: string | null }[]>(rows.slice(0, limit).map((r) => ({ ...(facts({ campaign: r.campaign, askedAt: r.askedAt.toISOString(), since: r.since, until: r.until }) as object), question: whole(r.question, ofTeam(team)), answer: whole(r.answer, ofTeam(team)), unfinished: r.error === ANSWER_CUT })));
       const cut = items.map(({ answer, ...item }) => {
         const { text: some, cut } = shortened(answer ?? "", ANSWER_CHARS);
         return { ...item, answer: some, cut };
@@ -361,7 +420,7 @@ const tools: Tool[] = [
   counted({
     name: "get_manager_plan",
     title: "The AI manager's plan of today",
-    description: `What ADTsunami's campaign manager recommends for the tracked ad accounts, or for one (adAccountId): open recommendations and the ones decided today, the most money at stake first, with the figures each rests on (computed by rules, reasons are their codes), its explanation and what members decided. plans: the day's focus of each account and the day it was made. A member decides on them in ADTsunami; nothing here changes an ad. leftOut: how many of the last ones did not fit. ${MONEY}`,
+    description: `What ADTsunami's campaign manager recommends for the tracked ad accounts, or for one (adAccountId): open recommendations and the ones decided today, the most money at stake first, with the figures each rests on (computed by rules, reasons are their codes; null: not known, never zero; stakeMinor is an amount per day), its explanation and what members decided. plans: the day's focus of each account and the day it was made. A member decides on them in ADTsunami; nothing here changes an ad. leftOut: how many of the last ones did not fit. ${MONEY}`,
     input: z.object({ adAccountId: leadQuery.shape.adAccountId }),
     run: async ({ adAccountId }) => {
       const accounts = (await listAccounts()).filter((a) => a.tracked && (!adAccountId || a.id === adAccountId));
@@ -370,9 +429,9 @@ const tools: Tool[] = [
       const all = await masked<{ plans: unknown[]; items: unknown[] }>({
         plans: accounts.map((a) => {
           const run = runs.get(a.id);
-          return { ...(facts({ adAccountId: a.id, name: a.name, currency: a.currency, planDate: run?.planDate ?? null }) as object), focus: whole(run?.focus ?? null, team) };
+          return { ...(facts({ adAccountId: a.id, name: a.name, currency: a.currency, planDate: run?.planDate ?? null }) as object), focus: whole(run?.focus ?? null, ofTeam(team)) };
         }),
-        items: rows.map((r) => planFacts(r, team)),
+        items: rows.map((r) => planFacts(r, ofTeam(team))),
       });
       const items = all.items.slice(0, fitting(all.items, PAGE_CHARS));
       return { ok: true, items: items.length, value: { plans: all.plans, items, leftOut: all.items.length - items.length } };

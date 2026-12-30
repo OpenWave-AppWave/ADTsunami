@@ -15,6 +15,8 @@ const ALLOWED: Record<string, string[]> = {
   "@/lib/form-words": ["formWords"],
   // Pure: how long a question's key gets.
   "@/lib/lead-form": ["KEY_LENGTH"],
+  // Pure: how much of a form is looked for in texts.
+  "@/lib/subject-bound": ["boundedSubjects", "otherSubject", "subjectSize"],
   "@/lib/jobs": ["queueOceanEvents"],
   "@/lib/media-files": ["readRange"],
   "@/lib/recordings": ["FINAL_ERRORS", "recordingFile", "recordingHash"],
