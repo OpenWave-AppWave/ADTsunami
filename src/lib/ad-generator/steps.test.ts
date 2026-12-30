@@ -3,7 +3,7 @@ import { GOAL_CTAS } from "@/lib/ad-goals";
 import { CHAT_LIMITS, LEAD_CTAS, LINK_CTAS, type Place, placeInput, type PublishPlan } from "@/lib/ad-publish-plan";
 import type { Cta } from "./schema";
 import { briefSchema } from "./schema";
-import { addressesOf, adoptOffer, autoName, CHAT_WORDS, chosenAtOrder, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, offerToKeep, openStep, outcomeOf, placeAfter, reachedStep, restoredOffer, sameOffer, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
+import { addressesOf, adoptOffer, autoName, CHAT_WORDS, chosenAtOrder, CTA_CODES, type Flow, flowSchema, freeName, mergeOffer, NO_FLOW, noteKey, type Offer, offerToKeep, openStep, orderSettled, outcomeOf, placeAfter, reachedStep, restoredOffer, sameOffer, settleOffer, siteAfter, siteOf, tickedNotes } from "./steps";
 
 const pick = { versionId: "2a5e1d3c-3b1f-4b55-8f0a-5d7c9e0b1a22", adIndex: 1 };
 const imageId = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e44";
@@ -220,6 +220,14 @@ describe("what an ad starts with", () => {
     expect(siteAfter(null, { ...page, websiteUrl: "" }, null)).toBe("");
     expect(siteAfter("https://typed.example", page, null)).toBe("https://typed.example");
   });
+});
+
+it("an order is settled when every picture of it stands there with its result", () => {
+  const img = (id: string, status: string) => ({ id, status });
+  expect(orderSettled(["a", "b"], [img("a", "done"), img("b", "failed"), img("c", "pending")])).toBe(true);
+  expect(orderSettled(["a", "b"], [img("a", "done"), img("b", "pending")])).toBe(false);
+  expect(orderSettled(["a", "b"], [img("a", "done")])).toBe(false);
+  expect(orderSettled([], [img("a", "done")])).toBe(false);
 });
 
 describe("chosenAtOrder", () => {

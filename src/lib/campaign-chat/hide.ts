@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import type { Locale } from "@/lib/locale";
 import { answerSubjects } from "@/lib/ocean/answers";
 import { type Kind, mask, piiHmac, type PiiStore, type Subject, text } from "@/lib/ocean/pii";
+import { boundedSubjects, subjectSize } from "@/lib/subject-bound";
 import type { Tx } from "@/lib/team";
 import { visible } from "./answer";
 
@@ -14,6 +15,10 @@ import { visible } from "./answer";
 
 /** Whose names are looked for: the newest leads. With 5,000 a question takes 0.2 s of the web's only thread, a conversation of ten 0.7 s of the worker's. */
 export const MAX_LEADS = 5_000;
+/** Names out of form answers, of all those leads together: a name in two answers of each. A stranger can send forms full of them. */
+const MAX_ANSWERED = 10_000;
+const MAX_ANSWERED_CHARS = 200_000;
+const AT_ONCE = 250;
 
 const WORDS: Record<Locale, Record<Kind, string>> = {
   pl: { OSOBA: "imię lub nazwisko", FIRMA: "firma", EMAIL: "e-mail", TELEFON: "telefon", ADRES: "adres", PESEL: "PESEL", IBAN: "numer konta", ID: "dane osoby" },
@@ -37,8 +42,29 @@ export async function peopleOf(accountId: string): Promise<Subject[]> {
     .where(and(or(eq(lead.adAccountId, accountId), isNull(lead.adAccountId)), isNull(lead.erasedAt), or(isNotNull(lead.fullName), isNotNull(lead.email), isNotNull(lead.phone), sql`${lead.answers} <> '[]'`)))
     .orderBy(desc(lead.createdTime))
     .limit(MAX_LEADS);
-  // A form that asked for the name in its own words.
-  return rows.flatMap(({ answers, ...person }) => [person, ...answerSubjects(person.id, answers ?? [], false).flatMap(({ id, name }) => (name ? [{ id, name }] : []))]).map(named);
+  return peopleIn(rows);
+}
+
+type Person = { id: string; name: string | null; email: string | null; phone: string | null; answers: typeof lead.$inferSelect.answers | null };
+/**
+ * The leads as who to look for, the newest first. What each of them has in its own fields always counts; of the names in
+ * answers (a form that asked in its own words) those of the oldest leads are left out when there are too many.
+ */
+export async function peopleIn(leads: Person[]): Promise<Subject[]> {
+  const people: Subject[] = [];
+  let names = 0;
+  let chars = 0;
+  for (const [i, { answers, ...person }] of leads.entries()) {
+    // Reading thousands of forms takes a while: the web answers everybody else in between.
+    if (i % AT_ONCE === AT_ONCE - 1) await othersFirst();
+    const open = names < MAX_ANSWERED && chars < MAX_ANSWERED_CHARS;
+    const answered = open ? answerSubjects(person.id, answers ?? [], false).flatMap(({ id, name }) => (name ? [{ subject: { id, name }, guessed: false }] : [])) : [];
+    const [own, ...others] = boundedSubjects(person, answered);
+    names += others.length;
+    chars += others.reduce((sum, one) => sum + subjectSize(one), 0);
+    people.push(named(own), ...others.map(named));
+  }
+  return people;
 }
 
 /**
@@ -63,6 +89,7 @@ export async function withoutPeople(given: string[], people: readonly Subject[],
  * Takes one person out of every conversation, in the transaction that erases them (`eraseLead`): somebody may have asked
  * about them before the app knew them. Locked are only the rows that name them and the answers being written: these stop,
  * whatever they are about, because the worker holds more of them than their row and would write the name back.
+ * One person needs no bound (`peopleIn`): everything in their answers is looked for, however much it is.
  */
 export async function eraseFromChats(tx: Tx, gone: Pick<typeof lead.$inferSelect, "id" | "email" | "phone" | "answers"> & { name: string | null }) {
   const { answers, ...person } = gone;

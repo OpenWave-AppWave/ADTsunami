@@ -17,7 +17,7 @@ import { Select } from "@/components/ui/select";
 import { ProgressWave } from "@/components/wave-mark";
 import { FORMATS, type Format, IMAGE_MODELS, type OwnVideo, UPLOAD } from "@/lib/ad-generator/constants";
 import type { BriefImage } from "@/lib/ad-generator/service";
-import { chosenAtOrder, type Flow } from "@/lib/ad-generator/steps";
+import { chosenAtOrder, type Flow, orderSettled } from "@/lib/ad-generator/steps";
 import { useErrorText } from "@/lib/error-text";
 import { runLong } from "@/lib/run-long";
 import { useLongTask } from "@/lib/use-long-task";
@@ -74,6 +74,8 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
   const [live, setLive] = useState<Record<string, { status: BriefImage["status"]; error: string | null }>>({});
   const [ordering, startOrdering] = useLongTask();
   const sending = useSendingKey();
+  /** The pictures of the last order, whatever the member chose since. */
+  const lastOrder = useRef<string[]>([]);
   const [taking, startTaking] = useLongTask();
   const [saving, startSaving] = useLongTask();
   const [going, go] = useGo();
@@ -130,6 +132,8 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
       const before = picks.current;
       const wanted = { modelId: model, format: shape, count, concept, onImageText: words };
       const what = JSON.stringify(wanted);
+      // The same once more, with the pictures there: that is another order, not a double press.
+      if (orderSettled(lastOrder.current, shown)) sending.seen();
       const result = await runLong("orderPictures", id, { ...wanted, key: sending.take(what) });
       if (!result.ok) {
         // Without an answer it may have gone through, and then it is found by its key.
@@ -139,6 +143,7 @@ export function ImageStep({ id, pick, idea, images, imageId, videos: stored, vid
         return setOrderError(errorText(result.error));
       }
       sending.done(what);
+      lastOrder.current = result.imageIds;
       if (picks.current === before) setOrdered(result.imageIds);
       router.refresh();
     });

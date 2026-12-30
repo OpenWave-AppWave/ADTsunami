@@ -45,3 +45,15 @@ it("gives another one after a failure", () => {
   sending.drop();
   expect(sending.take("a")).not.toBe(key);
 });
+
+it("gives another one within the 5 seconds once the page shows what came of it, never for one without an answer", () => {
+  const sending = sendingKey();
+  const key = sending.take("a");
+  // What is seen then came of the one before.
+  sending.seen();
+  expect(sending.take("a")).toBe(key);
+  sending.done("a");
+  expect(sending.take("a")).toBe(key);
+  sending.seen();
+  expect(sending.take("a")).not.toBe(key);
+});
