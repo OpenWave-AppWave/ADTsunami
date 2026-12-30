@@ -91,6 +91,8 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
 - `src/lib/connect`: what the app adds to it. `keys.ts` (keys for the API or for an assistant, never both: `isKeyFor`), `api.ts` (every route of
   `/api/v1`, served by `src/app/api/v1/[...path]`, outside the proxy), `inbox.ts` (`once`: a request with an
   Idempotency-Key applies once), `mcp.ts` (the tools of `/api/mcp`: the API's reads with personal fields marked),
+  `conversations.ts` (feature 036: recordings, notes and contacts of all leads for assistants) with `spoken.ts` (pure: a phone, PESEL or
+  email said in words becomes a written one, so that the patterns of `ocean/` hide it),
   `people.ts` (`leadSubjects`: whose data a lead's texts must hide; which answers are personal: `ocean/answers.ts`; an answer
   whose question may be cut or says nothing is hidden, `answerFor`),
   `tokens.ts` (`pii_token`: values encrypted, deleted with the lead), `connections.ts` (pairing with Hydrophone and MailOcean: a one-time code, a question back, a secret
@@ -477,12 +479,19 @@ Vitest 5, Playwright 1.66 + axe. One Docker image; production on Coolify.
   off already, read live (`stillCovered` in `adsProblem`). The waiting pause card says so before (`PlanRow.instead`), the
   history, the message and "done today" after (`INSTEAD_OF`). `changes-lost` in the worker closes changes interrupted over
   10 minutes ago, every minute. Worker queue `manager`: 07:30 Europe/Warsaw with AI, after syncs without.
+- Conversations for assistants (feature 036, only MCP: nothing of it goes to the API or the log): every text is masked whole first and
+  cut after, or a value could be read at the edge of a part. No field searches texts by words, and none takes a token: a hit or a
+  count would confirm hidden data piece by piece. Neither the sound nor the file name is given. The limits are the member's, for all their
+  assistants and keys together (60 transcript parts an hour and 300 a day, 120 pages of the list an hour and 600 a day). `mcp_read` counts
+  what each one read, by day and tool: never a text, an argument or a lead. `widened_at` marks sign-ins and keys allowed before it. What is
+  read and what may get through is said in one place, `components/assistant-reads.tsx`: a new kind of data belongs there and in both READMEs.
 - The chat about a campaign (feature 033) only reads: the request carries no tools, the AI names an object by a short
   reference the server gave it, and an unknown one is dropped. A suggestion is a button that opens the 014 dialog, with a
   name from our database and no amount from the AI; no code may lead from an answer to `adsWrite`. An answer is a
   stranger's text (names and texts of ads go in): `AnswerText` shows it as characters, never as a link, a picture or HTML. No
   lead's data goes in: `withoutPeople` (`hide.ts`) runs before a question is stored and over the whole conversation before it
-  is sent, and `eraseLead` over all conversations (`eraseFromChats`). Questions and answers never go to the log, the API or MCP. One row of
+  is sent, and `eraseLead` over all conversations (`eraseFromChats`). Questions and answers never go to the log or the API; to MCP only finished ones, masked, without who asked
+  (the owner, 2026-12-30: "potrzebuje żeby po MCP modele miały dostęp do transkrypcji notatek - rozmów i itd"). One row of
   `campaign_chat_turn` per question, with the id the browser made; the same id is the `task_uuid` of its cost, so a second
   press pays nothing. An answer that broke off (`answer_cut`) says so and has no suggestions, and one whose worker died is never asked
   again by itself. A new model needs its price in `price.ts`, its name in `CHAT_MODELS` and its text in the panel.

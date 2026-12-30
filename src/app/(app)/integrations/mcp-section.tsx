@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
+import { AssistantLately, AssistantReads } from "@/components/assistant-reads";
 import { CopyField } from "@/components/copy-field";
 import { FormMessage } from "@/components/form-message";
 import { Textarea } from "@/components/textarea";
@@ -16,6 +17,7 @@ import { ConfirmRemove } from "./meta-form";
 /** How to connect an AI assistant, what it sees of people, and what the tokens in its texts stand for. */
 export function McpSection({ address, assistants, signIn }: { address: string; assistants: GrantRow[]; /** False at a plain http address: keys only. */ signIn: boolean }) {
   const t = useTranslations("integrations.api");
+  const reads = useTranslations("assistantReads");
   const errorText = useErrorText();
   const [text, setText] = useState("");
   const [decoded, setDecoded] = useState<{ text: string; unknown: number; same: boolean } | null>(null);
@@ -30,12 +32,8 @@ export function McpSection({ address, assistants, signIn }: { address: string; a
         <h3 id="mcp-title" className="text-sm font-medium">
           {t("mcp.title")}
         </h3>
-        <div className="grid max-w-prose gap-2 text-sm text-text-secondary">
-          <p>
-            {t("mcp.body")} {t(signIn ? "mcp.signIn" : "mcp.noSignIn")}
-          </p>
-          <p>{t("mcp.warning")}</p>
-        </div>
+        <AssistantReads />
+        <p className="max-w-prose text-sm text-text-secondary">{t(signIn ? "mcp.signIn" : "mcp.noSignIn")}</p>
         <div className="grid gap-1.5">
           <p className="text-sm font-medium">{t("mcp.address")}</p>
           <CopyField value={address} label={t("mcp.address")} />
@@ -67,12 +65,13 @@ export function McpSection({ address, assistants, signIn }: { address: string; a
                   <li key={a.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0">
                     <div className="grid min-w-0 gap-1 text-sm">
                       <span className="font-medium break-words">{t("assistants.named", who)}</span>
-                      <p className="text-text-secondary">{t("scopes.read")}</p>
+                      <p className="text-text-secondary">{reads("label")}</p>
                       <p className="text-xs text-muted-foreground">
                         {t("assistants.since", { date: format.dateTime(a.createdAt, { dateStyle: "medium" }) })}
                         {" · "}
                         {a.lastUsedAt ? t("lastUsed", { date: format.dateTime(a.lastUsedAt, { dateStyle: "medium", timeStyle: "short" }) }) : t("neverUsed")}
                       </p>
+                      <AssistantLately of="signIn" widenedAt={a.widenedAt} conversationsRead={a.conversationsRead} />
                     </div>
                     <ConfirmRemove
                       size="sm"

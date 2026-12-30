@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { AssistantReads } from "@/components/assistant-reads";
 import { FormMessage } from "@/components/form-message";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 /** `stay`: the assistant asked to stay signed in. */
 export function ConsentForm({ stay }: { stay: boolean }) {
   const t = useTranslations("oauth");
+  const reads = useTranslations("assistantReads");
   const [sending, setSending] = useState<"allow" | "deny" | null>(null);
   const [error, setError] = useState<string>();
 
@@ -37,11 +39,11 @@ export function ConsentForm({ stay }: { stay: boolean }) {
         <div className="grid">
           <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
             <Checkbox checked disabled readOnly aria-describedby="oauth-read" />
-            {t("read")}
+            {reads("label")}
           </label>
-          <p id="oauth-read" className="pl-6 text-xs text-muted-foreground">
-            {t("readHelp")}
-          </p>
+          <div className="pl-6">
+            <AssistantReads id="oauth-read" />
+          </div>
         </div>
       </fieldset>
       <p className="text-sm text-text-secondary">{t(stay ? "until" : "untilHour")}</p>

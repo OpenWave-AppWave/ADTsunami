@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
+import { AssistantLately } from "@/components/assistant-reads";
 import { CopyField } from "@/components/copy-field";
 import { Field } from "@/components/field";
 import { FormMessage } from "@/components/form-message";
@@ -25,6 +26,7 @@ const DAYS = ["30", "90", "365", "never"] as const;
 /** API keys: the working ones with what they may do, and a form for a new one. The key itself is shown once. */
 export function ApiSection({ keys }: { keys: KeyRow[] }) {
   const t = useTranslations("integrations.api");
+  const reads = useTranslations("assistantReads");
   const format = useFormatter();
   const errorText = useErrorText();
   const toast = useToast();
@@ -60,6 +62,7 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
                   {" · "}
                   {k.lastUsedAt ? t("lastUsed", { date: format.dateTime(k.lastUsedAt, { dateStyle: "medium", timeStyle: "short" }) }) : t("neverUsed")}
                 </p>
+                <AssistantLately of="key" widenedAt={k.widenedAt} conversationsRead={k.conversationsRead} />
               </div>
               <ConfirmRemove
                 size="sm"
@@ -130,7 +133,7 @@ export function ApiSection({ keys }: { keys: KeyRow[] }) {
           <legend className="mb-1 text-sm font-medium">{t("access")}</legend>
           <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
             <Checkbox checked disabled readOnly />
-            {t("scopes.read")}
+            {kind === "mcp" ? reads("label") : t("scopes.read")}
           </label>
           {kind === "api" &&
             EXTRA.map((s) => (
