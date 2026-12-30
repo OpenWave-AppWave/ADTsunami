@@ -305,6 +305,10 @@ export const noteKey = (note: ToTick) => JSON.stringify("where" in note ? [note.
 /** Which of the notes on screen (by index) the member has ticked. */
 export const tickedNotes = (notes: ToTick[], ticked: string[]) => notes.flatMap((note, i) => (ticked.includes(noteKey(note)) ? [i] : []));
 
+/** Whether every picture of an order stands on the screen with its result. */
+export const orderSettled = (ordered: readonly string[], shown: readonly { id: string; status: string }[]) =>
+  ordered.length > 0 && ordered.every((id) => shown.some((img) => img.id === id && img.status !== "pending"));
+
 /** What stays chosen while new pictures are ordered: a film still being checked, which no mark can show yet, else what is marked on the screen. */
 export const chosenAtOrder = (chosen: string | null, marked: string | null, videos: readonly Pick<OwnVideo, "id" | "status">[]): string | null =>
   videos.some((v) => v.id === chosen && v.status === "checking") ? chosen : (marked ?? chosen);
