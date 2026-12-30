@@ -64,6 +64,10 @@ describe("a stranger's number in a call", () => {
 
   it.each([
     ["tel. 601, 602, 603", "tel. [TELEFON]"],
+    ["Jego tel 601, 602, 603", "Jego tel [TELEFON]"],
+    ["Jego tel to 601, 602, 603", "Jego tel to [TELEFON]"],
+    ["Jego nr tel: 601, 602, 603", "Jego nr tel: [TELEFON]"],
+    ["Tel\n601, 602, 603", "Tel\n[TELEFON]"],
     ["Mój numer to: 601, 602, 603", "Mój numer to: [TELEFON]"],
     ["nr tel: 22, 123, 45, 67", "nr tel: [TELEFON]"],
     ["komórka 601,602,603, po 17", "komórka [TELEFON], po 17"],

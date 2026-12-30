@@ -73,7 +73,7 @@ const COUNTED =
 const LARGE = /^(?:tys|tysi(?:ac|ace|ecy)\p{L}*|mln|milion\p{L}*|miliard\p{L}*|thousands?|millions?|billions?)$/u;
 /** A row of digits after one of these is a phone, or the PESEL it says. */
 const NAMED = /^(?:pesel|tel|telefon\p{L}{0,3}|numer\p{L}{0,3}|nr|komork\p{L}{1,3}|kom|zadzwon|zadzwonic|dzwon|dzwonic|phone|number|call|mobile|cell)$/u;
-const TO_NAME = /^(?:to|jest|pod|na|do|mnie|tel|is|me|at|on|us)$/;
+const TO_NAME = /^(?:to|jest|pod|na|do|mnie|is|me|at|on|us)$/;
 /** A list of numbers after one of these is one of amounts. */
 const PRICED = /^(?:cen\p{L}{0,3}|budzet\p{L}*|koszt\p{L}*|stawk\p{L}*|kwot\p{L}*|wydatk\p{L}*|rozmiar\p{L}*|prices?|budgets?|costs?|spend|sizes?|cpl|cpc|cpm)$/u;
 
