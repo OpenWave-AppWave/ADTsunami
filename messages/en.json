@@ -5174,7 +5174,7 @@
     "gaps": "This does not catch everything. Another person's name, an address said without “ul.” (street), or a number dictated in pieces may get through.",
     "widened": "Connected earlier, for less. Since {date} it also reads masked conversations and notes. If you do not want that, disconnect it.",
     "widenedKey": "This key was created earlier, for less. Since {date} the assistant also reads masked conversations and notes with it. If you do not want that, revoke the key.",
-    "lately": "Conversations read in the last 7 days: {count, number}"
+    "lately": "Conversations and notes read in the last 7 days: {count, number}"
   },
   "oauth": {
     "pageTitle": "Connect an assistant",

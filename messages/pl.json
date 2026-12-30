@@ -5174,7 +5174,7 @@
     "gaps": "To nie wyłapuje wszystkiego. Może się przedostać imię lub nazwisko innej osoby, adres podany bez „ul.” albo numer dyktowany po kawałku.",
     "widened": "Połączono wcześniej, dla mniejszego zakresu. Od {date} czyta też zamaskowane rozmowy i notatki. Jeśli tego nie chcesz, odłącz go.",
     "widenedKey": "Klucz utworzono wcześniej, dla mniejszego zakresu. Od {date} asystent czyta z nim też zamaskowane rozmowy i notatki. Jeśli tego nie chcesz, odwołaj klucz.",
-    "lately": "Rozmowy przeczytane w ostatnich 7 dniach: {count, number}"
+    "lately": "Rozmowy i notatki przeczytane w ostatnich 7 dniach: {count, number}"
   },
   "oauth": {
     "pageTitle": "Połącz asystenta",
