@@ -2646,7 +2646,7 @@
       "delete": {
         "button": "Usuń dane osobowe",
         "title": "Usunąć dane osobowe tego leada?",
-        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk. Połączone aplikacje Ocean, które dostały tego leada, zostaną zawiadomione i ktoś zdecyduje tam o usunięciu.",
+        "body": "Imię i nazwisko, e-mail, telefon, odpowiedzi, zgody, link do CRM, treść notatek i kontaktów oraz nagrania rozmów z transkrypcjami zostaną usunięte od razu i nie da się ich przywrócić. Etap, wartość i źródło zostają na potrzeby statystyk. Połączone aplikacje Ocean, które dostały tego leada, zostaną zawiadomione i ktoś zdecyduje tam o usunięciu. Wzmianki o tej osobie w notatkach i rozmowach innych leadów zostają i mogą je czytać także połączeni asystenci AI.",
         "confirm": "Usuń dane osobowe",
         "done": "Dane osobowe leada zostały usunięte."
       },

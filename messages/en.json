@@ -2646,7 +2646,7 @@
       "delete": {
         "button": "Erase personal data",
         "title": "Delete this lead's personal data?",
-        "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics. Connected Ocean apps that got this lead are told, and someone decides there.",
+        "body": "Name, email, phone, answers, consents, the CRM link, the texts of notes and contacts, and call recordings with their transcripts are erased at once and cannot be restored. Stage, value and source stay for the statistics. Connected Ocean apps that got this lead are told, and someone decides there. Mentions of this person in the notes and conversations of other leads stay, and connected AI assistants can read them too.",
         "confirm": "Erase personal data",
         "done": "The lead's personal data was deleted."
       },

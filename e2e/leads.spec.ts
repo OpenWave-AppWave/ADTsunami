@@ -267,6 +267,8 @@ test("Export CSV downloads the current filter with a header row", async () => {
 test("Delete erases the lead: it shows as Deleted lead and its email is gone from the page and a new export", async () => {
   await page.goto(leadPath);
   await page.getByRole("button", { name: t.detail.delete.button }).click();
+  // What goes, and what stays: mentions elsewhere, which assistants read too.
+  await expect(page.getByRole("alertdialog")).toContainText(t.detail.delete.body);
   await page.getByRole("alertdialog").getByRole("button", { name: t.detail.delete.confirm }).click();
   await expect(page.getByRole("heading", { name: t.deleted, level: 1 })).toBeVisible();
   await expect(page.getByRole("main")).not.toContainText(ZERNIO_LEAD.email);
