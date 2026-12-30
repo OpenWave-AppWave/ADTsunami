@@ -20,6 +20,7 @@ import { LIBRARY_QUEUE, OCEAN_QUEUE, RECORDINGS_QUEUE, REFRESH_QUEUE, REPORTS_QU
 import { runLeadsSync } from "@/lib/leads-import";
 import { runAutopilot } from "@/lib/manager/autopilot";
 import { dueAccounts, runPlan } from "@/lib/manager/plan";
+import { cleanUpReads } from "@/lib/connect/reads";
 import { cleanUpOauth } from "@/lib/oauth-grants";
 import { pendingRecordings, processRecording, removeOrphans, sweepRecordings } from "@/lib/recordings";
 import { expireReports, makeReport, pendingReports } from "@/lib/reports";
@@ -254,10 +255,13 @@ await boss.work("recordings-orphans", beating(async () => {
   const orphans = await withoutQueryValues(removeOrphans(Date.now() - 3_600_000));
   if (orphans) console.log(`recordings-orphans: ${orphans} orphaned files removed`);
 }));
-// AI assistants signed in with OAuth: expired tokens and sign-ins nothing works for any more. Daily.
+// AI assistants signed in with OAuth: expired tokens and sign-ins nothing works for any more; and old counts of what assistants read. Daily.
 await boss.createQueue("oauth-cleanup", { policy: "stately", expireInSeconds: 600 });
 await boss.schedule("oauth-cleanup", "37 3 * * *", null, { tz: "UTC" });
-await boss.work("oauth-cleanup", beating(() => withoutQueryValues(cleanUpOauth())));
+await boss.work("oauth-cleanup", beating(async () => {
+  await withoutQueryValues(cleanUpOauth());
+  await withoutQueryValues(cleanUpReads());
+}));
 console.log("worker ready");
 
 // Heartbeat for the container healthcheck (compose.yaml): rewritten whenever pg-boss hands out a job (beating) and

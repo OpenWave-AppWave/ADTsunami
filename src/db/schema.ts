@@ -1703,9 +1703,31 @@ export const apiKey = pgTable(
     expiresAt: timestamp("expires_at"),
     lastUsedAt: timestamp("last_used_at"),
     revokedAt: timestamp("revoked_at"),
+    // When an upgrade let it read more than it was made for (0061: conversations and notes); null for one made since.
+    widenedAt: timestamp("widened_at"),
   },
   // For the API or for an assistant, never both (`isKeyFor`).
   (t) => [check("api_key_kind", sql`(${t.scopes} @> '{mcp}' and ${t.scopes} <@ '{mcp,write}') or (${t.scopes} @> '{read}' and ${t.scopes} <@ '{read,pii:read,write}')`)]
+);
+
+/**
+ * How much each assistant read of conversations, "Ask AI" and the plan (feature 036), a row per day (UTC), key or sign-in and
+ * tool. Never what: no text, argument or lead. Deleted after 180 days.
+ */
+export const mcpRead = pgTable(
+  "mcp_read",
+  {
+    day: date("day").notNull(),
+    // An `api_key` or an `oauth_grant`; its name as it was then.
+    principalId: uuid("principal_id").notNull(),
+    principalName: text("principal_name").notNull(),
+    memberId: text("member_id").references(() => user.id, { onDelete: "set null" }),
+    tool: text("tool").notNull(),
+    calls: integer("calls").notNull(),
+    items: integer("items").notNull(),
+    lastAt: timestamp("last_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.principalId, table.tool] }), index("mcp_read_principal_idx").on(table.principalId, table.day)],
 );
 
 /**
